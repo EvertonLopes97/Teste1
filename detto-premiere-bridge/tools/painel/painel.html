@@ -586,7 +586,7 @@ function iaCard(){
 }
 async function iaSalva(env){ const v = $("#ia_" + env).value.trim(); if(!v){ toast("cole a chave primeiro", true); return; }
   const r = await api("ia_chave", {nome: env, valor: v}); $("#ia_" + env).value = ""; editando = false; toast(r.msg, 5000); carrega(true); }
-const VERSAO_TELA = "2026-11-26c";
+const VERSAO_TELA = "2026-11-28a";
 // ---- Google Flow (19/nov): status do Chrome na porta 9222, abrir, preset "TikTok Shop (Produto Real)", foto do produto
 function flowCard(S){
   const F = S.flow || {};
@@ -1043,7 +1043,7 @@ function reagir(){
       <a class="mini" href="/narrado_arquivo?dia=${encodeURIComponent(v.dia)}&job=${encodeURIComponent(v.job)}&nome=completo.mp4&baixar=1">Baixar</a>` : ""}
       <button class="mini" onclick="narrMontar('${esc(v.dia)}','${esc(v.job)}')">+ minha reação</button>
     </span></div>`).join("");
-  $("#reagirCards").innerHTML = `<div class="card" style="margin-bottom:14px">
+  $("#reagirCards").innerHTML = temasCard(N) + `<div class="card" style="margin-bottom:14px">
     <b>Fazer o vídeo</b>
     <small style="display:block;opacity:.7;margin:4px 0 8px">No formato dos vídeos que você mandou, <b>medido neles</b>: clipe de vídeo novo a cada <b>2,2 s</b>, legenda de 1 a 3 palavras com a palavra-chave em amarelo, narração a 190 palavras/min e o corte a <b>70%</b> da altura. Sai o <b>topo.mp4</b> (só o conteúdo, para você gravar a reação olhando) e o <b>completo.mp4</b> (1080x1920, com a sua reação embaixo).</small>
     <div class="linha">
@@ -1064,7 +1064,7 @@ function reagir(){
         <button class="mini" onclick="if(confirm('Limpar a fila de assuntos?'))api('narrado_lista',{texto:'',substituir:true}).then(()=>carrega(true))">Limpar fila</button>
         <label style="margin-left:8px"><input type="checkbox" id="narrPrio"> ⏫ Prioridade (vai assim que o que está rodando terminar)</label>
       </div>
-      <div style="margin-top:6px">${(N.lista||[]).length ? (N.lista.slice(0,8).map((l,i)=>`<div style="display:flex;gap:6px;align-items:center;opacity:.9">${l.startsWith("!")?"⏫":(i+1)+"."} <span style="flex:1">${esc(l.replace(/^!/,"").replace(/^ROTEIRO(\[(\w+)\])?:\s*.*\|\s*/i,(m,a,f)=>"📝 roteiro" + (f ? " ("+f.replace("_"," ")+")" : "") + ": "))}</span>${l.startsWith("!")?"":`<button class="mini" data-l="${esc(l)}" onclick="api('narrado_prioridade',{linha:this.dataset.l}).then(r=>{toast(r.erro||'passou na frente');carrega(true)})">⏫ na frente</button>`}</div>`).join("")) : "<span style='opacity:.7'>Fila vazia</span>"}</div>
+      <div style="margin-top:6px">${(N.lista||[]).length ? (N.lista.slice(0,8).map((l,i)=>`<div style="display:flex;gap:6px;align-items:center;opacity:.9">${l.startsWith("!")?"⏫":(i+1)+"."} <span style="flex:1">${esc(l.replace(/^!/,"").replace(/^ROTEIRO(\[(\w+)\])?:\s*.*\|\s*/i,(m,a,f)=>"📝 roteiro" + (f ? " ("+f.replace("_"," ")+")" : "") + ": ").replace(/^RANKING:\s*([^|]*)\|.*$/i,"🏆 $1"))}</span>${l.startsWith("!")?"":`<button class="mini" data-l="${esc(l)}" onclick="api('narrado_prioridade',{linha:this.dataset.l}).then(r=>{toast(r.erro||'passou na frente');carrega(true)})">⏫ na frente</button>`}</div>`).join("")) : "<span style='opacity:.7'>Fila vazia</span>"}</div>
     </div>
     <div style="margin-top:12px"><b>Meu roteiro</b> — cole a narração pronta; ela é narrada <b>igual</b> e cada frase ganha a imagem/vídeo do que diz
       <small style="display:block;opacity:.65;margin:2px 0 6px">Ideal 190–230 palavras (≈ 1 min a 1:15). Entra na fila acima; marque Prioridade para ir logo depois do que está rodando.</small>
@@ -1083,6 +1083,55 @@ function reagir(){
     ${(N.log||[]).length ? `<pre class="log" style="margin-top:8px">${esc((N.log||[]).join("\n"))}</pre>` : ""}
   </div>
   <div class="card"><b>Prontos</b>${prontos || `<div class="info">Nada ainda. O <b>topo.mp4</b> é o que você abre para gravar a reação.</div>`}</div>`;
+}
+// TEMAS PARA APROVAR (28/nov): vídeos-modelo dele + o que está em alta → temas; NADA vira vídeo sem ele aprovar
+const CAT_TEMA = {reacao:["🎙️ Reação","#2d6cdf"], ranking:["🏆 Ranking de lances","#c9861a"], meme:["😂 Meme (reels automático)","#8e3fd0"]};
+function temaAcao(nome, id, extra){
+  const d = Object.assign({id}, extra||{});
+  const t = document.getElementById("temaT_"+id); if(t) d.titulo = t.value;
+  const b = document.getElementById("temaB_"+id); if(b) d.busca = b.value;
+  const n = document.getElementById("temaN_"+id); if(n) d.n = +n.value;
+  const x = document.getElementById("temaX_"+id); if(x) d.texto = x.value;
+  const c = document.getElementById("temaC_"+id); if(c) d.clip = c.value;
+  api(nome, d).then(r => { toast(r && r.ok ? (r.msg || "feito") : ((r && r.erro) || "erro"), !(r && r.ok)); carrega(true); });
+}
+function temasCard(N){
+  const cat = c => { const x = CAT_TEMA[c] || [c, "#555"]; return `<span class="tag" style="background:${x[1]};border-color:${x[1]};color:#fff">${x[0]}</span>`; };
+  const pend = (N.temas||[]).map(t => `<div class="card" style="background:var(--card2);margin-top:8px;padding:10px">
+      <div class="linha" style="gap:6px">${cat(t.categoria)} <small style="opacity:.6">${esc(t.origem||"")} · ${esc((t.criado||"").replace("T"," "))}</small></div>
+      <input type="text" id="temaT_${esc(t.id)}" value="${esc(t.titulo)}" style="width:100%;margin-top:6px;font-weight:700">
+      ${t.gancho ? `<div style="margin-top:4px">🪝 <i>${esc(t.gancho)}</i></div>` : ""}
+      ${t.fato ? `<small style="display:block;opacity:.85;margin-top:2px">📰 ${esc(t.fato)}</small>` : ""}
+      ${t.por_que ? `<small style="display:block;opacity:.75;margin-top:2px">📈 ${esc(t.por_que)}</small>` : ""}
+      ${t.categoria === "ranking" ? `<div class="linha" style="margin-top:6px"><label>Busca no YouTube</label><input type="text" id="temaB_${esc(t.id)}" value="${esc(t.busca||"")}" style="flex:1;min-width:200px"><label>Lances</label><input type="number" id="temaN_${esc(t.id)}" value="${+t.n||10}" min="3" max="10" style="width:64px"></div>
+        <small style="display:block;opacity:.7">Cada lance é um vídeo do YouTube (os mais vistos da busca), em contagem regressiva com o número na tela. ⚠ Lance de transmissão leva <b>Content ID</b> no YouTube: vai só para o Drive, você decide onde posta.</small>` : ""}
+      ${t.categoria === "meme" ? `<div class="linha" style="margin-top:6px"><label>Texto na tela</label><input type="text" id="temaX_${esc(t.id)}" value="${esc(t.texto||"")}" style="flex:1;min-width:220px"></div>
+        <div class="linha" style="margin-top:4px"><label>Clipe</label><input type="text" id="temaC_${esc(t.id)}" value="${esc(t.clip||"")}" placeholder="link do clipe engraçado (vazio = eu procuro: ${esc(t.busca||"")})" style="flex:1;min-width:220px">${t.clip ? `<a class="mini" href="${esc(t.clip)}" target="_blank" rel="noopener">▶ ver o clipe</a>` : ""}</div>
+        <small style="display:block;opacity:.7">${t.clip_titulo ? "Achei: " + esc(t.clip_titulo) + ". " : ""}Legenda: <b>${esc(t.legenda||"")}</b>. Vira reels com um dos seus começos (como o “NA GAVETA”) e segue o caminho dos reels automáticos.</small>` : ""}
+      <div class="linha" style="margin-top:6px">
+        <button class="mini pri" onclick="temaAcao('narrado_tema_aprovar','${esc(t.id)}')">✔ Aprovar e fazer ${t.categoria === "meme" ? "o reels" : "o vídeo"}</button>
+        ${t.categoria !== "meme" ? `<button class="mini" onclick="temaAcao('narrado_tema_aprovar','${esc(t.id)}',{prioridade:true})">⏫ Aprovar com prioridade</button>` : ""}
+        <button class="mini" onclick="temaAcao('narrado_tema_descartar','${esc(t.id)}')">✕ Descartar</button>
+      </div></div>`).join("");
+  const ok = (N.temas_ok||[]).map(t => `<div class="l"><span>${cat(t.categoria)} ${esc(t.titulo)}
+      <small style="display:block;opacity:.65">${t.categoria === "meme" ? "foi para os reels automáticos (aba Reels → registro)" : (t.na_lista ? "na fila dos vídeos" : "feito/saiu da fila — veja em Prontos")}</small></span>
+      <span><button class="mini" onclick="temaAcao('narrado_tema_feito','${esc(t.id)}')">tirar da lista</button></span></div>`).join("");
+  const mods = (N.modelos||[]).map(m => `<div style="display:flex;gap:6px;align-items:center;font-size:13px;opacity:.9"><span style="flex:1">${m.erro ? "⚠" : "🎞️"} <b>${esc(m.formato||"?")}</b> — ${esc(m.titulo || m.link)}${m.como_e ? ` <small style="opacity:.7">(${esc(m.como_e)})</small>` : ""}</span><button class="mini" data-l="${esc(m.link)}" onclick="api('narrado_modelo_tirar',{link:this.dataset.l}).then(()=>carrega(true))">tirar</button></div>`).join("");
+  return `<div class="card" style="margin-bottom:14px">
+    <b>💡 Temas para aprovar</b>
+    <small style="display:block;opacity:.75;margin:4px 0 8px">Nada vira vídeo sem você aprovar: <b>gerar temas → você aprova → o vídeo é feito e vai para o Drive → você revisa e grava a reação</b>. Três formatos, dos vídeos que você mandou: <b>reação</b> (notícia, polêmica ou hype de jogador — “Nico Paz, o novo Zidane”, “Neymar prime está voltando”), <b>ranking de lances</b> (ex.: os 10 golaços do Brasileirão) e <b>meme</b> para os reels automáticos (como o seu “NA GAVETA”: um começo seu + texto + clipe engraçado). Os temas saem do que está em alta nos portais e no YouTube, dos seus posts que mais renderam e dos vídeos-modelo que você colar abaixo.</small>
+    <textarea id="temaLinks" rows="2" style="width:100%" placeholder="(opcional) links de vídeos-modelo — Instagram, TikTok ou YouTube, um por linha. Instagram pede o cookies.txt na pasta dos reels."></textarea>
+    <div class="linha" style="margin-top:6px">
+      <label>Quantos</label><input type="number" id="temaQtd" value="10" min="3" max="20" style="width:70px">
+      <button class="mini pri" onclick="api('narrado_temas_gerar',{links:$('#temaLinks').value,n:+$('#temaQtd').value}).then(r=>{if(r.ok){$('#temaLinks').value='';toast('pesquisando temas…')}else toast(r.erro||'erro',true);carrega(true)})" ${N.temas_rodando?"disabled":""}>🔎 Gerar temas</button>
+      ${N.temas_rodando ? `<span>pesquisando… (1 a 5 min)</span>` : (N.temas_quando ? `<small style="opacity:.6">últimos temas: ${esc(N.temas_quando.replace("T"," "))}</small>` : "")}
+    </div>
+    ${mods ? `<details data-d="temaMods" style="margin-top:6px"><summary>Vídeos-modelo lidos (${(N.modelos||[]).length})</summary>${mods}</details>` : ""}
+    ${(N.temas_log||[]).length && N.temas_rodando ? `<pre class="log" style="margin-top:6px">${esc(N.temas_log.join("\n"))}</pre>` : ""}
+    ${pend || `<div class="info" style="margin-top:8px">Nenhum tema esperando. Clique em <b>Gerar temas</b>.</div>`}
+    ${ok ? `<details data-d="temaOk" style="margin-top:8px" open><summary>Aprovados (${(N.temas_ok||[]).length})</summary>${ok}</details>` : ""}
+    <div class="chave"><span><b>Fazer vídeos sozinhos, sem aprovar</b><small>${N.auto ? "LIGADO: além da sua lista, faz até 5 narrados virais por dia sem perguntar" : "DESLIGADO: só sai vídeo do que você aprovar/colar na lista"}</small></span><label class="sw"><input type="checkbox" ${N.auto ? "checked" : ""} onchange="api('narrado_auto',{ligado:this.checked}).then(()=>{toast(this.checked?'ligado':'desligado');carrega(true)})"><span></span></label></div>
+  </div>`;
 }
 function shop(){
   const S = E.shop; if(!S) return;

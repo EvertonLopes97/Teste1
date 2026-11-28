@@ -458,9 +458,10 @@ def narrados_meta(CAN, SHP, EDI, cp, drive_raiz, log=print):
     """NARRADOS VIRAIS (pedido dele, 09/nov): pelo menos `narrados_dia` (5) por dia, das 7h às 22h, com assunto viral
     (jogador do momento, possibilidade/opinião ou notícia quente), 1080x1920 com uma reação PROVISÓRIA dele embaixo
     (vídeo da pasta `Narrados\\reacoes` ou fotos de `Narrados\\fotos`) + o topo para ele regravar a reação,
-    copiados para `Meu Drive\\DETTO\\Narrados`. `narrados_auto: false` desliga."""
-    if not cp.get("narrados_auto", True):
-        return
+    copiados para `Meu Drive\\DETTO\\Narrados`.
+    28/nov (pedido dele): o automático VIRAL é desligado por padrão (`narrados_auto`, interruptor na aba Reagir) — ele quer
+    aprovar o tema antes (Temas para aprovar → lista.txt). A LISTA dele (temas aprovados, roteiros, rankings) roda sempre."""
+    sozinho = bool(cp.get("narrados_auto", False))
     agora = dt.datetime.now()
     import narrado_painel as NAR
     if NAR.rodando() or not (livre_para_prioridade(CAN, SHP, EDI) if NAR.prioridade() else tudo_parado(CAN, SHP, EDI)):
@@ -502,7 +503,14 @@ def narrados_meta(CAN, SHP, EDI, cp, drive_raiz, log=print):
         linhas = [l for l in lista_f.read_text(encoding="utf-8-sig").splitlines()]
     except OSError:
         linhas = []
-    if est.pop("falhou_da_lista", None) and est.get("da_lista"):
+    falhou = est.pop("falhou_da_lista", None)
+    if falhou and est.get("da_lista", "").lstrip("!").strip().upper().startswith("RANKING") and \
+            any("lance(s) para" in l_ for l_ in NAR.PROC["log"][-40:]):
+        # ranking sem lances suficientes no YouTube: tentar de novo dá o mesmo resultado — sai da lista (o painel avisa)
+        log(f"auto: ranking sem lances suficientes, tirei da lista: {est['da_lista'][:120]}")
+        avisa_1x("ranking-sem-lances", f"⚠ ranking sem lances no YouTube (troque a busca): {est['da_lista'][:120]}", log, 60)
+        est["da_lista"] = ""
+    if falhou and est.get("da_lista"):
         linhas.insert(0, est["da_lista"])           # a tentativa falhou: o assunto volta para o topo
         est["da_lista"] = ""
         try:
@@ -510,7 +518,7 @@ def narrados_meta(CAN, SHP, EDI, cp, drive_raiz, log=print):
         except OSError:
             pass
     pend_lista = [l for l in linhas if l.strip() and not l.strip().startswith("#")]
-    if (feitos >= meta and not pend_lista) or est.get("pausa", 0) > time.time() or livre < 4:
+    if ((feitos >= meta or not sozinho) and not pend_lista) or est.get("pausa", 0) > time.time() or livre < 4:
         arq.write_text(json.dumps(est), encoding="utf-8")
         return
     est["n_antes"] = feitos

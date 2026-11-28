@@ -284,7 +284,7 @@ def estado_painel():
         "canais": CAN.estado(),
         "historias": HIS.estado(),
         "shop": SHP.estado(),
-        "narrado": NAR.estado(),
+        "narrado": {**NAR.estado(), "auto": bool((c_.get("painel") or {}).get("narrados_auto", False))},
         "studio": STU.estado(),
         "claude": claude_estado(), "ia": ia_estado(),
         "codigo_novo": codigo_novo(),
@@ -296,7 +296,7 @@ SUBIU_EM = time.time()
 # Versão do PYTHON que está rodando. O painel.html é lido do disco a cada acesso, então depois de um `git pull` o
 # navegador recebe a tela NOVA enquanto o Python continua o VELHO (foi o que aconteceu: a aba Histórias apareceu
 # vazia e o Instagram continuou no caminho antigo). A tela compara esta versão com a dela e avisa.
-PAINEL_VERSAO = "2026-11-26c"
+PAINEL_VERSAO = "2026-11-28a"
 
 
 def codigo_novo():
@@ -486,6 +486,17 @@ def acao(nome, d):
         return HIS.acao(nome, d)
     if nome.startswith("shop_"):
         return SHP.acao(nome, d)
+    if nome == "narrado_auto":
+        # o automático VIRAL dos narrados (5/dia sem aprovação). Desligado por padrão desde 28/nov: ele aprova o tema antes
+        grava_cfg(lambda c: c.setdefault("painel", {}).__setitem__("narrados_auto", bool(d.get("ligado"))))
+        return {"ok": True}
+    if nome == "narrado_tema_aprovar":
+        r = NAR.acao(nome, d)
+        if r.get("reels"):        # tema de MEME aprovado: vira um pedido de reels (começo seu + texto + clipe)
+            pe = r.pop("reels")
+            rr = acao("reels_um", pe)
+            r["msg"] = f"{r.get('msg', '')} — {rr.get('msg', '')}".strip(" —")
+        return r
     if nome.startswith("narrado_"):
         return NAR.acao(nome, d)
     if nome.startswith("studio_"):

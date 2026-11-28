@@ -100,12 +100,14 @@ def assunto_quente(log=log):
     for url in getattr(V, "FEEDS", []):
         try:
             for it in V._itens_do_feed(url):
-                t = norm(it.get("titulo", ""))
-                if any(f in t for f in getattr(V, "FRIAS", [])):
+                # o viral.py devolve (titulo, quando, link); o .get() daqui quebrava calado e o --quente nunca achava nada
+                tit = it[0] if isinstance(it, (tuple, list)) else it.get("titulo", "")
+                t = norm(tit)
+                if any(f in t for f in getattr(V, "FRIAS", [])) or any(p in t for p in getattr(V, "PROIBIDO", [])):
                     continue
                 peso = sum(1 for q in getattr(V, "QUENTES", []) if q in t)
                 if peso:
-                    quentes.append((peso, it.get("titulo", "")))
+                    quentes.append((peso, tit))
         except Exception:
             continue
     if not quentes:
@@ -150,6 +152,7 @@ Responda SÓ este JSON:
 
 
 TEXTO_PRONTO = {"v": ""}   # narração escrita por ele (--texto-arquivo): a IA só acha cenas/buscas/título, o texto fica IGUAL
+CENAS_PRONTAS = {"v": None}  # cenas já prontas (--cenas-arquivo, ex. o RANKING de lances): nem a IA das cenas entra
 TEMA = {"v": "futebol"}   # "futebol" (o de sempre) | "gta" (reels de GTA 6 do dia do lançamento)
 
 REGRAS_GTA = REGRAS.replace("notícia de futebol", "notícia de GTA 6 / games").replace(
@@ -281,6 +284,14 @@ PASTA_FATOS = {"v": None}   # pasta do canal de onde vem o fatos.txt (técnico a
 
 
 def roteiro(assunto, segundos, log=log):
+    if CENAS_PRONTAS["v"] and TEXTO_PRONTO["v"]:
+        # RANKING (28/nov): texto e cenas vêm prontos do temas_reagir.prepara_ranking — cada cena já tem o LINK do lance
+        cp = CENAS_PRONTAS["v"]
+        cenas = [c for c in (cp.get("cenas") or []) if isinstance(c, dict) and str(c.get("frase", "")).strip()]
+        return {"cenas": cenas, "titulo": str(cp.get("titulo") or assunto)[:120],
+                "narracao": re.sub(r"\s+", " ", TEXTO_PRONTO["v"]).strip(), "sujeito": str(cp.get("sujeito") or assunto)[:40],
+                "sujeito_pessoa": False, "apelidos": [], "buscas": [str(c.get("busca")) for c in cenas if c.get("busca")][:6] or [assunto],
+                "legenda": cp.get("legenda") or "", "tags": cp.get("tags") or []}
     from reels import gemini_json
 
     alvo = int(segundos * PALAVRAS_POR_MIN / 60)
@@ -533,6 +544,73 @@ def inicio_das_cenas(cenas, palavras, total):
     return ini
 
 
+def baixa_lance(c, pasta, log=log):
+    """o vídeo de UM lance do ranking (só os primeiros ~45 s: o lance está no começo; o resto é replay/comemoração)"""
+    from clipes_web import baixa_trecho
+    pasta = Path(pasta)
+    pasta.mkdir(parents=True, exist_ok=True)
+    bruto = pasta / "lance.mp4"
+    ate = min(45.0, max(10.0, float(c.get("dur_fonte") or 45)))
+    log(f"   baixando {'o lance #' + str(c['numero']) if c.get('numero') else 'a abertura'}: {str(c.get('titulo_lance') or c.get('busca'))[:60]}")
+    r = baixa_trecho(c["url"], bruto, ini=0, dur=ate)
+    if not isinstance(r, Path):
+        log(f"   o lance #{c.get('numero')} não baixou ({str(r)[:100]}) — repito o anterior")
+        return None
+    return bruto
+
+
+def selo_numero(numero, saida):
+    """o "#7" grande, amarelo com contorno preto, no canto do lance"""
+    from PIL import Image, ImageDraw, ImageFont
+    try:
+        fonte = ImageFont.truetype(str(FONTES / "Anton-Regular.ttf"), 170)
+    except OSError:
+        fonte = ImageFont.load_default()
+    txt = f"#{numero}"
+    img = Image.new("RGBA", (420, 240), (0, 0, 0, 0))
+    ImageDraw.Draw(img).text((14, 0), txt, font=fonte, fill=(255, 212, 0, 255), stroke_width=10, stroke_fill=(0, 0, 0, 255))
+    img = img.crop(img.getbbox() or (0, 0, 420, 240))
+    img.save(saida)
+    return saida
+
+
+def corta_lance(bruto, need, numero, destino, log=log, teaser=False):
+    """o pedaço do lance que termina logo depois do GRITO (torcida/narrador explodindo = o gol); sem som, do começo.
+    `teaser` (a abertura): termina ANTES do grito — mostra a jogada do número 1 e corta antes do gol.
+    O 16:9 entra ampliado no meio (75% da largura) com o mesmo vídeo desfocado atrás e o número no canto."""
+    from temas_reagir import pico_do_lance
+    destino = Path(destino)
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    d = dur(bruto)
+    if d < 1:
+        return None
+    pico = pico_do_lance(bruto, ate=d)
+    ini = (pico + (-1.8 if teaser else 1.6) - need) if pico is not None else min(2.0, d * 0.1)
+    ini = max(0.0, min(ini, d - need - 0.1)) if d > need + 0.2 else 0.0
+    t = min(need, d - ini)
+    entradas = ["-ss", f"{ini:.2f}", "-t", f"{t:.2f}", "-i", str(bruto)]
+    fc = (f"[0:v]split[a][b];[a]scale=135:168:force_original_aspect_ratio=increase,crop=135:168,boxblur=6:2,"
+          f"scale={W}:{H_TOPO},setsar=1[bg];[b]scale=w=1440:h={H_TOPO}:force_original_aspect_ratio=decrease,"
+          f"crop='min(iw,{W})':ih,setsar=1[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2[m]")
+    if numero:
+        try:
+            entradas += ["-i", str(selo_numero(numero, destino.with_suffix(".png")))]
+            fc += ";[m][1:v]overlay=44:56[v]"
+        except Exception:  # noqa: BLE001
+            fc += ";[m]null[v]"
+    else:
+        fc += ";[m]null[v]"
+    r = subprocess.run(["ffmpeg", "-v", "error", "-y", *entradas, "-filter_complex", fc, "-map", "[v]", "-an", "-r", str(FPS),
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", str(destino)],
+                       capture_output=True, text=True, timeout=300)
+    if r.returncode != 0 or not destino.exists():
+        log(f"   corte do lance falhou ({(r.stderr or '')[-160:]})")
+        return None
+    log(f"   {'abertura (o nº 1 até antes do gol)' if teaser else f'lance #{numero}'}: {ini:.1f}s → {ini + t:.1f}s"
+        + (" (pelo grito)" if pico is not None else " (sem pico no som)"))
+    return destino
+
+
 def pool_por_cenas(rot, palavras, total, pasta, log=log):
     """O QUE APARECE É O QUE ESTÁ SENDO FALADO: cada cena da narração ganha clipes do SEU sujeito, no segundo certo.
     Cena sem clipe usa os que sobraram das outras; sem cena nenhuma, cai no jeito de sempre."""
@@ -543,10 +621,15 @@ def pool_por_cenas(rot, palavras, total, pasta, log=log):
         return pool_de_clipes(rot, total, pasta, log)
     ini = inicio_das_cenas(cenas, palavras, total)
     fim = ini[1:] + [total]
-    por_cena = []
+    por_cena, baixados = [], {}
     for k, c in enumerate(cenas):
         dur_c = max(3.0, fim[k] - ini[k])
         log(f"   cena {k + 1}/{len(cenas)} ({ini[k]:.0f}s): {c['sujeito']} — \"{c['frase']}\"")
+        if c.get("url"):
+            if c["url"] not in baixados:      # a abertura e o número 1 são o mesmo vídeo: baixa uma vez
+                baixados[c["url"]] = baixa_lance(c, Path(pasta) / f"cena{k}", log)
+            por_cena.append({"bruto": baixados[c["url"]]})
+            continue
         buscas = ([c["busca"], f"{c['sujeito']} melhores momentos", f"{c['sujeito']} entrevista"] if c.get("pessoa", True)
                   else [c["busca"], f"{c['sujeito']} trailer", f"{c['sujeito']} gameplay"])   # jogo: nada de "entrevista"
         try:
@@ -556,12 +639,27 @@ def pool_por_cenas(rot, palavras, total, pasta, log=log):
             log(f"   cena {k + 1} falhou ({str(e)[:100]})")
             ps = []
         por_cena.append(ps)
-    todos = [p for ps in por_cena for p in ps]
-    if not todos:
+    todos = [p for ps in por_cena if isinstance(ps, list) for p in ps]
+    lances = [x for x in por_cena if isinstance(x, dict) and x.get("bruto")]
+    if not todos and not lances:
         return pool_de_clipes(rot, total, pasta, log)
-    seq, acum, extra = [], 0.0, 0
+    seq, acum, extra, ultimo = [], 0.0, 0, None
     for k, ps in enumerate(por_cena):
-        ps = list(ps) or todos[extra % len(todos):] + todos[:extra % len(todos)]
+        if isinstance(ps, dict):
+            # LANCE do ranking: o vídeo daquele lance, cortado no tamanho EXATO da fala dele (fica sincronizado)
+            bruto = ps.get("bruto") or ultimo
+            if bruto:
+                ultimo = bruto
+                arq = corta_lance(bruto, max(1.5, fim[k] - acum), cenas[k].get("numero"), Path(pasta) / f"cena{k}" / "cena.mp4", log,
+                                  teaser=bool(cenas[k].get("teaser")))
+                if arq:
+                    d_ = dur(arq)
+                    seq.append({"arq": arq, "dur": d_, "tipo": "lance", "fonte": cenas[k].get("url", "")})
+                    acum += d_
+                    continue
+            ps = []
+        if not ps and todos:
+            ps = todos[extra % len(todos):] + todos[:extra % len(todos)]
         if not ps:
             continue
         j = 0
@@ -574,6 +672,9 @@ def pool_por_cenas(rot, palavras, total, pasta, log=log):
         p = todos[len(seq) % len(todos)]
         seq.append(p)
         acum += p["dur"]
+    while acum < total + 0.5 and seq and seq[-1]["dur"] >= 0.5 and not todos:   # lance curto no fim: replay
+        seq.append(seq[-1])
+        acum += seq[-1]["dur"]
     return seq
 
 
@@ -1316,7 +1417,8 @@ def faz(assunto, base, cfg, segundos=60, reacao="", usar_clipes=True, log=log, t
 
     vis = esteira(clipes, total, tmp, log)
     try:
-        vis = efeitos_de_lance(vis, clipes, palavras, tmp, tmp / "com_efeitos.mp4", log)
+        if not any(c.get("url") for c in rot.get("cenas") or []):   # ranking: o número no canto já é o destaque
+            vis = efeitos_de_lance(vis, clipes, palavras, tmp, tmp / "com_efeitos.mp4", log)
     except Exception as e:  # noqa: BLE001
         log(f"   efeitos de lance falharam ({str(e)[:100]}); sigo sem eles")
     com_leg = poe_legendas(vis, grupos, tmp, tmp / "com_legenda.mp4", log)
@@ -1404,6 +1506,8 @@ def main():
     ap.add_argument("--montar", default="", help="pasta de um pronto: só junta a sua reação ao topo.mp4 que já existe")
     ap.add_argument("--assunto", default="")
     ap.add_argument("--texto-arquivo", default="", help="a narração JÁ escrita por você (.txt): ela é narrada igual e as cenas seguem o que ela diz")
+    ap.add_argument("--cenas-arquivo", default="", help="(com --texto-arquivo) as cenas já prontas (.json), sem IA nenhuma")
+    ap.add_argument("--ranking", default="", help="\"tema | busca | n\": contagem regressiva de lances do YouTube (temas_reagir.py)")
     ap.add_argument("--quente", action="store_true", help="pega a notícia mais quente dos portais")
     ap.add_argument("--segundos", type=int, default=60)
     ap.add_argument("--reacao", default="", help="o vídeo da sua reação (vai embaixo)")
@@ -1426,8 +1530,19 @@ def main():
             cfg = json.loads(cfg_f.read_text(encoding="utf-8-sig"))
         except ValueError:
             cfg = {}
+    if a.ranking:
+        # RANKING (28/nov): acha os lances, escreve uma frase por lance e cai no caminho do texto pronto + cenas prontas
+        import temas_reagir as TR
+        tema, _, resto = a.ranking.partition("|")
+        busca, _, n = resto.partition("|")
+        log(f"\n== RANKING: {tema.strip()}")
+        a.texto_arquivo, a.cenas_arquivo = map(str, TR.prepara_ranking(tema.strip(), busca.strip() or tema.strip(),
+                                                                       int(n.strip() or 10) if n.strip().isdigit() else 10, base, log))
+        a.assunto = a.assunto or tema.strip()
     if a.texto_arquivo:
         TEXTO_PRONTO["v"] = Path(a.texto_arquivo).read_text(encoding="utf-8-sig").strip()
+    if a.cenas_arquivo and TEXTO_PRONTO["v"]:
+        CENAS_PRONTAS["v"] = json.loads(Path(a.cenas_arquivo).read_text(encoding="utf-8-sig"))
     if a.montar:
         monta_depois(a.montar, a.reacao)
         return

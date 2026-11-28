@@ -18,6 +18,7 @@ sys.path.insert(0, str(TOOLS / "narrado"))
 
 VIDEO_EXT = {".mp4", ".mov", ".webm", ".mkv"}
 PROC = {"p": None, "o_que": "", "log": []}
+TEMAS = {"p": None, "log": []}          # a pesquisa de temas roda à parte: não segura o vídeo que está sendo feito
 
 
 def _n():
@@ -95,7 +96,53 @@ def estado():
                 break
     return {"pasta": str(base), "lista": lista_linhas(), "destino": str(destino()), "rodando": rodando(), "o_que": PROC["o_que"],
             "formatos": FORMATOS_ROTEIRO,
-            "log": PROC["log"][-14:], "prontos": prontos[:12]}
+            "log": PROC["log"][-14:], "prontos": prontos[:12], **estado_temas()}
+
+
+def estado_temas():
+    """os TEMAS PARA APROVAR (temas_reagir.py): pendentes e os aprovados (e se ainda estão na lista dos narrados)"""
+    try:
+        import temas_reagir as TR
+        f = TR.le(destino())
+    except Exception:  # noqa: BLE001
+        f = {"temas": [], "modelos": []}
+    na_lista = {l.lstrip("!").strip() for l in lista_linhas()}
+    temas = []
+    for t in f.get("temas", []):
+        if t.get("status") == "descartado":
+            continue
+        t = dict(t)
+        if t.get("status") == "aprovado":
+            t["na_lista"] = (t.get("linha") or "") in na_lista
+        temas.append(t)
+    pend = [t for t in temas if t.get("status") == "pendente"][:30]
+    feitos = [t for t in temas if t.get("status") == "aprovado"][:12]
+    return {"temas": pend, "temas_ok": feitos, "temas_rodando": TEMAS["p"] is not None and TEMAS["p"].poll() is None,
+            "temas_log": TEMAS["log"][-10:], "temas_quando": f.get("atualizado", ""),
+            "modelos": [{k: m.get(k, "") for k in ("link", "titulo", "formato", "como_e", "erro")} for m in f.get("modelos", [])][-10:]}
+
+
+def _roda_temas(args):
+    if TEMAS["p"] is not None and TEMAS["p"].poll() is None:
+        return {"ok": False, "erro": "já estou pesquisando temas — espere terminar"}
+    exe = Path(sys.executable)
+    if exe.name.lower() == "pythonw.exe":
+        exe = exe.with_name("python.exe")
+    TEMAS["log"] = []
+    cmd = [str(exe), "-u", str(TOOLS / "narrado" / "temas_reagir.py"), "--destino", str(destino()), *[str(a) for a in args]]
+    pr = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                          errors="replace", cwd=str(PONTE), env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+                          **({"creationflags": 0x08000000} if os.name == "nt" else {}))
+    TEMAS["p"] = pr
+
+    def lendo():
+        for linha in pr.stdout:
+            TEMAS["log"].append(linha.rstrip())
+            del TEMAS["log"][:-200]
+        pr.wait()
+
+    threading.Thread(target=lendo, daemon=True).start()
+    return {"ok": True}
 
 
 def _roda(args, o_que=""):
@@ -133,6 +180,10 @@ FORMATOS_ROTEIRO = {
 def args_do_roteiro(item, pasta_gta=None):
     """`ROTEIRO[formato]: <arquivo> | <assunto>` → o que o narrado_fazer precisa (formato, arquivo, assunto)"""
     import re
+    r = re.match(r"\s*RANKING\s*:\s*(.*)$", item, re.I)
+    if r:
+        # contagem regressiva de lances (tema aprovado na aba Reagir): `RANKING: <tema> | <busca> | <n>`
+        return {"ranking": r.group(1).strip(), "assunto": r.group(1).partition("|")[0].strip() or "ranking", "segundos": 90}
     m = re.match(r"\s*ROTEIRO(?:\[(\w+)\])?\s*:\s*(.*)$", item, re.I)
     if not m:
         return None
@@ -178,6 +229,10 @@ def acao(nome, d):
             args += ["--sem-clipes"]
         if d.get("texto_arquivo") and Path(str(d["texto_arquivo"])).exists():
             args += ["--texto-arquivo", str(d["texto_arquivo"])]
+            if d.get("cenas_arquivo") and Path(str(d["cenas_arquivo"])).exists():
+                args += ["--cenas-arquivo", str(d["cenas_arquivo"])]
+        if d.get("ranking"):
+            args += ["--ranking", str(d["ranking"])]
         reacao = str(d.get("reacao", "")).strip()
         if reacao and Path(reacao).exists():
             args += ["--reacao", reacao]
@@ -245,6 +300,36 @@ def acao(nome, d):
             f.write_text("\n".join(["!" + alvo] + resto) + "\n", encoding="utf-8")
         except OSError as e:
             return {"ok": False, "erro": str(e)[:100]}
+        return {"ok": True}
+    if nome == "narrado_temas_gerar":
+        # TEMAS PARA APROVAR (28/nov): os links-modelo dele + o que está em alta → temas PENDENTES (nada vira vídeo sozinho)
+        import re
+        links = re.findall(r"https?://\S+", str(d.get("links", "")))
+        n = max(3, min(20, int(float(d.get("n") or 10))))
+        args = ["--gerar", "--n", str(n)]
+        for l_ in links[:10]:
+            args += ["--modelo", l_]
+        return _roda_temas(args)
+    if nome == "narrado_tema_aprovar":
+        import temas_reagir as TR
+        t, linha = TR.aprova(destino(), str(d.get("id", "")), titulo=str(d.get("titulo") or ""), busca=str(d.get("busca") or ""),
+                             n=d.get("n") or None, texto=str(d.get("texto") or ""), clip=str(d.get("clip") or ""))
+        if not t:
+            return {"ok": False, "erro": linha}
+        if t["categoria"] == "meme":
+            # o meme é REELS (começo seu + texto + clipe): quem faz é o reels.py — o painel.py manda o pedido
+            return {"ok": True, "reels": TR.pedido_do_meme(t), "msg": "meme aprovado: foi para os reels automáticos"}
+        r = acao("narrado_lista", {"texto": linha, "prioridade": bool(d.get("prioridade"))})
+        return {**r, "msg": "aprovado: entrou na fila dos vídeos" if r.get("ok") else r.get("erro")}
+    if nome in ("narrado_tema_descartar", "narrado_tema_feito"):
+        import temas_reagir as TR
+        ok = TR.muda_status(destino(), str(d.get("id", "")), "descartado" if nome.endswith("descartar") else "feito")
+        return {"ok": ok} if ok else {"ok": False, "erro": "não achei esse tema"}
+    if nome == "narrado_modelo_tirar":
+        import temas_reagir as TR
+        f = TR.le(destino())
+        f["modelos"] = [m for m in f["modelos"] if m.get("link") != str(d.get("link", ""))]
+        TR._grava(TR.fila_arq(destino()), f)
         return {"ok": True}
     if nome == "narrado_parar":
         if rodando():
