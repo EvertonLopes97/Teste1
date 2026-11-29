@@ -3,6 +3,12 @@
 **VOZ, GESTO E FOTO DA THUMB (o que só ele pode fazer): `VOZ-E-GESTO.md`** · **SOCORRO: `SOCORRO.md`** · **MAPA DO PROJETO: `MAPA.md`** (áreas, onde mexer em cada uma, qual registro ler, quem depende de quem).
 Ele diz "mexe só nos REELS" e eu mexo só ali.
 
+## 29/nov — ESTUDOS EM ÁUDIO (DELEGADO PCMG): ROTEIRO NO DRIVE → PODCAST EM 2 VOZES
+
+- Pedido: "criar diretamente no meu PC os áudios... 2 vozes na conversa do podcast" e subir no Drive como os vídeos. `tools/estudos/podcast.py`: roteiros `<Meu Drive>\DETTO\Estudos\roteiros\*.txt` (ordem do nome = data; `extras\` depois) com linhas `TITULO:`, `DETTO:`, `PROFESSOR:` → MP3 64k mono -16 LUFS em `<Meu Drive>\Apostilas em áudio` (extras em `\Extras`); roteiro feito → `feitos\`, 3 falhas → `falhou\` + MOTIVO. Detto = VoiceStudio (perfil detto/everton, `instrucao` de podcast); professor = `DETTO_VS_PROFESSOR` ou neural `DETTO_VOZ_PROFESSOR` (FranciscaNeural). VoiceStudio fechado: código 3 e espera até o roteiro ter 6 h; depois Detto na neural com AVISO. Trechos em cache `<DETTO>\estudos\trabalho`, prazo 180 min, monta fora do Drive e copia pronto.
+- `auto.estudos_meta` (no laço de 150 s): só com `tudo_parado`, segura `CAN.PESADO` com `id=None` (não é canal), 10 min de espera após código 3, `estudos_auto: false` desliga. Registro `<DETTO>\estudos\estudos.log`. Os roteiros são escritos pelo Claude na nuvem e postos no Drive (texto passa no limite de upload; MP3 não passava).
+- Testado aqui com vozes falsas (ffmpeg): espera do VoiceStudio, fallback, emenda, mover para feitos. NÃO testado: VoiceStudio real, edge-tts real, tempo de render de 40 min na RTX 3050.
+
 ## 28/nov — TEMAS PARA APROVAR NA ABA REAGIR: REAÇÃO, RANKING DE LANCES E MEME (painel 2026-11-28a)
 
 - Pedido: temas como os 4 vídeos-modelo dele, vídeos de reação, rankings ("10 gols mais bonitos do Brasileirão") e o tipo do vídeo de baixo para os reels automáticos. Os links do Instagram ABRIRAM aqui pelo yt-dlp (3 de 4; o 4º deu 429): @manoelpdg "NICO PAZ, O NOVO ZIDANE" (lances de 1 jogador + frase-hype + ele reagindo embaixo, áudio da transmissão) · @dineyreels "NEYMAR PRIME ESTÁ VOLTANDO" (o mesmo layout NARRADO, ~270 palavras, 1 frase por lance = o nosso narrado) · o DELE "NA GAVETA 🤣🤣" (10,6 s, 55 mil curtidas: começo dele + texto "Filho, quando estiver jogando bola tenta acertar seu maior alvo" → "Eu:" + clipe de futsal = reels automático). O "squets" dele é esse meme, não esquete gravada.
