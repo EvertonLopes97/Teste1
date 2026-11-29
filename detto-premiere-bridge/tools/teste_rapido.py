@@ -32,7 +32,8 @@ DE_FORA = {"cv2", "numpy", "mediapipe", "faster_whisper", "PIL", "rembg", "googl
 CONTRATO = {
     "tools/canal/voz.py": ["voicestudio_url", "voicestudio_ligado", "voicestudio_pronto", "voicestudio_vozes",
                            "voicestudio_escolhe", "voicestudio_fala", "pronuncia", "sem_pausas",
-                           "INSTRUCAO_PADRAO"],
+                           "INSTRUCAO_PADRAO", "edge_fala", "norm_txt"],
+    "tools/estudos/podcast.py": ["pastas", "fila", "raiz_detto", "le_roteiro", "faz"],
     "tools/canal/vinheta.py": ["abre", "emenda", "duracao", "formato"],
     "tools/postar/postar.py": ["pasta_padrao", "le_estado", "grava_json", "muda_estado", "fila_de", "ig_e_teste",
                                "testes_ativos", "vaga_de_teste", "sem_vaga_de_teste", "vai_para_celular",

@@ -622,6 +622,50 @@ def documentario_meta(CAN, SHP, EDI, cp, log=print):
     log(f"auto: documentário do GTA 6 começou (tentativa {est['tentativas']}; registro em {pasta / 'documentario.log'})")
 
 
+ESTUDOS = {"p": None, "depois": 0.0}
+
+
+def estudos_meta(CAN, SHP, EDI, cp, log=print):
+    """ESTUDOS EM ÁUDIO (29/nov, pedido dele): roteiro de estudo no Drive (`DETTO\\Estudos\\roteiros`) → podcast em
+    2 vozes (estudos/podcast.py) → MP3 em `Apostilas em áudio`. Um roteiro por vez, só com o PC livre (depois dos
+    vídeos), a qualquer hora. `estudos_auto: false` desliga. VoiceStudio fechado (código 3) → tenta de novo em 10 min."""
+    p = ESTUDOS["p"]
+    if p is not None and p.poll() is None:
+        return
+    if p is not None:
+        rc = p.returncode
+        ESTUDOS["p"] = None
+        ESTUDOS["depois"] = time.time() + (600 if rc == 3 else 1800 if rc else 0)
+        if rc == 1:
+            avisa_1x("estudos-falha", "⚠ áudio de estudo falhou (motivo em <DETTO>\\estudos\\estudos.log)", log, 180)
+    if not cp.get("estudos_auto", True) or time.time() < ESTUDOS["depois"] or not tudo_parado(CAN, SHP, EDI):
+        return
+    try:
+        import narrado_painel as NAR
+        if NAR.rodando():
+            return
+    except Exception:  # noqa: BLE001
+        pass
+    sys.path.insert(0, str(TOOLS / "estudos"))
+    import podcast as POD
+    ps = POD.pastas()
+    if not ps or not POD.fila(ps):
+        ESTUDOS["depois"] = time.time() + 600
+        return
+    exe, extra = CAN.py()
+    logd = POD.raiz_detto() / "estudos"
+    logd.mkdir(parents=True, exist_ok=True)
+    logf = open(logd / "estudos.log", "a", encoding="utf-8")
+    logf.write(f"\n===== {dt.datetime.now():%d/%m %H:%M} áudio de estudo =====\n")
+    logf.flush()
+    proc = subprocess.Popen([exe, "-u", str(TOOLS / "estudos" / "podcast.py")], stdout=logf, stderr=subprocess.STDOUT,
+                            cwd=str(PONTE), env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"},
+                            **extra)
+    ESTUDOS["p"] = proc
+    CAN.PESADO.update(id=None, p=proc, o_que="áudio de estudo")   # id None: não é canal; os outros esperam
+    log("auto: áudio de estudo começou (registro em <DETTO>\\estudos\\estudos.log)")
+
+
 def laco(CAN, SHP, EDI, versao, drive_raiz, detto, cfg_painel, reinicia, log=print):
     """roda para sempre na thread do painel; qualquer erro só vai para o registro"""
     ult_status = ult_upd = ult_shop = ult_gta = 0.0
@@ -644,6 +688,7 @@ def laco(CAN, SHP, EDI, versao, drive_raiz, detto, cfg_painel, reinicia, log=pri
                 documentario_meta(CAN, SHP, EDI, cp, log)
                 narrados_meta(CAN, SHP, EDI, cp, drive_raiz, log)
                 reels_gta_meta(CAN, SHP, EDI, cp, log)
+                estudos_meta(CAN, SHP, EDI, cp, log)
             if cp.get("auto_atualizar", True) and t - ult_upd >= 1800:
                 ult_upd = t
                 if atualiza_se_preciso(CAN, SHP, EDI, log):
