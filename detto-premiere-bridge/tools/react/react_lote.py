@@ -15,7 +15,11 @@ Montagem (1080x1920, 30 fps):
     câmera enquadrada no rosto (YuNet); quando ele FALA, corte seco de zoom na câmera (é o estilo do react);
   · pausa → o quadro onde ele pausou fica parado em cima, a câmera com zoom;
   · depois do vídeo → o comentário final dele em TELA CHEIA; silêncio de mais de 1,2 s é cortado;
-  · som: o vídeo LIMPO (do arquivo baixado, não o que vazou no microfone) abaixando quando ele fala + a voz dele.
+  · comentário IMPORTANTE no meio (as falas mais longas, ≥ 1,4 s, no máx. uma a cada 7 s) → ele em TELA CHEIA, igual
+    ao final, e o vídeo abaixa mais (pedido de 01/dez: "alguns zooms como o do final no meio do vídeo");
+  · som: o vídeo LIMPO (do arquivo baixado, não o que vazou no microfone) abaixando com rampa quando ele fala (-10 dB;
+    -18 dB no comentário importante) + a voz dele com ganho medido (fica ~5 dB acima do vídeo; no 1º teste estava 7 dB
+    abaixo), compressor nos picos e o microfone fechado quando ele não fala; volume final em 2 passadas (linear).
 Fala dele = volume da gravação acima de -45 dB (a voz dele fica em -35..-16 dB; o vazamento do vídeo, em -65).
 
 Saída: `<saida>\\NN - <título>.mp4` + `.txt` (legenda com crédito) e `react_lote.json` (o que foi achado: corrija ali e
@@ -366,10 +370,51 @@ def enxuga(pecas, falas):
     return out
 
 
+def destaques(pecas, falas, minimo=1.4, espaco=7.0):
+    """os comentários MAIS IMPORTANTES no meio do vídeo (pedido de 01/dez: "alguns zooms como o do final no meio"): as
+    falas mais longas (≥ 1,4 s) enquanto o vídeo toca ou está pausado, no máx. uma a cada 7 s. Nelas a câmera vai para
+    TELA CHEIA e o vídeo abaixa mais."""
+    meio = [p for p in pecas if p["tipo"] in ("toca", "pausa")]
+    cands = [f for f in falas if f[1] - f[0] >= minimo and any(p["a"] - 0.2 <= f[0] and f[1] <= p["b"] + 0.5 for p in meio)]
+    cands.sort(key=lambda f: f[0] - f[1])             # mais longa primeiro
+    escolhidas = []
+    for f in cands:
+        if all(abs(f[0] - e[0]) >= espaco for e in escolhidas):
+            escolhidas.append(f)
+    return [(round(max(0, a - 0.1), 2), round(b + 0.3, 2)) for a, b in sorted(escolhidas)]
+
+
+def nivel(a, janelas=None, limiar=-50.0):
+    """volume típico (mediana em dB dos pedaços de 50 ms acima do limiar), só dentro das janelas se vierem"""
+    j = 800
+    if a.size < j:
+        return -30.0
+    q = 20 * np.log10(np.sqrt((a[:a.size // j * j].reshape(-1, j) ** 2).mean(1)) + 1e-9)
+    if janelas:
+        m = np.zeros(q.size, bool)
+        for s_, e_ in janelas:
+            m[int(s_ * 20):int(e_ * 20)] = True
+        q = q[m]
+    q = q[q > limiar]
+    return float(np.median(q)) if q.size else -30.0
+
+
+def _env(janelas, pre, pos):
+    """0→1→0 com rampa (pre s antes, pos s depois) em cada janela — expressão do ffmpeg em t"""
+    if not janelas:
+        return "0"
+    return "min(1," + "+".join(f"clip((t-{a - pre:.3f})/{pre},0,1)*clip(({b + pos:.3f}-t)/{pos},0,1)" for a, b in janelas) + ")"
+
+
 # ------------------------------------------------------------------ render
-def render(peca_lst, gravacao, video, falas, faixa, cam_box, cam_full, saida, credito, tmp):
-    """cada peça vira um mp4 1080x1920/30 fps com áudio; depois tudo emendado e o volume nivelado."""
+def render(peca_lst, gravacao, video, falas, faixa, cam_box, cam_full, saida, credito, tmp, ganho=0.0, alvo=-16.0,
+           dest=()):
+    """cada peça vira um mp4 1080x1920/30 fps com áudio; depois tudo emendado e o volume nivelado.
+    ganho/alvo: a voz dele sobe `ganho` dB e o que passar de `alvo` dB é comprimido (no 1º teste ela ficou 9 dB abaixo
+    do vídeo). dest: os comentários importantes (tempo da gravação) → tela cheia e o vídeo abaixa mais."""
     tmp.mkdir(parents=True, exist_ok=True)
+    voz = (f"highpass=f=90,volume={ganho:.1f}dB,"
+           f"acompressor=threshold={alvo + 3:.1f}dB:ratio=3:attack=8:release=200:makeup=1")   # só os picos
     ya, yb = faixa
     top_h = yb - ya
     cam_h = H - top_h
@@ -385,28 +430,39 @@ def render(peca_lst, gravacao, video, falas, faixa, cam_box, cam_full, saida, cr
         out = tmp / f"p{i:03d}.mp4"
         fz = [(max(0.0, f[0] - p["a"]), min(d, f[1] - p["a"])) for f in falas if f[1] > p["a"] and f[0] < p["b"]]
         zoom_en = "+".join(f"between(t,{a:.2f},{b:.2f})" for a, b in fz) or "0"
+        fd = [(max(0.0, a - p["a"]), min(d, b - p["a"])) for a, b in dest if b > p["a"] and a < p["b"]]
+        cheia_en = "+".join(f"between(t,{a:.2f},{b:.2f})" for a, b in fd)
         if p["tipo"] == "depois":
             fc = (f"[0:v]crop={fw}:{fh}:{fx}:{fy},scale={W}:{H},setsar=1,fps={FPS}[v];"
-                  f"[0:a]aresample=48000,aformat=channel_layouts=stereo[a]")
+                  f"[0:a]aresample=48000,aformat=channel_layouts=stereo,{voz}[a]")
             ins = ["-ss", p["a"], "-t", d + 0.5, "-i", gravacao]
         else:
             if p["tipo"] == "toca":
                 ins = ["-ss", p["a"], "-t", d + 0.5, "-i", gravacao, "-ss", p["v"], "-t", d + 0.5, "-i", video]
                 topo = f"[1:v]scale={W}:-2,crop={W}:{top_h}:0:{ya},setsar=1,fps={FPS}[topo]"
-                # o vídeo limpo abaixa (0,3) quando ele fala
-                som = (f"[1:a]aresample=48000,aformat=channel_layouts=stereo,volume='if({zoom_en},0.3,1)':eval=frame[va];"
-                       f"[0:a]aresample=48000,aformat=channel_layouts=stereo[ca];"
+                # o vídeo limpo abaixa quando ele fala (0,32 ≈ -10 dB) e mais no comentário importante (0,12 ≈ -18 dB),
+                # com rampa (sem degrau); o microfone só abre quando ele fala (o vídeo vazando nele não dobra o som)
+                duck = f"max(0.1,1-0.68*{_env(fz, 0.12, 0.3)}-0.2*{_env(fd, 0.12, 0.3)})"
+                som = (f"[1:a]aresample=48000,aformat=channel_layouts=stereo,volume='{duck}':eval=frame[va];"
+                       f"[0:a]aresample=48000,aformat=channel_layouts=stereo,{voz},"
+                       f"volume='{_env(fz, 0.15, 0.35)}':eval=frame[ca];"
                        f"[va][ca]amix=inputs=2:normalize=0:duration=first[a]")
             else:   # pausa: o quadro em que ele parou, congelado
                 ins = ["-ss", p["a"], "-t", d + 0.5, "-i", gravacao, "-ss", max(0, p["v"] - 0.05), "-i", video]
                 topo = (f"[1:v]trim=end_frame=1,scale={W}:-2,crop={W}:{top_h}:0:{ya},setsar=1,loop=-1:1,"
                         f"trim=duration={d + 0.4},fps={FPS}[topo]")
-                som = "[0:a]aresample=48000,aformat=channel_layouts=stereo[a]"
+                som = f"[0:a]aresample=48000,aformat=channel_layouts=stereo,{voz}[a]"
             ins += ["-i", cred]
-            cam = (f"[0:v]split[c1][c2];[c1]crop={w}:{h}:{x}:{y},scale={W}:{cam_h},setsar=1[cb];"
+            cam = (f"[0:v]split={3 if fd else 2}[c1][c2]{'[c3]' if fd else ''};"
+                   f"[c1]crop={w}:{h}:{x}:{y},scale={W}:{cam_h},setsar=1[cb];"
                    f"[c2]crop={zw}:{zh}:{zx}:{zy},scale={W}:{cam_h},setsar=1[cz];"
                    f"[cb][cz]overlay=0:0:enable='{zoom_en if p['tipo'] == 'toca' else 1}',fps={FPS}[cam]")
-            fc = (f"{topo};{cam};[topo][cam]vstack=2[m];[m][2:v]overlay=24:24[v];{som}")
+            if fd:   # comentário importante: ele em TELA CHEIA por cima de tudo (igual ao final)
+                cam += f";[c3]crop={fw}:{fh}:{fx}:{fy},scale={W}:{H},setsar=1,fps={FPS}[cf]"
+                fc = (f"{topo};{cam};[topo][cam]vstack=2[m];[m][2:v]overlay=24:24[mc];"
+                      f"[mc][cf]overlay=0:0:enable='{cheia_en}'[v];{som}")
+            else:
+                fc = (f"{topo};{cam};[topo][cam]vstack=2[m];[m][2:v]overlay=24:24[v];{som}")
         ff([*ins, "-filter_complex", fc, "-map", "[v]", "-map", "[a]", "-frames:v", n, "-t", n / FPS,
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-r", FPS,
             "-c:a", "aac", "-b:a", "192k", "-ar", "48000", out])
@@ -415,9 +471,23 @@ def render(peca_lst, gravacao, video, falas, faixa, cam_box, cam_full, saida, cr
     lst.write_text("".join(f"file '{Path(a).as_posix()}'\n" for a in partes), encoding="utf-8")
     junto = tmp / "junto.mp4"
     ff(["-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", junto])
-    ff(["-i", junto, "-c:v", "copy", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+    ff(["-i", junto, "-c:v", "copy", "-af", volume_final(junto), "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
         "-movflags", "+faststart", saida])
     return saida
+
+
+def volume_final(arq):
+    """loudnorm em 2 passadas (linear): sobe/abaixa TUDO por igual até -14 LUFS. O de 1 passada é dinâmico e achatava a
+    diferença voz × vídeo que a montagem acertou."""
+    base = "loudnorm=I=-14:TP=-1.5:LRA=20"
+    try:
+        r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(arq), "-vn", "-af", base + ":print_format=json",
+                            "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+        m = json.loads(r.stderr[r.stderr.rindex("{"):r.stderr.rindex("}") + 1])
+        return (f"{base}:measured_I={m['input_i']}:measured_TP={m['input_tp']}:measured_LRA={m['input_lra']}"
+                f":measured_thresh={m['input_thresh']}:offset={m['target_offset']}:linear=true")
+    except Exception:  # noqa: BLE001
+        return base
 
 
 def selo_credito(txt, saida):
@@ -490,7 +560,8 @@ def roda(gravacao, links, saida=None, refazer=False, trabalho=None, log=log):
     a_rec = pcm(gravacao)
     Dg = fluxo(a_rec)
     falas = fala(a_rec)
-    log(f"   você fala em {len(falas)} trecho(s)")
+    voz_db = nivel(a_rec, falas, LIMIAR_FALA_DB)
+    log(f"   você fala em {len(falas)} trecho(s) (sua voz em {voz_db:.0f} dB)")
     videos = []
     for i, url in enumerate(links):
         log(f"[{i + 1}/{len(links)}] baixando {url}")
@@ -530,6 +601,12 @@ def roda(gravacao, links, saida=None, refazer=False, trabalho=None, log=log):
         prox = videos[feitos[k + 1]]["trechos"][0][0] if k + 1 < len(feitos) else None
         ant = videos[feitos[k - 1]]["trechos"][-1][1] if k > 0 else 0
         v["pecas"] = plano_do_video([tuple(t) for t in v["trechos"]], falas, v["dur"], prox, ant)
+        p_ant = (planos[i] or {}) if i < len(planos) else {}
+        v["destaques"] = [list(x) for x in (p_ant.get("destaques") if "destaques" in p_ant
+                                            else destaques(v["pecas"], falas))]
+        # voz dele ~5 dB acima do vídeo no resultado (o compressor come ~2,5 dB) (no 1º teste ficou 9 dB abaixo: "meu áudio ficou muito baixo")
+        alvo = nivel(pcm(v["arq"])) + 8
+        v["voz"] = {"ganho": round(max(0.0, min(20.0, alvo - voz_db)), 1), "alvo": round(alvo, 1)}
     estado_arq.write_text(json.dumps({"gravacao": str(gravacao), "videos": videos}, ensure_ascii=False, indent=1),
                           encoding="utf-8")
     prontos = []
@@ -559,9 +636,10 @@ def roda(gravacao, links, saida=None, refazer=False, trabalho=None, log=log):
         nome = f"{k + 1:02d} - {slug(v['titulo'])}"
         arq = saida / f"{nome}.mp4"
         log(f"[{i + 1}] montando: em cima {faixa[0]}-{faixa[1]} px do vídeo, câmera {base[2]}x{base[3]} (zoom {zoom[2]}x{zoom[3]})"
-            f", {len(v['pecas'])} peça(s)")
+            f", {len(v['pecas'])} peça(s), {len(v['destaques'])} comentário(s) em tela cheia no meio, sua voz +{v['voz']['ganho']} dB")
         credito = f"📹 @{v['autor']}" if v["autor"] else "📹 vídeo original"
-        render(v["pecas"], gravacao, v["arq"], falas, faixa, base + zoom, cheia, arq, credito.replace("📹 ", "vídeo: "), tmp / f"v{i}")
+        render(v["pecas"], gravacao, v["arq"], falas, faixa, base + zoom, cheia, arq, credito.replace("📹 ", "vídeo: "), tmp / f"v{i}",
+               ganho=v["voz"]["ganho"], alvo=v["voz"]["alvo"], dest=[tuple(x) for x in v["destaques"]])
         shutil.rmtree(tmp / f"v{i}", ignore_errors=True)
         (saida / f"{nome}.txt").write_text(
             f"REAGINDO: {v['titulo']}\n\nVídeo original: @{v['autor']} ({v['url']})\n\n#react #futebol #detto\n",
