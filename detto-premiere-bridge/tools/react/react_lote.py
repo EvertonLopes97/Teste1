@@ -28,6 +28,15 @@ Drive, em `<DETTO>\\reacts_trabalho`).
 Formatos (2º teste, 3 vídeos numa gravação de 4 min 49 s): reel 9:16, quadrado 720x720 (vídeo 1080x1080 em cima,
 câmera 1080x840) e deitado 768x448 (vídeo 1080x630 em cima, câmera 1080x1290). A contagem "1, 2, 3" que ele faz antes
 do play é achada pelo whisper e cortada. Link já baixado não baixa de novo (o Instagram barra o 2º download).
+Revisão dele no 2º teste (e a CONFERÊNCIA que roda sempre, "deve sempre conferir para não ter erros"):
+  · o que ele fala só para se achar (leitura da legenda do post, a contagem, o vídeo rodando sozinho antes da contagem)
+    sai: `leituras` + `contagens` → `mudos` (microfone fechado e fora dos cortes);
+  · frase largada e começada de novo ("uai, então se…" / "uai, se terminar…") sai: `retomadas`;
+  · tela cheia no meio NUNCA na frente de lance: só com o vídeo pausado ou parado (`agitacao`/`calmo`: movimento < 7 e
+    sem gramado); em vídeo só de lances ela fica para as pausas e o final;
+  · microfone aberto o tempo todo (fechar fora das falas comia palavra curta: "falo e minha voz não sai");
+  · `confere`: toda palavra dele (whisper, só a voz dele) tem que estar inteira numa peça; `confere_saida`: a voz no
+    vídeo pronto acima do vídeo tocando. O resultado vai para o registro e para o react_lote.json.
 ATENÇÃO: com fone de ouvido fechado o som do vídeo não chega ao microfone e não dá para achar o vídeo na gravação.
 """
 import argparse
@@ -53,6 +62,7 @@ W, H, FPS = 1080, 1920, 30
 SR, HOP = 16000, 160            # 100 quadros de análise por segundo
 JAN, PASSO = 300, 150           # janela de 3 s, a cada 1,5 s
 LIMIAR_FALA_DB = -45.0
+LIMIAR_VOZ_DB = -56.0       # toda fala dele (até palavra curta): o vazamento do vídeo no microfone fica em -69 (p90 -62)
 LIMITA = "alimiter=limit=0.95:level=false"      # a voz dele leva até +20 dB: nenhum pico passa de 0 dB antes do AAC
 ZOOM_FALA = 1.28
 
@@ -410,8 +420,10 @@ def tira(falas, cortes, minimo=0.3):
     return out
 
 
-def plano_do_video(trechos, falas, dur_video, prox_ini, ant_fim, abertura=True):
-    """peças na linha do tempo da GRAVAÇÃO: tocando / pausa / depois (comentário final)."""
+def plano_do_video(trechos, falas, vozes, ws_dele, dur_video, prox_ini, ant_fim, abertura=True, descartes=None):
+    """peças na linha do tempo da GRAVAÇÃO: tocando / pausa / depois (comentário final).
+    falas (fortes, -45 dB) decidem abertura/comentário final; vozes (toda fala, -56 dB) decidem o que fica nos cortes
+    de silêncio. As duas já vêm SEM contagem, leitura de legenda etc. (`mudos`)."""
     pecas = []
     r0 = trechos[0][0]
     # fala dele colada antes do play (até 2,5 s antes) entra como abertura em tela cheia
@@ -437,18 +449,50 @@ def plano_do_video(trechos, falas, dur_video, prox_ini, ant_fim, abertura=True):
         depois.append(f)
         ult = f[1]
     if depois:
-        pecas.append({"tipo": "depois", "a": fim_vid, "b": min(limite, depois[-1][1] + 0.35)})
-    return enxuga(pecas, falas)
+        pecas.append({"tipo": "depois", "a": fim_vid, "b": min(limite, depois[-1][1] + 0.5)})
+    return enxuga(pecas, vozes, ws_dele, descartes)
 
 
-def enxuga(pecas, falas):
-    """corta silêncio dele de mais de 1,2 s dentro das pausas e do comentário final (deixa 0,4 s)"""
+CONECTORES = {"se", "que", "o", "a", "os", "as", "de", "do", "da", "dos", "das", "e", "entao", "mas", "pra", "para",
+              "no", "na", "um", "uma", "com", "por", "porque", "tipo", "ele", "ela", "eu", "esse", "essa", "quando"}
+
+
+def _np(w):
+    """palavra normalizada (minúscula, sem acento nem pontuação)"""
+    t = unicodedata.normalize("NFKD", str(w).lower())
+    return "".join(c for c in t if c.isalnum())
+
+
+def retomadas(blocos, ws_dele):
+    """tira a frase que ele começou e largou para começar de novo (2º teste, final do Galvão: "uai, então se…" e logo
+    depois "uai, se terminar empatado…" — saíam os dois "uai"). Largada = bloco curto que termina em palavra de ligação
+    ("se", "que", "então"…) ou que começa igual ao seguinte, com o seguinte em até 8 s."""
+    if not ws_dele:
+        return blocos
+    fora = set()
+    for k in range(len(blocos) - 1):
+        a, b = blocos[k]
+        a2, b2 = blocos[k + 1]
+        ps = [w for w in ws_dele if a - 0.1 <= w.get("sa", w["s"]) < b]
+        ps2 = [w for w in ws_dele if a2 - 0.1 <= w.get("sa", w["s"]) < b2]
+        if not ps or a2 - b > 8:
+            continue
+        largou = _np(ps[-1]["w"]) in CONECTORES and b - a < 4
+        repete = bool(ps2) and _np(ps[0]["w"]) == _np(ps2[0]["w"]) and b - a < 3
+        if largou or repete:
+            fora.add(k)
+    return [x for k, x in enumerate(blocos) if k not in fora]
+
+
+def enxuga(pecas, vozes, ws_dele=None, descartes=None):
+    """corta silêncio dele de mais de 1,2 s dentro das pausas e do comentário final (e a frase largada no meio, que vai
+    para `descartes`)"""
     out = []
     for p in pecas:
         if p["tipo"] == "toca":
             out.append(p)
             continue
-        dentro = [(max(p["a"], f[0] - 0.2), min(p["b"], f[1] + 0.25)) for f in falas if f[1] > p["a"] and f[0] < p["b"]]
+        dentro = [(max(p["a"], f[0] - 0.15), min(p["b"], f[1] + 0.3)) for f in vozes if f[1] > p["a"] and f[0] < p["b"]]
         if not dentro:
             if p["tipo"] == "pausa" and p["b"] - p["a"] <= 1.2:
                 out.append(p)
@@ -459,24 +503,167 @@ def enxuga(pecas, falas):
                 blocos[-1][1] = max(blocos[-1][1], b)
             else:
                 blocos.append([a, b])
-        for a, b in blocos:
-            q = dict(p, a=round(a, 2), b=round(b, 2))
-            out.append(q)
+        fica = retomadas(blocos, ws_dele)
+        if descartes is not None:
+            descartes += [tuple(x) for x in blocos if x not in fica]
+        for a, b in fica:
+            if b - a >= 0.25:
+                out.append(dict(p, a=round(a, 2), b=round(b, 2)))
     return out
 
 
-def destaques(pecas, falas, minimo=1.4, espaco=7.0):
+def agitacao(video, faixa=None):
+    """por meio segundo do vídeo: movimento (diferença entre quadros a 10 q/s em 160 px, só na faixa que vai em cima) e
+    fração de GRAMADO. Medido no 2º teste: lance de futebol mexe 10–57 (até o pênalti parado, 17–23); estúdio e
+    entrevista 1–10."""
+    import cv2
+    cap = cv2.VideoCapture(str(video))
+    fps = cap.get(cv2.CAP_PROP_FPS) or 30
+    h0 = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
+    passo = max(1, int(round(fps / 10)))
+    y0, y1 = 0, h0
+    if faixa and len(faixa) > 2 and faixa[2]:
+        y0, y1 = int(faixa[0] * h0 / faixa[2]), int(faixa[1] * h0 / faixa[2])
+    mov, verde, ts = [], [], []
+    ant, k = None, 0
+    while cap.grab():
+        if k % passo == 0:
+            ok, f = cap.retrieve()
+            if ok:
+                f = f[y0:y1] if y1 > y0 else f
+                q = cv2.resize(f, (160, max(2, int(160 * f.shape[0] / f.shape[1]))))
+                g = cv2.cvtColor(q, cv2.COLOR_BGR2GRAY).astype(np.float32)
+                hsv = cv2.cvtColor(q, cv2.COLOR_BGR2HSV)
+                mov.append(float(np.abs(g - ant).mean()) if ant is not None else 0.0)
+                verde.append(float(((hsv[:, :, 0] >= 35) & (hsv[:, :, 0] <= 85) & (hsv[:, :, 1] > 60) & (hsv[:, :, 2] > 40)).mean()))
+                ts.append(k / fps)
+                ant = g
+        k += 1
+    cap.release()
+    return {"t": ts, "mov": mov, "verde": verde}
+
+
+def calmo(ag, v0, v1):
+    """o vídeo está sem lance entre v0 e v1 (s)? Nada de câmera em tela cheia na frente do lance (2º teste: "na primeira
+    defesa você deixou minha câmera grande na frente do lance")"""
+    if not ag or not ag.get("t"):
+        return False
+    t = np.array(ag["t"])
+    m = (t >= v0 - 0.3) & (t <= v1 + 0.3)
+    if m.sum() < 3:
+        return False
+    mov, verde = np.array(ag["mov"])[m], np.array(ag["verde"])[m]
+    return float(np.median(mov)) < 7 and float(np.percentile(mov, 90)) < 12 and float(verde.max()) < 0.25
+
+
+def destaques(pecas, falas, ag=None, minimo=1.4, espaco=7.0):
     """os comentários MAIS IMPORTANTES no meio do vídeo (pedido de 01/dez: "alguns zooms como o do final no meio"): as
     falas mais longas (≥ 1,4 s) enquanto o vídeo toca ou está pausado, no máx. uma a cada 7 s. Nelas a câmera vai para
-    TELA CHEIA e o vídeo abaixa mais."""
+    TELA CHEIA e o vídeo abaixa mais — MAS só com o vídeo parado (pausa) ou sem lance naquele momento (`calmo`).
+    Devolve (escolhidas, quantas ficaram de fora por ser lance)."""
     meio = [p for p in pecas if p["tipo"] in ("toca", "pausa")]
-    cands = [f for f in falas if f[1] - f[0] >= minimo and any(p["a"] - 0.2 <= f[0] and f[1] <= p["b"] + 0.5 for p in meio)]
-    cands.sort(key=lambda f: f[0] - f[1])             # mais longa primeiro
-    escolhidas = []
-    for f in cands:
-        if all(abs(f[0] - e[0]) >= espaco for e in escolhidas):
-            escolhidas.append(f)
-    return [(round(max(0, a - 0.1), 2), round(b + 0.3, 2)) for a, b in sorted(escolhidas)]
+    cands = []
+    for f in falas:
+        if f[1] - f[0] < minimo:
+            continue
+        p = next((p for p in meio if p["a"] - 0.2 <= f[0] and f[1] <= p["b"] + 0.5), None)
+        if p:
+            cands.append((f, p))
+    cands.sort(key=lambda x: x[0][0] - x[0][1])             # mais longa primeiro
+    escolhidas, no_lance = [], 0
+    for f, p in cands:
+        if not all(abs(f[0] - e[0]) >= espaco for e in escolhidas):
+            continue
+        if p["tipo"] == "toca":
+            v0 = p["v"] + max(0.0, f[0] - 0.1 - p["a"])
+            if not calmo(ag, v0, p["v"] + (f[1] + 0.3 - p["a"])):
+                no_lance += 1
+                continue
+        escolhidas.append(f)
+    return [(round(max(0, a - 0.1), 2), round(b + 0.3, 2)) for a, b in sorted(escolhidas)], no_lance
+
+
+def voz(a):
+    """TODA fala dele, até palavra curta e baixa (o `fala`, de -45 dB e 0,3 s, é só para o zoom). 2º teste: "em algumas
+    partes falo e minha voz não sai" — palavra curta/baixa ficava fora. Vazamento do vídeo no microfone medido: mediana
+    -69, p90 -62 dB."""
+    j = 800
+    if a.size < j:
+        return []
+    db = 20 * np.log10(np.sqrt((a[:a.size // j * j].reshape(-1, j) ** 2).mean(1)) + 1e-9)
+    on = np.convolve(db, np.ones(2) / 2, mode="same") > LIMIAR_VOZ_DB
+    segs, i = [], 0
+    while i < len(on):
+        if on[i]:
+            k = i
+            while k < len(on) and on[k]:
+                k += 1
+            if segs and i * 0.05 - segs[-1][1] < 0.5:
+                segs[-1][1] = k * 0.05
+            else:
+                segs.append([i * 0.05, k * 0.05])
+            i = k
+        else:
+            i += 1
+    return [(round(x, 2), round(y, 2)) for x, y in segs if y - x >= 0.1]
+
+
+def minhas(ws, a):
+    """as palavras que são DELE (o whisper também escreve o vídeo vazando no microfone, a -60/-70 dB), com o trecho em
+    que o som dela acontece de fato ("sa"/"ea"): o whisper costuma marcar o começo da palavra 1 s antes do som (2º teste:
+    "terminar" em 203,7 s com o som só em 204,75)"""
+    j = 800
+    if a.size < j:
+        return []
+    q = 20 * np.log10(np.sqrt((a[:a.size // j * j].reshape(-1, j) ** 2).mean(1)) + 1e-9)
+    out = []
+    for w in ws or []:
+        k0, k1 = int(w["s"] * 20), max(int(w["e"] * 20), int(w["s"] * 20) + 1)
+        seg = q[k0:k1]
+        if seg.size and float(seg.max()) > -50:
+            ativos = np.where(seg > -50)[0]
+            out.append(dict(w, sa=round((k0 + ativos[0]) / 20, 2), ea=round((k0 + ativos[-1] + 1) / 20, 2)))
+    return out
+
+
+def leituras(ws_dele, legenda, ini, fim):
+    """ele lendo a legenda do post para saber qual é o vídeo (2º teste: "o rebaixado pode ser decidido no sorteio" no
+    começo do Galvão — "uma parte que seria para eu ver sobre qual vídeo era"). Trecho seguido de fala (pausas < 1,2 s)
+    em que ≥ 60% das palavras de 3+ letras estão na legenda (≥ 2 delas)."""
+    import difflib
+    T = {_np(x) for x in re.findall(r"\w+", legenda or "") if len(_np(x)) >= 3}
+    if not T:
+        return []
+    pal = [w for w in ws_dele if ini <= w["s"] <= fim]
+    runs = []
+    for w in pal:
+        if runs and w["s"] - runs[-1][-1]["e"] < 1.2:
+            runs[-1].append(w)
+        else:
+            runs.append([w])
+    out = []
+    for run in runs:
+        grandes = [w for w in run if len(_np(w["w"])) >= 3]
+        bate = [w for w in grandes if any(difflib.SequenceMatcher(None, _np(w["w"]), t).ratio() >= 0.75 for t in T)]
+        if len(bate) >= 2 and len(bate) >= 0.6 * len(grandes):
+            out.append((round(run[0]["s"] - 0.15, 2), round(run[-1]["e"] + 0.2, 2)))
+    return out
+
+
+def confere(v, ws_dele, mudos):
+    """CONFERÊNCIA do plano (pedido dele: "deve sempre conferir para não ter erros"): cada palavra sua neste vídeo
+    (menos contagem, leitura da legenda e frase largada) tem que estar inteira dentro de uma peça."""
+    pecas = v["pecas"]
+    a0, a1 = pecas[0]["a"], pecas[-1]["b"]
+    largadas = []
+    perdidas = []
+    for w in ws_dele or []:
+        s_, e_ = w.get("sa", w["s"]), w.get("ea", w["e"])
+        if not (a0 - 0.3 <= s_ <= a1) or any(e_ > m0 and s_ < m1 for m0, m1 in mudos):
+            continue
+        if not any(p["a"] - 0.08 <= s_ and e_ <= p["b"] + 0.15 for p in pecas):
+            (largadas if any(e_ > p["a"] and s_ < p["b"] for p in pecas) else perdidas).append(w)
+    return perdidas, largadas
 
 
 def nivel(a, janelas=None, limiar=-50.0):
@@ -503,10 +690,14 @@ def _env(janelas, pre, pos):
 
 # ------------------------------------------------------------------ render
 def render(peca_lst, gravacao, video, falas, faixa, cam_box, cam_full, saida, credito, tmp, ganho=0.0, alvo=-16.0,
-           dest=()):
+           dest=(), vozes=None, mudos=()):
     """cada peça vira um mp4 1080x1920/30 fps com áudio; depois tudo emendado e o volume nivelado.
     ganho/alvo: a voz dele sobe `ganho` dB e o que passar de `alvo` dB é comprimido (no 1º teste ela ficou 9 dB abaixo
-    do vídeo). dest: os comentários importantes (tempo da gravação) → tela cheia e o vídeo abaixa mais."""
+    do vídeo). dest: os comentários importantes (tempo da gravação) → tela cheia e o vídeo abaixa mais.
+    falas → zoom; vozes (toda fala) → o vídeo abaixa; mudos (contagem, leitura da legenda) → microfone fechado.
+    O microfone fica ABERTO no resto: fechar fora das falas comia palavra curta ("falo e minha voz não sai"); o vídeo
+    vazando nele fica 25+ dB abaixo do vídeo limpo, não se ouve."""
+    vozes = falas if vozes is None else vozes
     tmp.mkdir(parents=True, exist_ok=True)
     voz = (f"highpass=f=90,volume={ganho:.1f}dB,"
            f"acompressor=threshold={alvo + 3:.1f}dB:ratio=3:attack=8:release=200:makeup=1")   # só os picos
@@ -527,27 +718,29 @@ def render(peca_lst, gravacao, video, falas, faixa, cam_box, cam_full, saida, cr
         fz = [(max(0.0, f[0] - p["a"]), min(d, f[1] - p["a"])) for f in falas if f[1] > p["a"] and f[0] < p["b"]]
         zoom_en = "+".join(f"between(t,{a:.2f},{b:.2f})" for a, b in fz) or "0"
         fd = [(max(0.0, a - p["a"]), min(d, b - p["a"])) for a, b in dest if b > p["a"] and a < p["b"]]
+        fv = [(max(0.0, f[0] - p["a"]), min(d, f[1] - p["a"])) for f in vozes if f[1] > p["a"] and f[0] < p["b"]]
+        fm = [(max(0.0, a - p["a"]), min(d, b - p["a"])) for a, b in mudos if b > p["a"] and a < p["b"]]
+        mic = f"{voz},volume='1-{_env(fm, 0.05, 0.05)}':eval=frame" if fm else voz
         cheia_en = "+".join(f"between(t,{a:.2f},{b:.2f})" for a, b in fd)
         if p["tipo"] == "depois":
             fc = (f"[0:v]crop={fw}:{fh}:{fx}:{fy},scale={W}:{H},setsar=1,fps={FPS}[v];"
-                  f"[0:a]aresample=48000,aformat=channel_layouts=stereo,{voz},{LIMITA}[a]")
+                  f"[0:a]aresample=48000,aformat=channel_layouts=stereo,{mic},{LIMITA}[a]")
             ins = ["-ss", p["a"], "-t", d + 0.5, "-i", gravacao]
         else:
             if p["tipo"] == "toca":
                 ins = ["-ss", p["a"], "-t", d + 0.5, "-i", gravacao, "-ss", p["v"], "-t", d + 0.5, "-i", video]
                 topo = f"[1:v]scale={W}:{hs},crop={W}:{top_h}:0:{ya},setsar=1,fps={FPS}[topo]"
                 # o vídeo limpo abaixa quando ele fala (0,32 ≈ -10 dB) e mais no comentário importante (0,12 ≈ -18 dB),
-                # com rampa (sem degrau); o microfone só abre quando ele fala (o vídeo vazando nele não dobra o som)
-                duck = f"max(0.1,1-0.68*{_env(fz, 0.12, 0.3)}-0.2*{_env(fd, 0.12, 0.3)})"
+                # com rampa (sem degrau)
+                duck = f"max(0.1,1-0.68*{_env(fv, 0.2, 0.35)}-0.2*{_env(fd, 0.12, 0.3)})"
                 som = (f"[1:a]aresample=48000,aformat=channel_layouts=stereo,volume='{duck}':eval=frame[va];"
-                       f"[0:a]aresample=48000,aformat=channel_layouts=stereo,{voz},"
-                       f"volume='{_env(fz, 0.15, 0.35)}':eval=frame[ca];"
+                       f"[0:a]aresample=48000,aformat=channel_layouts=stereo,{mic}[ca];"
                        f"[va][ca]amix=inputs=2:normalize=0:duration=first,{LIMITA}[a]")
             else:   # pausa: o quadro em que ele parou, congelado
                 ins = ["-ss", p["a"], "-t", d + 0.5, "-i", gravacao, "-ss", max(0, p["v"] - 0.05), "-i", video]
                 topo = (f"[1:v]trim=end_frame=1,scale={W}:{hs},crop={W}:{top_h}:0:{ya},setsar=1,loop=-1:1,"
                         f"trim=duration={d + 0.4},fps={FPS}[topo]")
-                som = f"[0:a]aresample=48000,aformat=channel_layouts=stereo,{voz},{LIMITA}[a]"
+                som = f"[0:a]aresample=48000,aformat=channel_layouts=stereo,{mic},{LIMITA}[a]"
             ins += ["-i", cred]
             cam = (f"[0:v]split={3 if fd else 2}[c1][c2]{'[c3]' if fd else ''};"
                    f"[c1]crop={w}:{h}:{x}:{y},scale={W}:{cam_h},setsar=1[cb];"
@@ -584,6 +777,30 @@ def volume_final(arq):
                 f":measured_thresh={m['input_thresh']}:offset={m['target_offset']}:linear=true")
     except Exception:  # noqa: BLE001
         return base
+
+
+def confere_saida(arq, pecas, vozes):
+    """CONFERÊNCIA do vídeo pronto: a sua voz (comentário em tela cheia) tem que ficar acima do vídeo tocando sozinho"""
+    try:
+        o = pcm(arq)
+        j = 800
+        q = 20 * np.log10(np.sqrt((o[:o.size // j * j].reshape(-1, j) ** 2).mean(1)) + 1e-9)
+        t, sozinho, falando = 0.0, [], []
+        for p in pecas:
+            d = p["b"] - p["a"]
+            seg = np.arange(int(t * 20), min(q.size, int((t + d) * 20)))
+            if p["tipo"] == "toca":
+                livre = [k for k in seg if not any(f[0] - 0.5 <= p["a"] + (k / 20 - t) <= f[1] + 0.8 for f in vozes)]
+                sozinho += [q[k] for k in livre if q[k] > -50]
+            elif p["tipo"] == "depois":
+                falando += [q[k] for k in seg if q[k] > -45]
+            t += d
+        if not sozinho or not falando:
+            return "volume ok"
+        dif = float(np.median(falando) - np.median(sozinho))
+        return f"sua voz {dif:+.1f} dB em relação ao vídeo" + (" ⚠ BAIXA" if dif < 1.5 else "")
+    except Exception as e:  # noqa: BLE001
+        return f"(não conferi o volume: {str(e)[:60]})"
 
 
 def selo_credito(txt, saida):
@@ -682,15 +899,17 @@ def roda(gravacao, links, saida=None, refazer=False, trabalho=None, log=log):
     log(f"gravação: {gravacao.name} ({dur(gravacao):.0f} s) · {len(links)} link(s)")
     a_rec = pcm(gravacao)
     Dg = fluxo(a_rec)
-    falas = fala(a_rec)
-    voz_db = nivel(a_rec, falas, LIMIAR_FALA_DB)
-    log(f"   você fala em {len(falas)} trecho(s) (sua voz em {voz_db:.0f} dB)")
-    # a contagem "1, 2, 3" antes do play não entra no vídeo (nem como fala, nem como abertura)
+    falas_todas = fala(a_rec)
+    vozes_todas = voz(a_rec)
+    voz_db = nivel(a_rec, falas_todas, LIMIAR_FALA_DB)
+    log(f"   você fala em {len(falas_todas)} trecho(s) (sua voz em {voz_db:.0f} dB)")
     ws = palavras_dele(a_rec, tmp / f"palavras_{gravacao.stem}.json", log)
-    cont = contagens(ws)
-    if cont:
-        falas = tira(falas, cont)
-        log(f"   achei {len(cont)} contagem(ns) \"1, 2, 3\" ({', '.join(f'{a:.0f} s' for a, _ in cont)}): fica(m) de fora")
+    ws_dele = minhas(ws, a_rec)
+    # o que NÃO entra (microfone fechado e fora dos cortes): a contagem "1, 2, 3" antes do play; mais abaixo, a leitura
+    # da legenda de cada post e o que ele fala com o vídeo tocando sozinho antes da contagem
+    mudos = [(round(a, 2), round(b, 2)) for a, b in contagens(ws)]
+    if mudos:
+        log(f"   achei {len(mudos)} contagem(ns) \"1, 2, 3\" ({', '.join(f'{a:.0f} s' for a, _ in mudos)}): fica(m) de fora")
     videos = []
     for i, url in enumerate(links):
         mp4, info = ja_baixado(url, tmp / "videos")
@@ -705,6 +924,7 @@ def roda(gravacao, links, saida=None, refazer=False, trabalho=None, log=log):
             continue
         info = info if isinstance(info, dict) else {}
         videos.append({"url": url, "arq": str(mp4), "titulo": titulo_do(info),
+                       "legenda": (info.get("description") or info.get("title") or "").split("\n")[0][:160],
                        "autor": arroba(info),
                        "dur": dur(mp4)})
     cursor, feitos = 0, []
@@ -728,15 +948,52 @@ def roda(gravacao, links, saida=None, refazer=False, trabalho=None, log=log):
         v["trechos"] = [list(map(lambda x: round(x, 2), t)) for t in trechos]
         cursor = max(cursor, int(trechos[-1][1] * 100) - 50)
         feitos.append(i)
+    # leitura do título do post (entre o fim do vídeo anterior e o play — ou a contagem, se ela vier depois do play) e o
+    # que ele fala com o vídeo tocando sozinho ANTES da contagem (o Instagram dá play sozinho: 2º teste, Galvão). Só a
+    # 1ª linha da legenda e só nessa janela: com a legenda inteira e 15 s, um comentário dele no meio do vídeo do
+    # Neymar (com "melhores", "Neymar") virou "leitura" e ia ficar mudo.
+    for k, i in enumerate(feitos):
+        v = videos[i]
+        r0 = v["trechos"][0][0]
+        ini = videos[feitos[k - 1]]["trechos"][-1][1] if k > 0 else 0
+        pre = [(round(r0 - 0.3, 2), c0) for c0, _ in contagens(ws) if r0 < c0 <= r0 + 30]
+        lt = leituras(ws_dele, v.get("legenda") or v["titulo"], ini, max([r0 + 3] + [c0 for _, c0 in pre]))
+        if lt or pre:
+            log(f"[{i + 1}] fica de fora: " + ", ".join([f"você lendo a legenda ({a:.0f}–{b:.0f} s)" for a, b in lt]
+                                                         + [f"o vídeo rodando antes da sua contagem ({a:.0f}–{b:.0f} s, sem a sua voz)" for a, b in pre]))
+        mudos += lt + pre
+    falas = tira(falas_todas, mudos)
+    vozes = tira(vozes_todas, mudos, minimo=0.1)
     # o próximo vídeo limita o comentário final do anterior
+    problemas = 0
     for k, i in enumerate(feitos):
         v = videos[i]
         prox = videos[feitos[k + 1]]["trechos"][0][0] if k + 1 < len(feitos) else None
         ant = videos[feitos[k - 1]]["trechos"][-1][1] if k > 0 else 0
-        v["pecas"] = plano_do_video([tuple(t) for t in v["trechos"]], falas, v["dur"], prox, ant, abertura=ws is not None)
+        desc = []
+        v["pecas"] = plano_do_video([tuple(t) for t in v["trechos"]], falas, vozes, ws_dele, v["dur"], prox, ant,
+                                    abertura=ws is not None, descartes=desc)
+        if desc:
+            log(f"[{i + 1}] frase largada no meio e começada de novo: tirei " + ", ".join(f"{a:.1f}–{b:.1f} s" for a, b in desc))
         p_ant = (planos[i] or {}) if i < len(planos) else {}
-        v["destaques"] = [list(x) for x in (p_ant.get("destaques") if "destaques" in p_ant
-                                            else destaques(v["pecas"], falas))]
+        if "destaques" in p_ant:
+            v["destaques"] = p_ant["destaques"]
+        else:
+            ag = agitacao(v["arq"], faixa_util(v["arq"]))
+            dst, no_lance = destaques(v["pecas"], falas, ag)
+            v["destaques"] = [list(x) for x in dst]
+            if no_lance:
+                log(f"[{i + 1}] {no_lance} comentário(s) seu(s) NÃO foi(ram) para tela cheia: era lance no vídeo")
+        # CONFERÊNCIA: nenhuma palavra sua pode ficar de fora ou cortada no meio
+        perdidas, cortadas = confere(v, ws_dele, mudos + [tuple(x) for x in desc])
+        v["conferencia"] = {"fora": [f"{w['s']:.1f} {w['w']}" for w in perdidas],
+                            "cortadas": [f"{w['s']:.1f} {w['w']}" for w in cortadas]}
+        if perdidas or cortadas:
+            problemas += 1
+            log(f"[{i + 1}] ⚠ CONFERÊNCIA: {len(perdidas)} palavra(s) sua(s) fora e {len(cortadas)} cortada(s): "
+                + ", ".join(v["conferencia"]["fora"] + v["conferencia"]["cortadas"])[:300])
+        else:
+            log(f"[{i + 1}] conferência ok: todas as suas palavras estão no vídeo")
         # voz dele ~5 dB acima do vídeo no resultado (o compressor come ~2,5 dB) (no 1º teste ficou 9 dB abaixo: "meu áudio ficou muito baixo")
         alvo = nivel(pcm(v["arq"])) + 8
         v["voz"] = {"ganho": round(max(0.0, min(20.0, alvo - voz_db)), 1), "alvo": round(alvo, 1)}
@@ -772,14 +1029,16 @@ def roda(gravacao, links, saida=None, refazer=False, trabalho=None, log=log):
             f", {len(v['pecas'])} peça(s), {len(v['destaques'])} comentário(s) em tela cheia no meio, sua voz +{v['voz']['ganho']} dB")
         credito = f"📹 @{v['autor']}" if v["autor"] else "📹 vídeo original"
         render(v["pecas"], gravacao, v["arq"], falas, faixa, base + zoom, cheia, arq, credito.replace("📹 ", "vídeo: "), tmp / f"v{i}",
-               ganho=v["voz"]["ganho"], alvo=v["voz"]["alvo"], dest=[tuple(x) for x in v["destaques"]])
+               ganho=v["voz"]["ganho"], alvo=v["voz"]["alvo"], dest=[tuple(x) for x in v["destaques"]], vozes=vozes,
+               mudos=mudos)
         shutil.rmtree(tmp / f"v{i}", ignore_errors=True)
         (saida / f"{nome}.txt").write_text(
             f"REAGINDO: {v['titulo']}\n\nVídeo original: @{v['autor']} ({v['url']})\n\n#react #futebol #detto\n",
             encoding="utf-8")
-        log(f"[{i + 1}] PRONTO: {arq} ({dur(arq):.0f} s)")
+        log(f"[{i + 1}] PRONTO: {arq} ({dur(arq):.0f} s) · {confere_saida(arq, v['pecas'], vozes)}")
         prontos.append(str(arq))
-    log(f"FIM: {len(prontos)} de {len(links)} react(s) prontos em {saida}")
+    log(f"FIM: {len(prontos)} de {len(links)} react(s) prontos em {saida}"
+        + (f" — ⚠ {problemas} com aviso na conferência (veja acima)" if problemas else " — conferência ok"))
     return prontos
 
 
