@@ -25,6 +25,9 @@ Fala dele = volume da gravação acima de -45 dB (a voz dele fica em -35..-16 dB
 Saída: `<saida>\\NN - <título>.mp4` + `.txt` (legenda com crédito) e `react_lote.json` (o que foi achado: corrija ali e
 rode com --refazer). Padrão de saída: `Meu Drive\\DETTO\\Reacts\\<nome da gravação>` (downloads e pedaços ficam fora do
 Drive, em `<DETTO>\\reacts_trabalho`).
+Formatos (2º teste, 3 vídeos numa gravação de 4 min 49 s): reel 9:16, quadrado 720x720 (vídeo 1080x1080 em cima,
+câmera 1080x840) e deitado 768x448 (vídeo 1080x630 em cima, câmera 1080x1290). A contagem "1, 2, 3" que ele faz antes
+do play é achada pelo whisper e cortada. Link já baixado não baixa de novo (o Instagram barra o 2º download).
 ATENÇÃO: com fone de ouvido fechado o som do vídeo não chega ao microfone e não dá para achar o vídeo na gravação.
 """
 import argparse
@@ -50,6 +53,7 @@ W, H, FPS = 1080, 1920, 30
 SR, HOP = 16000, 160            # 100 quadros de análise por segundo
 JAN, PASSO = 300, 150           # janela de 3 s, a cada 1,5 s
 LIMIAR_FALA_DB = -45.0
+LIMITA = "alimiter=limit=0.95:level=false"      # a voz dele leva até +20 dB: nenhum pico passa de 0 dB antes do AAC
 ZOOM_FALA = 1.28
 
 
@@ -161,6 +165,14 @@ def acha_trechos(Dv, Dg, cursor, log=log):
         else:
             grupos.append({"d": j["d"], "js": [j]})
     grupos = [g for g in grupos if len(g["js"]) >= 2 or len(boas) <= 3]
+    # uma janela solta no meio separava o mesmo degrau em dois ("3 pausas" sem pausa nenhuma no 2º teste): junta de novo
+    juntos = []
+    for g in grupos:
+        if juntos and abs(g["d"] - juntos[-1]["d"]) <= 6:
+            juntos[-1]["js"] += g["js"]
+        else:
+            juntos.append(g)
+    grupos = juntos
     limpos = []
     for g in grupos:
         d = int(np.median([j["d"] for j in g["js"]]))
@@ -235,43 +247,58 @@ def fala(a):
 
 # ------------------------------------------------------------------ imagem
 def faixa_util(video):
-    """a parte do vídeo que importa em cima: as linhas que MEXEM + a legenda escura colada nelas. Reel com foto parada
-    embaixo (o da CazéTV) perde a foto; vídeo 9:16 cheio fica com o meio (1152 px)."""
+    """(ya, yb, hs): a parte do vídeo que vai em cima, em pixels do vídeo já na largura 1080 (altura hs).
+    Vídeo em pé (9:16): as linhas que MEXEM + a legenda escura colada nelas — reel com foto parada embaixo (o da CazéTV)
+    perde a foto; 9:16 cheio fica com o meio (1152 px). Quadrado, 4:5 e deitado (16:9): o quadro inteiro (o 4:5 perde as
+    pontas para a câmera não ficar pequena) — 2º teste dele: 2 reels 720x720 e o Galvão em 768x448."""
     import cv2
     cap = cv2.VideoCapture(str(video))
     n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    w0, h0 = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or W), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or H)
+    hs = max(2, int(round(W * h0 / max(1, w0) / 2)) * 2)
+
+    def meio(alt):
+        alt = min(alt, hs) // 2 * 2
+        a_ = (hs - alt) // 4 * 2
+        return a_, a_ + alt, hs
+
+    if h0 / max(1, w0) < 1.5:              # quadrado, 4:5, 16:9: inteiro (no máx. 1152 de altura)
+        cap.release()
+        return meio(1152) if hs > 1344 else (0, hs, hs)
+    linhas = int(round(270 * h0 / w0))
+    fator = hs / linhas
     qs = []
     for k in range(18):
         cap.set(cv2.CAP_PROP_POS_FRAMES, int(n * (k + 1) / 20))
         ok, f = cap.read()
         if ok:
-            qs.append(cv2.cvtColor(cv2.resize(f, (270, 480)), cv2.COLOR_BGR2GRAY).astype(np.float32))
+            qs.append(cv2.cvtColor(cv2.resize(f, (270, linhas)), cv2.COLOR_BGR2GRAY).astype(np.float32))
     cap.release()
     if len(qs) < 4:
-        return 0, H
+        return meio(1152)
     st = np.stack(qs)
     mov = np.abs(np.diff(st, axis=0)).mean(axis=(0, 2))           # movimento por linha
     escuro = (st.mean(0) < 35).mean(1)                             # fração de pixel quase preto na linha (fundo de legenda)
     ativo = np.where(mov > max(2.0, np.percentile(mov, 90) * 0.25))[0]
     if not len(ativo):
-        return 0, H
+        return meio(1152)
     a, b = int(ativo.min()), int(ativo.max())
     legenda = lambda r: mov[r] <= 2.0 and escuro[r] >= 0.35       # parado e com fundo escuro (texto branco no preto)
-    while b + 1 < 480 and legenda(b + 1) and (b - a) < 400:       # legenda embaixo do vídeo
+    while b + 1 < linhas and legenda(b + 1) and (b - a) < linhas * 0.83:     # legenda embaixo do vídeo
         b += 1
     while a - 1 >= 0 and legenda(a - 1):                           # legenda em cima
         a -= 1
-    a, b = a * 4, min(480, b + 2) * 4
+    a, b = int(a * fator) // 2 * 2, int(min(linhas, b + 2) * fator) // 2 * 2
     alt = b - a
     if alt > 1344:                       # vídeo cheio: fica o miolo
         c = (a + b) // 2
         alt = 1152
-        a = max(0, min(H - alt, c - alt // 2))
+        a = max(0, min(hs - alt, c - alt // 2)) // 2 * 2
     elif alt < 900:                      # faixa fina (16:9 com tarja): pega mais em volta, centrado
         c = (a + b) // 2
-        alt = 900
-        a = max(0, min(H - alt, c - alt // 2))
-    return a, a + alt
+        alt = min(900, hs)
+        a = max(0, min(hs - alt, c - alt // 2)) // 2 * 2
+    return a, a + alt, hs
 
 
 def rosto(gravacao, t0, t1):
@@ -316,12 +343,80 @@ def recorte(cx, cy, gw, gh, asp, h):
 
 
 # ------------------------------------------------------------------ plano de edição
-def plano_do_video(trechos, falas, dur_video, prox_ini, ant_fim):
+NUMEROS = {"1": 1, "um": 1, "uma": 1, "2": 2, "dois": 2, "duas": 2, "3": 3, "três": 3, "tres": 3}
+
+
+def palavras_dele(a_rec, cache, log=log):
+    """o que ele fala, palavra por palavra (faster-whisper; placa de vídeo se der, senão processador). Guardado em
+    `cache` (refazer não transcreve de novo). None = sem whisper neste PC."""
+    try:
+        if Path(cache).exists():
+            return json.loads(Path(cache).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    try:
+        from faster_whisper import WhisperModel
+    except ImportError:
+        log("   (sem faster-whisper: não consigo achar a contagem 1, 2, 3 — a abertura antes do play fica de fora)")
+        return None
+    try:
+        import transcrever as TR
+        TR.dlls_nvidia()
+    except Exception:  # noqa: BLE001
+        pass
+    for dev, ct in (("cuda", "int8_float16"), ("cpu", "int8")):
+        try:
+            m = WhisperModel("small", device=dev, compute_type=ct)
+            segs, _ = m.transcribe(a_rec, language="pt", word_timestamps=True, vad_filter=True,
+                                   condition_on_previous_text=False)
+            ws = [{"w": w.word.strip(), "s": round(w.start, 2), "e": round(w.end, 2)} for sg in segs for w in (sg.words or [])]
+            Path(cache).write_text(json.dumps(ws, ensure_ascii=False), encoding="utf-8")
+            return ws
+        except Exception as e:  # noqa: BLE001
+            log(f"   (whisper na {dev} falhou: {str(e)[:90]})")
+    return None
+
+
+def contagens(ws):
+    """onde ele conta "1, 2, 3" antes de dar o play (2º teste: antes de 2 dos 3 vídeos). Só a sequência COMPLETA
+    1→2→3 em até 5 s conta — "2 a 1" de placar não é contagem. Devolve [(ini, fim)] para tirar das falas."""
+    nums = [(NUMEROS[re.sub(r"[^\wêã]", "", w["w"].lower())], w["s"], w["e"]) for w in ws or []
+            if re.sub(r"[^\wêã]", "", w["w"].lower()) in NUMEROS]
+    out = []
+    for k in range(len(nums) - 2):
+        a, b, c = nums[k:k + 3]
+        if (a[0], b[0], c[0]) == (1, 2, 3) and c[2] - a[1] <= 5.0:
+            out.append((a[1] - 0.15, c[2] + 0.2))
+    return out
+
+
+def tira(falas, cortes, minimo=0.3):
+    """as falas sem os trechos de `cortes` (a contagem)"""
+    out = []
+    for a, b in falas:
+        pedacos = [(a, b)]
+        for c0, c1 in cortes:
+            novos = []
+            for x, y in pedacos:
+                if c1 <= x or c0 >= y:
+                    novos.append((x, y))
+                    continue
+                if c0 > x:
+                    novos.append((x, c0))
+                if c1 < y:
+                    novos.append((c1, y))
+            pedacos = novos
+        out += [(round(x, 2), round(y, 2)) for x, y in pedacos if y - x >= minimo]
+    return out
+
+
+def plano_do_video(trechos, falas, dur_video, prox_ini, ant_fim, abertura=True):
     """peças na linha do tempo da GRAVAÇÃO: tocando / pausa / depois (comentário final)."""
     pecas = []
     r0 = trechos[0][0]
     # fala dele colada antes do play (até 2,5 s antes) entra como abertura em tela cheia
-    antes = [f for f in falas if r0 - 2.5 <= f[1] <= r0 + 0.3 and f[0] >= ant_fim and f[0] < r0]
+    # (sem whisper não dá para separar da contagem "1, 2, 3" que ele faz antes do play: aí não tem abertura)
+    antes = [f for f in falas if r0 - 2.5 <= f[1] <= r0 + 0.3 and f[0] >= ant_fim and f[0] < r0] if abertura else []
     if antes:
         pecas.append({"tipo": "depois", "a": max(ant_fim, antes[0][0] - 0.15), "b": r0})
     for i, (a, b, v) in enumerate(trechos):
@@ -415,7 +510,8 @@ def render(peca_lst, gravacao, video, falas, faixa, cam_box, cam_full, saida, cr
     tmp.mkdir(parents=True, exist_ok=True)
     voz = (f"highpass=f=90,volume={ganho:.1f}dB,"
            f"acompressor=threshold={alvo + 3:.1f}dB:ratio=3:attack=8:release=200:makeup=1")   # só os picos
-    ya, yb = faixa
+    ya, yb = faixa[:2]
+    hs = faixa[2] if len(faixa) > 2 else H
     top_h = yb - ya
     cam_h = H - top_h
     x, y, w, h = cam_box[:4]
@@ -434,24 +530,24 @@ def render(peca_lst, gravacao, video, falas, faixa, cam_box, cam_full, saida, cr
         cheia_en = "+".join(f"between(t,{a:.2f},{b:.2f})" for a, b in fd)
         if p["tipo"] == "depois":
             fc = (f"[0:v]crop={fw}:{fh}:{fx}:{fy},scale={W}:{H},setsar=1,fps={FPS}[v];"
-                  f"[0:a]aresample=48000,aformat=channel_layouts=stereo,{voz}[a]")
+                  f"[0:a]aresample=48000,aformat=channel_layouts=stereo,{voz},{LIMITA}[a]")
             ins = ["-ss", p["a"], "-t", d + 0.5, "-i", gravacao]
         else:
             if p["tipo"] == "toca":
                 ins = ["-ss", p["a"], "-t", d + 0.5, "-i", gravacao, "-ss", p["v"], "-t", d + 0.5, "-i", video]
-                topo = f"[1:v]scale={W}:-2,crop={W}:{top_h}:0:{ya},setsar=1,fps={FPS}[topo]"
+                topo = f"[1:v]scale={W}:{hs},crop={W}:{top_h}:0:{ya},setsar=1,fps={FPS}[topo]"
                 # o vídeo limpo abaixa quando ele fala (0,32 ≈ -10 dB) e mais no comentário importante (0,12 ≈ -18 dB),
                 # com rampa (sem degrau); o microfone só abre quando ele fala (o vídeo vazando nele não dobra o som)
                 duck = f"max(0.1,1-0.68*{_env(fz, 0.12, 0.3)}-0.2*{_env(fd, 0.12, 0.3)})"
                 som = (f"[1:a]aresample=48000,aformat=channel_layouts=stereo,volume='{duck}':eval=frame[va];"
                        f"[0:a]aresample=48000,aformat=channel_layouts=stereo,{voz},"
                        f"volume='{_env(fz, 0.15, 0.35)}':eval=frame[ca];"
-                       f"[va][ca]amix=inputs=2:normalize=0:duration=first[a]")
+                       f"[va][ca]amix=inputs=2:normalize=0:duration=first,{LIMITA}[a]")
             else:   # pausa: o quadro em que ele parou, congelado
                 ins = ["-ss", p["a"], "-t", d + 0.5, "-i", gravacao, "-ss", max(0, p["v"] - 0.05), "-i", video]
-                topo = (f"[1:v]trim=end_frame=1,scale={W}:-2,crop={W}:{top_h}:0:{ya},setsar=1,loop=-1:1,"
+                topo = (f"[1:v]trim=end_frame=1,scale={W}:{hs},crop={W}:{top_h}:0:{ya},setsar=1,loop=-1:1,"
                         f"trim=duration={d + 0.4},fps={FPS}[topo]")
-                som = f"[0:a]aresample=48000,aformat=channel_layouts=stereo,{voz}[a]"
+                som = f"[0:a]aresample=48000,aformat=channel_layouts=stereo,{voz},{LIMITA}[a]"
             ins += ["-i", cred]
             cam = (f"[0:v]split={3 if fd else 2}[c1][c2]{'[c3]' if fd else ''};"
                    f"[c1]crop={w}:{h}:{x}:{y},scale={W}:{cam_h},setsar=1[cb];"
@@ -530,6 +626,33 @@ def raiz_local():
     return Path.home() / "DETTO"
 
 
+def ja_baixado(url, pasta):
+    """o vídeo deste link já está na pasta de trabalho? (refazer não baixa de novo: no 2º teste o Instagram barrou o
+    2º download do mesmo post — "rate-limit for accessing posts anonymously")"""
+    try:
+        for ij in Path(pasta).glob("*.info.json"):
+            info = json.loads(ij.read_text(encoding="utf-8"))
+            vid = str(info.get("id") or "")
+            mp4 = ij.with_name(ij.name[:-len(".info.json")] + ".mp4")
+            if len(vid) >= 6 and vid in url and mp4.exists() and mp4.stat().st_size > 50_000:
+                return mp4, info
+    except (OSError, ValueError):
+        pass
+    return None, None
+
+
+def titulo_do(info):
+    """1ª linha da legenda do post sem hashtag; legenda que não é em português/inglês (os reels de anime japonês do 2º
+    teste) vira react @perfil"""
+    t = (info.get("description") or info.get("title") or "").split("\n")[0]
+    t = re.sub(r"#\S+", " ", t)
+    t = re.sub(r"\s+", " ", t).strip(" -|·")[:90]
+    if len(re.findall(r"[A-Za-zÀ-ÿ]", t)) < 4:
+        a = arroba(info)
+        return f"react @{a}" if a else "react"
+    return t
+
+
 def arroba(info):
     """@ do perfil: no Instagram o uploader_id é número e o @ vem em channel; no TikTok o @ é o uploader; no YouTube é o
     uploader_id (@canal)"""
@@ -562,16 +685,26 @@ def roda(gravacao, links, saida=None, refazer=False, trabalho=None, log=log):
     falas = fala(a_rec)
     voz_db = nivel(a_rec, falas, LIMIAR_FALA_DB)
     log(f"   você fala em {len(falas)} trecho(s) (sua voz em {voz_db:.0f} dB)")
+    # a contagem "1, 2, 3" antes do play não entra no vídeo (nem como fala, nem como abertura)
+    ws = palavras_dele(a_rec, tmp / f"palavras_{gravacao.stem}.json", log)
+    cont = contagens(ws)
+    if cont:
+        falas = tira(falas, cont)
+        log(f"   achei {len(cont)} contagem(ns) \"1, 2, 3\" ({', '.join(f'{a:.0f} s' for a, _ in cont)}): fica(m) de fora")
     videos = []
     for i, url in enumerate(links):
-        log(f"[{i + 1}/{len(links)}] baixando {url}")
-        mp4, info = baixa(url, tmp / "videos", timeout=600)
+        mp4, info = ja_baixado(url, tmp / "videos")
+        if mp4:
+            log(f"[{i + 1}/{len(links)}] já baixado: {url}")
+        else:
+            log(f"[{i + 1}/{len(links)}] baixando {url}")
+            mp4, info = baixa(url, tmp / "videos", timeout=600)
         if not mp4:
             log(f"   ⚠ NÃO baixou ({str(info)[:160]}) — pulo este e sigo")
             videos.append(None)
             continue
         info = info if isinstance(info, dict) else {}
-        videos.append({"url": url, "arq": str(mp4), "titulo": (info.get("description") or info.get("title") or "").split("\n")[0][:90],
+        videos.append({"url": url, "arq": str(mp4), "titulo": titulo_do(info),
                        "autor": arroba(info),
                        "dur": dur(mp4)})
     cursor, feitos = 0, []
@@ -600,7 +733,7 @@ def roda(gravacao, links, saida=None, refazer=False, trabalho=None, log=log):
         v = videos[i]
         prox = videos[feitos[k + 1]]["trechos"][0][0] if k + 1 < len(feitos) else None
         ant = videos[feitos[k - 1]]["trechos"][-1][1] if k > 0 else 0
-        v["pecas"] = plano_do_video([tuple(t) for t in v["trechos"]], falas, v["dur"], prox, ant)
+        v["pecas"] = plano_do_video([tuple(t) for t in v["trechos"]], falas, v["dur"], prox, ant, abertura=ws is not None)
         p_ant = (planos[i] or {}) if i < len(planos) else {}
         v["destaques"] = [list(x) for x in (p_ant.get("destaques") if "destaques" in p_ant
                                             else destaques(v["pecas"], falas))]
@@ -633,7 +766,7 @@ def roda(gravacao, links, saida=None, refazer=False, trabalho=None, log=log):
         base = recorte(cx, cy, gw, gh, W / cam_h, fh * 2.6)
         zoom = recorte(cx, cy, gw, gh, W / cam_h, base[3] / ZOOM_FALA)
         cheia = recorte(cx, cy, gw, gh, W / H, fh * 3.2)
-        nome = f"{k + 1:02d} - {slug(v['titulo'])}"
+        nome = f"{i + 1:02d} - {slug(v['titulo'])}"     # o número é a posição do link na lista dele
         arq = saida / f"{nome}.mp4"
         log(f"[{i + 1}] montando: em cima {faixa[0]}-{faixa[1]} px do vídeo, câmera {base[2]}x{base[3]} (zoom {zoom[2]}x{zoom[3]})"
             f", {len(v['pecas'])} peça(s), {len(v['destaques'])} comentário(s) em tela cheia no meio, sua voz +{v['voz']['ganho']} dB")
