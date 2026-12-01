@@ -38,6 +38,7 @@ import shop_painel as SHP  # noqa: E402
 import auto as AUTO  # noqa: E402
 import narrado_painel as NAR  # noqa: E402
 import studio_painel as STU  # noqa: E402
+import react_painel as RCT  # noqa: E402
 
 VIDEO_EXT = P.VIDEO_EXT
 REELS = None  # pasta dos reels (E:\DETTO\reels)
@@ -286,6 +287,7 @@ def estado_painel():
         "shop": SHP.estado(),
         "narrado": {**NAR.estado(), "auto": bool((c_.get("painel") or {}).get("narrados_auto", False))},
         "studio": STU.estado(),
+        "react": RCT.estado(),
         "claude": claude_estado(), "ia": ia_estado(),
         "codigo_novo": codigo_novo(),
         "versao": PAINEL_VERSAO,
@@ -296,7 +298,7 @@ SUBIU_EM = time.time()
 # Versão do PYTHON que está rodando. O painel.html é lido do disco a cada acesso, então depois de um `git pull` o
 # navegador recebe a tela NOVA enquanto o Python continua o VELHO (foi o que aconteceu: a aba Histórias apareceu
 # vazia e o Instagram continuou no caminho antigo). A tela compara esta versão com a dela e avisa.
-PAINEL_VERSAO = "2026-11-28a"
+PAINEL_VERSAO = "2026-12-01a"
 
 
 def codigo_novo():
@@ -501,6 +503,8 @@ def acao(nome, d):
         return NAR.acao(nome, d)
     if nome.startswith("studio_"):
         return STU.acao(nome, d)
+    if nome.startswith("react_"):
+        return RCT.acao(nome, d)
     if nome == "reiniciar":
         # fecha o painel; quem abriu pelo atalho/tarefa do Windows sobe de novo sozinho
         P.log("painel: reiniciando para pegar o código novo")
@@ -1169,6 +1173,11 @@ class Painel(hserver.BaseHTTPRequestHandler):
             if u.path == "/narrado_arquivo":
                 return self._manda(NAR.arquivo(q.get("dia", ""), q.get("job", ""), q.get("nome", "topo.mp4")),
                                    baixar=q.get("baixar") == "1")
+            if u.path == "/react_arquivo":
+                f = RCT.arquivo(q.get("pasta", ""), q.get("nome", ""))
+                if not f:
+                    return self._json({"erro": "não achei"}, 404)
+                return self._manda(f, baixar=q.get("baixar") == "1")
             if u.path == "/shop_arquivo":
                 return self._manda(SHP.arquivo(q.get("nome", ""), q.get("dia", "")), baixar=q.get("baixar") == "1")
             if u.path == "/ed_arquivo":

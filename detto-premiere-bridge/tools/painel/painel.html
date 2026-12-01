@@ -364,7 +364,7 @@ section.aba.on{display:block}
   </section>
 
   <section class="aba" id="aba-reagir">
-  <h2>Reagir <small style="opacity:.6;font-weight:400">— a notícia narrada em cima, a sua reação embaixo</small></h2>
+  <h2>Reagir <small style="opacity:.6;font-weight:400">— você assiste e reage, eu edito: o vídeo em cima, a sua reação embaixo</small></h2>
   <div id="reagirCards"></div>
   </section>
 
@@ -586,7 +586,7 @@ function iaCard(){
 }
 async function iaSalva(env){ const v = $("#ia_" + env).value.trim(); if(!v){ toast("cole a chave primeiro", true); return; }
   const r = await api("ia_chave", {nome: env, valor: v}); $("#ia_" + env).value = ""; editando = false; toast(r.msg, 5000); carrega(true); }
-const VERSAO_TELA = "2026-11-28a";
+const VERSAO_TELA = "2026-12-01a";
 // ---- Google Flow (19/nov): status do Chrome na porta 9222, abrir, preset "TikTok Shop (Produto Real)", foto do produto
 function flowCard(S){
   const F = S.flow || {};
@@ -1043,7 +1043,7 @@ function reagir(){
       <a class="mini" href="/narrado_arquivo?dia=${encodeURIComponent(v.dia)}&job=${encodeURIComponent(v.job)}&nome=completo.mp4&baixar=1">Baixar</a>` : ""}
       <button class="mini" onclick="narrMontar('${esc(v.dia)}','${esc(v.job)}')">+ minha reação</button>
     </span></div>`).join("");
-  $("#reagirCards").innerHTML = temasCard(N) + `<div class="card" style="margin-bottom:14px">
+  $("#reagirCards").innerHTML = reactCard(E.react) + temasCard(N) + `<div class="card" style="margin-bottom:14px">
     <b>Fazer o vídeo</b>
     <small style="display:block;opacity:.7;margin:4px 0 8px">No formato dos vídeos que você mandou, <b>medido neles</b>: clipe de vídeo novo a cada <b>2,2 s</b>, legenda de 1 a 3 palavras com a palavra-chave em amarelo, narração a 190 palavras/min e o corte a <b>70%</b> da altura. Sai o <b>topo.mp4</b> (só o conteúdo, para você gravar a reação olhando) e o <b>completo.mp4</b> (1080x1920, com a sua reação embaixo).</small>
     <div class="linha">
@@ -1083,6 +1083,43 @@ function reagir(){
     ${(N.log||[]).length ? `<pre class="log" style="margin-top:8px">${esc((N.log||[]).join("\n"))}</pre>` : ""}
   </div>
   <div class="card"><b>Prontos</b>${prontos || `<div class="info">Nada ainda. O <b>topo.mp4</b> é o que você abre para gravar a reação.</div>`}</div>`;
+}
+// REACT EM LOTE (01/dez): ele grava UMA vez assistindo os vídeos em sequência, cola os links na ordem e recebe cada
+// react editado no Drive (o react_lote.py acha cada vídeo na gravação pelo som que vaza no microfone)
+const RX = {links:"", grav:"", cam:""};     // o que ele digitou sobrevive ao redesenho da tela (a cada poucos segundos)
+function reactCard(R){
+  if(!R) return "";
+  const gs = R.gravacoes || [];
+  const opcoes = gs.map((g,i) => `<option value="${esc(g.arq)}" ${RX.grav===g.arq?"selected":""}>${i===0?"⭐ mais nova — ":""}${esc(g.nome)} · ${esc(g.quando)} · ${g.mb} MB</option>`).join("");
+  const prontos = (R.prontos||[]).map(v => `<div class="l"><span>${esc(v.nome.replace(/\.mp4$/i,""))}<small style="display:block;opacity:.6">${esc(v.pasta)}</small></span><span>
+      <a class="mini" href="/react_arquivo?pasta=${encodeURIComponent(v.pasta)}&nome=${encodeURIComponent(v.nome)}" target="_blank">Assistir</a>
+      <a class="mini" href="/react_arquivo?pasta=${encodeURIComponent(v.pasta)}&nome=${encodeURIComponent(v.nome)}&baixar=1">Baixar</a></span></div>`).join("");
+  return `<div class="card" style="margin-bottom:14px;border:2px solid var(--lima)">
+    <b>🎥 React em lote — você reage, eu edito</b>
+    <small style="display:block;opacity:.75;margin:4px 0 8px"><b>1.</b> Grave no OBS assistindo os vídeos <b>um atrás do outro</b> (pode pausar para comentar). O som do vídeo tem que sair na caixa de som, baixinho que seja: é por ele que eu acho cada vídeo na gravação — <b>com fone fechado não funciona</b>.
+    <b>2.</b> Cole os links <b>na ordem em que reagiu</b>. <b>3.</b> Clique em Editar: cada vídeo sai com ele em cima e você embaixo, zoom quando você fala, quadro parado quando você pausa e o seu comentário final em tela cheia, em <b>${esc(R.destino||"")}\\&lt;gravação&gt;</b>.</small>
+    <div class="linha">
+      <label>Gravação</label>
+      <select id="reactGrav" style="flex:1;min-width:260px" onchange="RX.grav=this.value">${opcoes || `<option value="">(não achei gravação do OBS — cole o caminho ao lado)</option>`}</select>
+      <input type="text" id="reactGravCam" placeholder="ou cole o caminho do arquivo" style="flex:1;min-width:220px" value="${esc(RX.cam)}" oninput="RX.cam=this.value">
+    </div>
+    <textarea id="reactLinks" rows="4" style="width:100%;margin-top:6px" oninput="RX.links=this.value" placeholder="um link por linha, na ordem em que você reagiu&#10;https://www.instagram.com/reels/…&#10;https://vt.tiktok.com/…">${esc(RX.links)}</textarea>
+    <div class="linha" style="margin-top:6px">
+      <button class="mini pri" onclick="reactFazer(false)" ${R.rodando?"disabled":""}>▶ Editar os reacts</button>
+      ${R.rodando ? `<button class="mini" onclick="api('react_parar').then(()=>carrega(true))">Parar</button><span>editando: ${esc(R.o_que)} (≈ 1 min por vídeo)</span>` : ""}
+    </div>
+    ${(R.log||[]).length ? `<pre class="log" style="margin-top:8px">${esc(R.log.join("\n"))}</pre>` : ""}
+    ${prontos ? `<details data-d="reactProntos" style="margin-top:8px" open><summary>Prontos</summary>${prontos}</details>` : ""}
+  </div>`;
+}
+function reactFazer(refazer){
+  const links = $("#reactLinks").value;
+  const grav = ($("#reactGravCam").value || "").trim() || $("#reactGrav").value;
+  api("react_fazer", {links, gravacao: grav, refazer}).then(r => {
+    if(r && r.ok){ RX.links = ""; RX.cam = ""; $("#reactLinks").value = ""; editando = false; toast(r.msg || "editando…", 8000); }
+    else toast((r && r.erro) || "erro", true);
+    carrega(true);
+  });
 }
 // TEMAS PARA APROVAR (28/nov): vídeos-modelo dele + o que está em alta → temas; NADA vira vídeo sem ele aprovar
 const CAT_TEMA = {reacao:["🎙️ Reação","#2d6cdf"], ranking:["🏆 Ranking de lances","#c9861a"], meme:["😂 Meme (reels automático)","#8e3fd0"]};
