@@ -24,7 +24,7 @@ Tudo aqui é arquivo. Nada foi publicado, nada subiu pro site nem pro seu servid
 - **Entrevista**: no intervalo e no fim, o repórter chama quem fez o gol (empate, virada, abriu o placar), o goleiro que pegou tudo ou o melhor em campo. Quem é o jogador escolhe uma das 3 respostas ou escreve a dele. Em 30 segundos sem resposta vai a automática. No intervalo sem pausa, o jogo espera a entrevista.
 - **Primeira liga gerada, depois gente de verdade**: todos os times e jogadores começam gerados. Depois, um amigo cria o time dele e entra no lugar de um gerado (`substituirTime`, precisa do @ do time). Jogador de verdade entra no lugar de um gerado da mesma posição (`substituirJogador`).
 - **Seguidores viram jogadores, só com autorização**: você posta um chamado, quem comentar ou mandar o nome autorizando entra na fila (`inscreverSeguidor`, exige o ok da pessoa e o @) e o `usarInscritos` espalha a fila pelos times. Ninguém entra sem ter topado, e nada é puxado da sua lista de seguidores.
-- **Calendário proposto**: começa sábado 19/12, rodadas às quartas e sábados às 20h (horário de Brasília), 4 jogos em sequência (20h00, 20h31, 21h02, 21h33), ida e volta, última rodada 03/02. Fica fora do horário da Acadepol. Você muda em `CONFIG_PADRAO` (`inicio`, `dias`, `hora`) no `liga.js`.
+- **Calendário**: estreia terça 22/12, rodadas às terças e quintas às 20h (horário de Brasília), 4 jogos em sequência (20h00, 20h31, 21h02, 21h33), ida e volta, sem jogo em 24/12, 31/12 e no Carnaval (09/02). Última rodada terça 16/02. Você muda em `CONFIG_PADRAO` (`inicio`, `dias`, `hora`, `pularDatas`) no `liga.js`.
 
 ### Sua voz na narração (plano, ainda não ligado)
 
@@ -258,3 +258,13 @@ rodando na faixa do canto, nas placas de LED e na chamada a cada 15 minutos. Pat
 - **Jeito de correr:** baseado no League-Soccer (Apache-2.0): acelera e freia com limite e não vira em ângulo reto correndo. A média de gols caiu de 3,4 pra 2,6 por jogo, mais perto do futebol de verdade.
 - **Escudos:** abra `escudo.html` (tem link no topo do jogo). Dá pra criar no gerador (10 formatos, 11 desenhos de fundo, 4 cores, letras com 5 fontes e 5 posições, 10 símbolos, estrelas, borda dupla, ano) ou mandar o seu: ele é convertido pro padrão da liga (256 x 256, fundo transparente, centralizado) e aparece no placar, nas placas e na tabela. Fica salvo no navegador.
 - De onde veio cada parte: `TERCEIROS.md`.
+
+## Jogo mais real e gestão nova (05/12, fim da manhã)
+
+- **Chute**: dentro da área o jogador chuta em vez de ficar tocando. Ele só finaliza quando a chance de gol (xG) passa de 14%, a régua do League-Soccer; com chance menor ele conduz pra mais perto, toca ou dribla. Dentro da área só rola pro lado se o colega estiver bem mais livre.
+- **Goleiro**: bola perto do corpo (até 1,25 m) ele segura; bola no canto ele espalma pra frente, a bola fica viva e ele levanta e vai buscar. Não tem mais bola que "teletransporta" pra mão dele.
+- **Passe**: o passe curto e apoiado (6 a 18 m) e o passe entre linhas valem mais. Lançamento só quando é longe de verdade ou tem alguém no meio do caminho. Os lançamentos caíram de metade dos passes pra uns 15%. O goleiro também sai jogando curto quando tem zagueiro livre.
+- **Drible**: com marcador em cima, quem tem drible bom parte pra cima e tenta passar. Dá certo ou não conforme drible contra defesa. Uns 30 dribles certos por jogo, com narração.
+- **Força**: time bem melhor em casa ganha uns 68% e perde uns 15%, como no futebol de verdade (`node teste/teste-forca.js`).
+- **Patrocínios nas placas**: o nome encolhe até caber na placa e as bordas finas ficam pretas (era lá que as letras apareciam empilhadas).
+- **Gestão (motor, no `liga.js`)**: treino com 3 sessões por rodada (coletivo, finalização, drible, passe, marcação, goleiros, físico), peneira na base, renovação de contrato, proposta com negociação e comissão, empréstimo de 5 rodadas, oferta dos outros clubes pelos seus reservas, metas da diretoria, perfil do treinador, forma e estatística de cada jogador, e "jogar a rodada" rápido.

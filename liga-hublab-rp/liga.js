@@ -83,6 +83,14 @@
     if (j.lesao === undefined) j.lesao = 0;
     if (j.vitamina === undefined) j.vitamina = 0;
     if (!j.atributos) j.atributos = atributos(j); // fixa os atributos: trocar de nome não muda o jogador
+    var h = Sim.hashTexto(String(j.id || j.nome) + '|carreira');
+    if (j.forma === undefined) j.forma = 60;                       // ritmo de jogo (0 a 100): sobe com treino e vitória
+    if (j.contrato === undefined) j.contrato = 1 + h % 3;           // temporadas de contrato
+    if (!j.estat) j.estat = { jogos: 0, gols: 0 };
+    if (j.potencial === undefined) {                                // até onde ele chega treinando
+      var id = j.idade || 25, sobra = id <= 21 ? 8 + (h >>> 4) % 8 : id <= 25 ? 3 + (h >>> 4) % 6 : id <= 29 ? (h >>> 4) % 3 : 0;
+      j.potencial = Math.min(95, geral(j) + sobra);
+    }
     return j;
   }
 
@@ -93,7 +101,9 @@
     intervaloTempoSeg: 300,    // pausa do intervalo (5 min)
     intervaloJogosSeg: 360,    // pausa entre um jogo e o próximo (6 min), pra comentar na live
     modoRodada: 'sequencial',  // 'sequencial' (um jogo depois do outro) ou 'simultaneo'
-    inicio: '2026-12-19', hora: '20:00', dias: [3, 6], fuso: '-03:00', // proposta: quartas e sábados às 20h (Brasília), começando 19/12
+    inicio: '2026-12-22', hora: '20:00', dias: [2, 4], fuso: '-03:00', // terças e quintas às 20h (Brasília), estreia 22/12
+    pularDatas: ['2026-12-24', '2026-12-31', '2027-02-09'],         // véspera de Natal, véspera de Ano Novo e Carnaval: sem jogo
+    treinoPontos: 3,           // treinos por rodada (ideia do modo carreira do League-Soccer, Apache-2.0)
     precoIngresso: 30, premioVitoria: 120000, premioEmpate: 50000, patrocinioBase: 80000,
     cadastroAberto: false,     // inscrição de clubes pelo site: desligada até ele liberar
     fichasDiarias: 1000, precoPacote: 500, cartasPorPacote: 5
@@ -105,7 +115,7 @@
       versao: 1, nome: op.nome || 'Liga HubLab RP', temporada: 1, moeda: MOEDA,
       sorteio: (Number(op.semente) | 0) || 20261212,
       config: Object.assign({}, CONFIG_PADRAO, op.config || {}),
-      clubes: {}, ordem: [], livres: [], anuncios: [], jogos: [], amistosos: [], fantasia: {}, convites: {}, inscritos: [],
+      clubes: {}, ordem: [], livres: [], anuncios: [], jogos: [], amistosos: [], fantasia: {}, convites: {}, inscritos: [], propostas: [],
       noticias: [], rodadaAtual: 0
     };
     var times = op.times || LT.TIMES;
@@ -119,7 +129,8 @@
     var c = {
       sigla: String(t.sigla).toUpperCase(), nome: t.nome, cidade: t.cidade || '', estado: t.estado || '',
       cores: clone(t.cores), uniforme: clone(t.uniforme || {}), formacao: t.formacao || '4-4-2', insta: t.insta || '',
-      dono: dono || null, caixa: 2000000, fama: 50,
+      dono: dono || null, caixa: 2000000, caixaInicio: 2000000, fama: 50, treinador: { nome: '', img: '' }, base: [],
+      publico: { total: 0, jogos: 0, lotacao: 0 },
       estadio: Object.assign(estadioPadrao(t.estadio && t.estadio.nome, t.cores), t.estadioCustom || {}),
       elenco: (t.jogadores || []).map(function (j) { return prepararJogador(clone(j)); }),
       titulares: [], tatica: { mentalidade: 'equilibrado', pressao: 'media', estiloPasse: 'misto', linha: 'media' },
@@ -129,11 +140,12 @@
     return c;
   }
 
+  var POS_SORTEIO = ['GOL', 'ZAG', 'ZAG', 'LAT', 'VOL', 'MEI', 'MEI', 'ATA', 'ATA'];
+  var PRE_GERADO = ['Kaká Jr', 'Pelezinho', 'Tadeu', 'Rui', 'Jairzinho', 'Bigode', 'Fumaça', 'Canela', 'Russo', 'Paçoca', 'Formiga',
+                    'Tatu', 'Sabiá', 'Pipoca', 'Mosquito', 'Bolinha', 'Xodó', 'Lambari', 'Tico', 'Faísca'];
+  var SOB_GERADO = ['da Vila', 'do Morro', 'Ferreira', 'Bastos', 'Quintana', 'Sampaio', 'Lacerda', 'Moreira', 'Valente', 'Arruda'];
   function gerarLivres(liga, qtd) {
-    var pos = ['GOL', 'ZAG', 'ZAG', 'LAT', 'VOL', 'MEI', 'MEI', 'ATA', 'ATA'];
-    var pre = ['Kaká Jr', 'Pelezinho', 'Tadeu', 'Rui', 'Jairzinho', 'Bigode', 'Fumaça', 'Canela', 'Russo', 'Paçoca', 'Formiga',
-               'Tatu', 'Sabiá', 'Pipoca', 'Mosquito', 'Bolinha', 'Xodó', 'Lambari', 'Tico', 'Faísca'];
-    var sob = ['da Vila', 'do Morro', 'Ferreira', 'Bastos', 'Quintana', 'Sampaio', 'Lacerda', 'Moreira', 'Valente', 'Arruda'];
+    var pos = POS_SORTEIO, pre = PRE_GERADO, sob = SOB_GERADO;
     var lista = [];
     for (var i = 0; i < qtd; i++) {
       var p = pos[Math.floor(rng(liga) * pos.length)];
@@ -169,8 +181,11 @@
     var cfg = liga.config, rods = paresRodadas(liga.ordem);
     var d = dataHora(cfg.inicio, cfg.hora, cfg.fuso), dias = cfg.dias && cfg.dias.length ? cfg.dias : [6];
     var offsetMin = -parseFuso(cfg.fuso);
+    var pular = cfg.pularDatas || [];
     function diaSemanaLocal(dt) { return new Date(dt.getTime() - offsetMin * 60000).getUTCDay(); }
-    while (dias.indexOf(diaSemanaLocal(d)) < 0) d = new Date(d.getTime() + 86400000);
+    function dataLocal(dt) { return new Date(dt.getTime() - offsetMin * 60000).toISOString().slice(0, 10); }
+    function temJogo(dt) { return dias.indexOf(diaSemanaLocal(dt)) >= 0 && pular.indexOf(dataLocal(dt)) < 0; }
+    while (!temJogo(d)) d = new Date(d.getTime() + 86400000);
     liga.jogos = [];
     rods.forEach(function (jogos, r) {
       jogos.forEach(function (par, k) {
@@ -179,7 +194,7 @@
                           inicio: new Date(d.getTime() + desloc * 60000).toISOString(), semente: 1 + Math.floor(rng(liga) * 999999998),
                           placar: null, oficial: true, react: false });
       });
-      do { d = new Date(d.getTime() + 86400000); } while (dias.indexOf(diaSemanaLocal(d)) < 0);
+      do { d = new Date(d.getTime() + 86400000); } while (!temJogo(d));
     });
   }
   function parseFuso(f) { var m = /^([+-])(\d\d):(\d\d)$/.exec(f || '-03:00'); return m ? (m[1] === '-' ? -1 : 1) * (m[2] * 60 + +m[3]) : -180; }
@@ -200,6 +215,7 @@
     var cansa = !(opJogo && opJogo.semCansaco);
     var jogs = disponiveis(c).map(function (j) {
       var x = clone(j), f = cansa ? 0.78 + 0.22 * clamp(j.energia, 0, 100) / 100 : 1;
+      if (cansa) f *= 1 + (clamp(j.forma === undefined ? 50 : j.forma, 0, 100) - 50) / 50 * 0.03; // forma: até 3% pra mais ou pra menos
       x.atributos = {}; CHAVES.forEach(function (k) { x.atributos[k] = Math.max(1, Math.round(j.atributos[k] * (k === 'goleiro' ? 0.92 + 0.08 * f : f))); });
       return x;
     });
@@ -243,6 +259,8 @@
     if (oficial) {
       liga.rodadaAtual = Math.max(liga.rodadaAtual, jogo.rodada);
       var publico = publicoEsperado(liga, casa, fora); rel.publico = publico;
+      casa.publico = casa.publico || { total: 0, jogos: 0, lotacao: 0 };
+      casa.publico.total += publico; casa.publico.jogos++; casa.publico.lotacao += publico / Math.max(1, capacidade(casa.estadio));
       var preco = cfg.precoIngresso * (1 + (casa.estadio.gramado | 0) * 0.05);
       lancar(casa, liga, publico * preco, 'Bilheteria (' + publico.toLocaleString('pt-BR') + ' pagantes)');
       lancar(casa, liga, (casa.estadio.camarote | 0) * 400 * preco * 5, 'Camarotes');
@@ -263,7 +281,15 @@
       var ids = escalados && escalados[i];
       var jogaram = ids ? c.elenco.filter(function (j) { return ids.indexOf(j.id) >= 0; })
                         : disponiveis(c).sort(function (a, b) { return b.energia - a.energia; }).slice(0, cfg.jogadoresPorTime);
+      var dif = jogo.placar[i] - jogo.placar[1 - i];
+      c.elenco.forEach(function (j) {
+        if (!j.estat) j.estat = { jogos: 0, gols: 0 };
+        (jogo.gols || []).forEach(function (g) { if (g.time === i && !g.contra && g.nome === j.nome) j.estat.gols++; });
+      });
       jogaram.forEach(function (j) {
+        if (!j.estat) j.estat = { jogos: 0, gols: 0 };
+        j.estat.jogos++;
+        j.forma = clamp((j.forma === undefined ? 60 : j.forma) + (dif > 0 ? 6 : dif === 0 ? 1 : -5), 0, 100);
         j.energia = clamp(Math.round(j.energia - (18 + rng(liga) * 14)), 5, 100);
         var risco = 0.012 + (j.energia < 40 ? 0.05 : j.energia < 60 ? 0.02 : 0);
         if (rng(liga) < risco) {
@@ -279,6 +305,7 @@
   }
   // fim de rodada: todo mundo descansa, lesão anda, bots decidem
   function fecharRodada(liga) {
+    devolverEmprestados(liga);
     liga.ordem.forEach(function (s) {
       var c = liga.clubes[s];
       c.elenco.forEach(function (j) {
@@ -288,6 +315,7 @@
       });
       if (!c.dono) decisaoBot(liga, c);
     });
+    ofertasDosBots(liga);
   }
   function noticia(liga, texto) { liga.noticias.push({ rodada: liga.rodadaAtual, texto: texto }); if (liga.noticias.length > 200) liga.noticias.shift(); }
 
@@ -434,6 +462,252 @@
     }
     // 3) cansados: vitamina pros titulares mais gastos se o caixa deixa
     c.elenco.filter(function (j) { return j.energia < 55 && !j.lesao; }).slice(0, 3).forEach(function (j) { if (c.caixa > 600000) darVitamina(liga, c.sigla, j.id); });
+  }
+
+
+  // ===================== treino (ideia: modo carreira do League-Soccer, Apache-2.0; reescrito) =====================
+  // Cada rodada dá alguns treinos. Coletivo dá ritmo pra todo mundo; com foco, quem joga naquela função
+  // pode subir 1 ponto no atributo, só até o potencial dele. Treino cansa.
+  var FOCOS = {
+    coletivo: { nome: 'Coletivo', desc: 'Todo mundo ganha ritmo de jogo.', atr: null, pos: null, cansa: 3 },
+    finalizacao: { nome: 'Finalização', desc: 'Chute dos atacantes e meias.', atr: 'chute', pos: ['ATA', 'MEI'], cansa: 6 },
+    drible: { nome: 'Drible', desc: 'Um contra um de atacantes, meias e laterais.', atr: 'drible', pos: ['ATA', 'MEI', 'LAT'], cansa: 6 },
+    passe: { nome: 'Passe', desc: 'Toque de bola de meias, volantes e laterais.', atr: 'passe', pos: ['MEI', 'VOL', 'LAT'], cansa: 5 },
+    marcacao: { nome: 'Marcação', desc: 'Defesa de zagueiros, laterais e volantes.', atr: 'defesa', pos: ['ZAG', 'LAT', 'VOL'], cansa: 6 },
+    goleiros: { nome: 'Goleiros', desc: 'Só os goleiros.', atr: 'goleiro', pos: ['GOL'], cansa: 4 },
+    fisico: { nome: 'Físico', desc: 'Velocidade do elenco todo. Cansa bastante.', atr: 'vel', pos: null, cansa: 10 }
+  };
+  function pontosTreino(liga, c) {
+    if (!c.treino || c.treino.rodada !== liga.rodadaAtual) c.treino = { rodada: liga.rodadaAtual, pontos: liga.config.treinoPontos || 3 };
+    return c.treino.pontos;
+  }
+  function treinar(liga, sigla, foco) {
+    var c = liga.clubes[sigla]; if (!c) return erro('Clube não existe.');
+    var F = FOCOS[foco]; if (!F) return erro('Esse treino não existe.');
+    if (pontosTreino(liga, c) <= 0) return erro('Acabaram os treinos desta rodada. Depois do próximo jogo tem mais.');
+    c.treino.pontos--;
+    var melhoraram = [];
+    c.elenco.forEach(function (j) {
+      if (j.lesao > 0) return;
+      var alvo = !F.pos || F.pos.indexOf(Sim.normalizarPos(j.pos)) >= 0;
+      j.forma = clamp((j.forma === undefined ? 60 : j.forma) + (foco === 'coletivo' ? 5 : alvo ? 3 : 1), 0, 100);
+      j.energia = clamp(j.energia - (alvo ? F.cansa : 1), 5, 100);
+      if (F.atr && alvo && geral(j) < (j.potencial || 0) && j.atributos[F.atr] < 95 && rng(liga) < 0.45) {
+        j.atributos[F.atr]++; melhoraram.push(j.nome);
+      }
+    });
+    return { ok: true, pontos: c.treino.pontos, melhoraram: melhoraram };
+  }
+  // peneira: garoto da base, fraco hoje e com potencial alto (mesma fonte de ideia)
+  function peneira(liga, sigla) {
+    var c = liga.clubes[sigla]; if (!c) return erro('Clube não existe.');
+    c.base = c.base || [];
+    if (c.base.length >= 5) return erro('A base já tem 5 garotos. Suba ou dispense um antes.');
+    var custo = 60000; if (c.caixa < custo) return erro('A peneira custa ' + dinheiro(custo) + '.');
+    lancar(c, liga, -custo, 'Peneira na base');
+    var p = POS_SORTEIO[Math.floor(rng(liga) * POS_SORTEIO.length)];
+    var nome = PRE_GERADO[Math.floor(rng(liga) * PRE_GERADO.length)] + ' ' + SOB_GERADO[Math.floor(rng(liga) * SOB_GERADO.length)];
+    var base = atributos({ nome: nome, pos: p }), atr = {}, menos = 8 + Math.round(rng(liga) * 8);
+    CHAVES.forEach(function (k) { atr[k] = clamp(base[k] - menos, 20, 80); });
+    var j = { id: 'base-' + sigla + '-' + liga.temporada + '-' + Math.floor(rng(liga) * 1e9).toString(36), nome: nome, pos: p, numero: 0,
+              idade: 16 + Math.floor(rng(liga) * 3), atributos: atr, insta: '', contrato: 3 };
+    j.potencial = Math.min(92, geral(j) + 18 + Math.floor(rng(liga) * 14));
+    if (V) j.visual = V.gerarVisual('base|' + j.id, p);
+    prepararJogador(j); c.base.push(j);
+    return { ok: true, jogador: j, custo: custo };
+  }
+  function promoverBase(liga, sigla, id) {
+    var c = liga.clubes[sigla]; if (!c) return erro('Clube não existe.');
+    var k = -1; (c.base || []).forEach(function (j, i) { if (j.id === id) k = i; });
+    if (k < 0) return erro('Esse garoto não está na base.');
+    if (c.elenco.length >= 28) return erro('Elenco cheio (28).');
+    var j = c.base.splice(k, 1)[0]; j.numero = numeroLivre(c); c.elenco.push(j);
+    noticia(liga, c.nome + ' subiu ' + j.nome + ' da base.');
+    return { ok: true, jogador: j };
+  }
+  function dispensarBase(liga, sigla, id) {
+    var c = liga.clubes[sigla]; if (!c) return erro('Clube não existe.');
+    var antes = (c.base || []).length; c.base = (c.base || []).filter(function (j) { return j.id !== id; });
+    return antes === c.base.length ? erro('Esse garoto não está na base.') : { ok: true };
+  }
+  function renovarContrato(liga, sigla, id, anos) {
+    var c = liga.clubes[sigla]; if (!c) return erro('Clube não existe.');
+    var k = achar(c, id); if (k < 0) return erro('Jogador não é desse clube.');
+    anos = clamp(anos | 0, 1, 4); var j = c.elenco[k], luvas = salario(j) * 3 * anos;
+    if (j.emprestimo) return erro(j.nome + ' está emprestado: quem renova é o clube dono.');
+    if (c.caixa < luvas) return erro('As luvas custam ' + dinheiro(luvas) + '.');
+    lancar(c, liga, -luvas, 'Luvas: ' + j.nome + ' renovou por ' + anos + (anos > 1 ? ' temporadas' : ' temporada'));
+    j.contrato = anos;
+    return { ok: true, luvas: luvas, contrato: anos };
+  }
+
+  // ===================== propostas e empréstimos (ideia: lances do League-Soccer, Apache-2.0; reescrito) =====================
+  // O clube pede um pouco acima do valor (mais se o jogador é titular). Cada vez que você melhora a oferta,
+  // ele aceita 5% a menos, até 15%. O empresário leva 5% (no mínimo HL$ 25 mil). Clube com dono responde na mão.
+  function melhores11(c) { return disponiveis(c).slice().sort(function (a, b) { return geral(b) - geral(a); }).slice(0, 11).map(function (j) { return j.id; }); }
+  function precoPedido(c, j) {
+    var base = valor(j) * (1.1 + (Sim.hashTexto(j.id + '|pedido') % 21) / 100);
+    var titular = c.titulares.indexOf(j.id) >= 0 || melhores11(c).indexOf(j.id) >= 0;
+    return Math.round(base * (titular ? 1.25 : 1) / 1000) * 1000;
+  }
+  function comissao(v) { return Math.max(25000, Math.round(v / 20 / 1000) * 1000); }
+  function custoEmprestimo(j) { return Math.max(20000, Math.round(valor(j) * 0.08 / 1000) * 1000); }
+  function acharJogador(liga, id) {
+    for (var i = 0; i < liga.ordem.length; i++) { var c = liga.clubes[liga.ordem[i]], k = achar(c, id); if (k >= 0) return { c: c, j: c.elenco[k] }; }
+    return null;
+  }
+  function fazerProposta(liga, sigla, id, oferta, tipo) {
+    var comp = liga.clubes[sigla]; if (!comp) return erro('Clube não existe.');
+    var o = acharJogador(liga, id); if (!o) return erro('Jogador não encontrado.');
+    if (o.c === comp) return erro('Esse jogador já é seu.');
+    if (o.j.emprestimo) return erro(o.j.nome + ' já está emprestado.');
+    if (o.j.lesao > 0 && tipo === 'emprestimo') return erro(o.j.nome + ' está machucado.');
+    liga.propostas = liga.propostas || [];
+    if (liga.propostas.some(function (p) { return p.jogador === id && p.de === sigla && p.status === 'pendente'; })) return erro('Já tem proposta sua por ele esperando resposta.');
+    if (comp.elenco.length >= 28) return erro('Elenco cheio (28). Venda alguém antes.');
+    if (o.c.elenco.length <= 16) return erro('O ' + o.c.nome + ' ficaria com menos de 16.');
+    var p = { id: 'P' + liga.temporada + '-' + (liga.propostas.length + 1), de: sigla, para: o.c.sigla, jogador: id, nome: o.j.nome,
+              tipo: tipo === 'emprestimo' ? 'emprestimo' : 'compra', rodadas: 0, status: 'pendente', rodada: liga.rodadaAtual };
+    if (p.tipo === 'compra') {
+      oferta = Math.round(Number(oferta)); if (!(oferta >= 10000 && oferta <= 99000000)) return erro('Oferta fora do limite.');
+      p.valor = oferta; p.comissao = comissao(oferta);
+    } else { p.valor = custoEmprestimo(o.j); p.comissao = 0; p.duracao = 5; }
+    if (comp.caixa < p.valor + p.comissao) return erro('Falta dinheiro: precisa de ' + dinheiro(p.valor + p.comissao) + (p.comissao ? ' com a comissão do empresário.' : '.'));
+    liga.propostas.push(p);
+    if (!o.c.dono) avaliarProposta(liga, p);
+    return { ok: true, proposta: p };
+  }
+  function avaliarProposta(liga, p) { // clube sem dono decide na hora
+    var vend = liga.clubes[p.para], k = achar(vend, p.jogador);
+    if (k < 0) { p.status = 'cancelada'; p.motivo = 'O jogador saiu de lá.'; return; }
+    var j = vend.elenco[k];
+    if (p.tipo === 'emprestimo') {
+      if (melhores11(vend).indexOf(j.id) < 0) return concluirProposta(liga, p);
+      p.status = 'recusada'; p.motivo = 'Ele é titular lá, não emprestam.'; return;
+    }
+    var pedido = precoPedido(vend, j) * (100 - Math.min(15, 5 * p.rodadas)) / 100;
+    if (p.valor >= pedido) return concluirProposta(liga, p);
+    p.status = 'recusada'; p.pedido = Math.ceil(pedido / 50000) * 50000;
+    p.motivo = p.rodadas >= 3 ? 'Encerraram a conversa.' : 'Querem uns ' + dinheiro(p.pedido) + '.';
+  }
+  function concluirProposta(liga, p) {
+    var comp = liga.clubes[p.de], vend = liga.clubes[p.para], k = achar(vend, p.jogador);
+    if (k < 0) { p.status = 'cancelada'; p.motivo = 'O jogador saiu de lá.'; return erro(p.motivo); }
+    if (comp.caixa < p.valor + p.comissao) { p.status = 'cancelada'; p.motivo = 'Faltou dinheiro na hora.'; return erro(p.motivo); }
+    if (comp.elenco.length >= 28 || vend.elenco.length <= 16) { p.status = 'cancelada'; p.motivo = 'Elenco cheio ou pequeno demais.'; return erro(p.motivo); }
+    var j = vend.elenco.splice(k, 1)[0];
+    vend.titulares = vend.titulares.filter(function (x) { return x !== j.id; });
+    liga.anuncios = liga.anuncios.filter(function (a) { return a.id !== j.id; });
+    if (p.tipo === 'compra') {
+      lancar(comp, liga, -p.valor, 'Comprou ' + j.nome + ' do ' + vend.nome);
+      if (p.comissao) lancar(comp, liga, -p.comissao, 'Comissão do empresário (' + j.nome + ')');
+      lancar(vend, liga, p.valor, 'Vendeu ' + j.nome + ' pro ' + comp.nome);
+      noticia(liga, comp.nome + ' comprou ' + j.nome + ' do ' + vend.nome + ' por ' + dinheiro(p.valor) + '.');
+    } else {
+      lancar(comp, liga, -p.valor, 'Empréstimo de ' + j.nome);
+      lancar(vend, liga, p.valor, 'Emprestou ' + j.nome + ' pro ' + comp.nome);
+      j.emprestimo = { de: vend.sigla, ate: liga.rodadaAtual + (p.duracao || 5) };
+      noticia(liga, j.nome + ' foi emprestado pelo ' + vend.nome + ' ao ' + comp.nome + ' por ' + (p.duracao || 5) + ' rodadas.');
+    }
+    j.numero = numeroLivre(comp); comp.elenco.push(j);
+    p.status = 'aceita';
+    liga.propostas.forEach(function (x) { if (x !== p && x.jogador === j.id && x.status === 'pendente') { x.status = 'cancelada'; x.motivo = 'Ele foi pra outro clube.'; } });
+    return { ok: true, proposta: p };
+  }
+  function acharProposta(liga, id) { return (liga.propostas || []).filter(function (p) { return p.id === id; })[0]; }
+  function melhorarProposta(liga, sigla, id, novoValor) {
+    var p = acharProposta(liga, id); if (!p || p.de !== sigla) return erro('Proposta não encontrada.');
+    if (p.tipo !== 'compra' || (p.status !== 'recusada' && p.status !== 'pendente')) return erro('Essa proposta não dá mais pra mexer.');
+    if (p.rodadas >= 3) return erro('O clube encerrou a conversa sobre ' + p.nome + '.');
+    var minimo = p.valor + Math.max(50000, Math.round(p.valor / 10 / 1000) * 1000);
+    var v = Math.max(minimo, Math.round(Number(novoValor) || 0)), com = comissao(v), comp = liga.clubes[sigla];
+    if (comp.caixa < v + com) return erro('Falta dinheiro: precisa de ' + dinheiro(v + com) + ' com a comissão.');
+    p.valor = v; p.comissao = com; p.rodadas++; p.status = 'pendente'; delete p.motivo;
+    if (!liga.clubes[p.para].dono) avaliarProposta(liga, p);
+    return { ok: true, proposta: p };
+  }
+  function responderProposta(liga, sigla, id, aceita) {
+    var p = acharProposta(liga, id); if (!p || p.para !== sigla) return erro('Proposta não encontrada.');
+    if (p.status !== 'pendente') return erro('Essa proposta já foi respondida.');
+    if (aceita) return concluirProposta(liga, p);
+    p.status = 'recusada'; p.motivo = 'O ' + liga.clubes[sigla].nome + ' recusou.';
+    return { ok: true, proposta: p };
+  }
+  function cancelarProposta(liga, sigla, id) {
+    var p = acharProposta(liga, id); if (!p || p.de !== sigla) return erro('Proposta não encontrada.');
+    if (p.status !== 'pendente' && p.status !== 'recusada') return erro('Essa proposta já terminou.');
+    p.status = 'cancelada'; p.motivo = 'Você desistiu.';
+    return { ok: true };
+  }
+  function devolverEmprestados(liga) {
+    liga.ordem.forEach(function (s) {
+      var c = liga.clubes[s];
+      c.elenco.slice().forEach(function (j) {
+        if (!j.emprestimo || liga.rodadaAtual < j.emprestimo.ate) return;
+        var dono = liga.clubes[j.emprestimo.de]; if (!dono) { delete j.emprestimo; return; }
+        c.elenco.splice(achar(c, j.id), 1); c.titulares = c.titulares.filter(function (x) { return x !== j.id; });
+        delete j.emprestimo; j.numero = numeroLivre(dono); dono.elenco.push(j);
+        noticia(liga, j.nome + ' voltou de empréstimo pro ' + dono.nome + '.');
+      });
+    });
+  }
+  // depois de cada rodada, um clube sem dono pode fazer oferta por um reserva de clube com dono
+  function ofertasDosBots(liga) {
+    liga.propostas = liga.propostas || [];
+    var bots = liga.ordem.filter(function (s) { return !liga.clubes[s].dono && liga.clubes[s].elenco.length < 26; });
+    if (!bots.length) return;
+    liga.ordem.forEach(function (s) {
+      var c = liga.clubes[s]; if (!c.dono || c.elenco.length <= 17 || rng(liga) > 0.35) return;
+      var top = melhores11(c), reservas = c.elenco.filter(function (j) { return top.indexOf(j.id) < 0 && !j.emprestimo && !(j.lesao > 0); });
+      if (!reservas.length) return;
+      var j = reservas[Math.floor(rng(liga) * reservas.length)], b = liga.clubes[bots[Math.floor(rng(liga) * bots.length)]];
+      var v = Math.round(valor(j) * (0.85 + rng(liga) * 0.35) / 1000) * 1000;
+      if (b.caixa < v + comissao(v)) return;
+      liga.propostas.push({ id: 'P' + liga.temporada + '-' + (liga.propostas.length + 1), de: b.sigla, para: s, jogador: j.id, nome: j.nome,
+                            tipo: 'compra', valor: v, comissao: comissao(v), rodadas: 0, status: 'pendente', rodada: liga.rodadaAtual });
+    });
+  }
+
+  // ===================== diretoria, treinador e jogo rápido =====================
+  // metas por tamanho do clube (fama), ideia do quadro de metas do League-Soccer (Apache-2.0)
+  function metas(liga, sigla) {
+    var c = liga.clubes[sigla]; if (!c) return [];
+    var tab = tabela(liga), pos = 1, n = tab.length;
+    tab.forEach(function (t, i) { if (t.sigla === sigla) pos = i + 1; });
+    var alvo = c.fama >= 70 ? 2 : c.fama >= 50 ? Math.ceil(n / 2) : n - 2;
+    var piso = Math.round((c.caixaInicio || 2000000) * 0.6 / 1000) * 1000;
+    var pub = c.publico && c.publico.jogos ? Math.round(c.publico.lotacao / c.publico.jogos * 100) : 0;
+    var jogou = tab.filter(function (t) { return t.sigla === sigla; })[0] || { j: 0 };
+    return [
+      { id: 'tabela', texto: 'Terminar entre os ' + alvo + ' primeiros', atual: jogou.j ? pos + 'º lugar' : 'ainda não jogou', ok: !jogou.j || pos <= alvo },
+      { id: 'caixa', texto: 'Não deixar o caixa cair abaixo de ' + dinheiro(piso), atual: dinheiro(c.caixa), ok: c.caixa >= piso },
+      { id: 'publico', texto: 'Ocupar pelo menos metade do estádio', atual: c.publico && c.publico.jogos ? pub + '% em média' : 'sem jogo em casa ainda', ok: !(c.publico && c.publico.jogos) || pub >= 50 }
+    ];
+  }
+  function editarTreinador(liga, sigla, p) {
+    var c = liga.clubes[sigla]; if (!c) return erro('Clube não existe.');
+    c.treinador = c.treinador || { nome: '', img: '' };
+    if (p.nome !== undefined) c.treinador.nome = nomeLimpo(p.nome, 30);
+    if (p.img !== undefined) {
+      var img = String(p.img || '');
+      if (img && !/^data:image\/(png|jpeg|webp);base64,/.test(img)) return erro('A foto precisa ser PNG, JPG ou WEBP.');
+      if (img.length > 400000) return erro('Foto grande demais. Use uma menor (até uns 300 KB).');
+      c.treinador.img = img;
+    }
+    return { ok: true, treinador: clone(c.treinador) };
+  }
+  function proximaRodada(liga) {
+    var r = Infinity; liga.jogos.forEach(function (j) { if (!j.placar && j.rodada < r) r = j.rodada; });
+    return r === Infinity ? [] : liga.jogos.filter(function (j) { return j.rodada === r; });
+  }
+  // joga a partida inteira na hora (sem tela) e lança o resultado
+  function simularJogo(liga, jogoId) {
+    var jogo = liga.jogos.filter(function (j) { return j.id === jogoId; })[0];
+    if (!jogo || jogo.placar) return erro('Esse jogo não existe ou já foi jogado.');
+    var partida = Sim.simularCompleta(opcoesPartida(liga, jogo)), r = partida.resumo(), esc = null;
+    try { esc = partida.info().times.map(function (T) { return T.escalacao.map(function (j) { return j.id; }); }); } catch (e) { esc = null; }
+    var rel = registrarResultado(liga, jogoId, r, esc);
+    return { ok: true, jogo: jogo, placar: r.placar, gols: r.gols, relatorio: rel };
   }
 
   // ===================== amistosos (os dois clubes precisam aceitar) =====================
@@ -596,7 +870,9 @@
              obras: Object.keys(SETORES).map(function (s) { return { setor: s, nome: SETORES[s].nome, nivel: c.estadio[s] | 0, max: SETORES[s].max, custo: custoMelhoria(c.estadio, s) }; }),
              elenco: c.elenco.map(function (j) { return { id: j.id, nome: j.nome, pos: j.pos, numero: j.numero, idade: j.idade, geral: geral(j), valor: valor(j),
                                                          salario: salario(j), energia: j.energia, lesao: j.lesao, criado: !!j.criado, insta: j.insta || '',
-                                                         visual: j.visual, img: j.img || '' }; }),
+                                                         visual: j.visual, img: j.img || '', forma: j.forma, potencial: j.potencial, contrato: j.contrato,
+                                                         estat: j.estat, atributos: j.atributos, emprestimo: j.emprestimo || null }; }),
+             treinador: c.treinador || { nome: '', img: '' }, base: (c.base || []).map(function (j) { return { id: j.id, nome: j.nome, pos: j.pos, idade: j.idade, geral: geral(j), potencial: j.potencial }; }),
              folha: c.elenco.reduce(function (t, j) { return t + salario(j); }, 0), financas: c.financas.slice(-15) };
   }
 
@@ -612,6 +888,10 @@
     proporAmistoso: proporAmistoso, responderAmistoso: responderAmistoso,
     pedirClube: pedirClube, entrarNoTime: entrarNoTime, substituirTime: substituirTime, substituirJogador: substituirJogador,
     inscreverSeguidor: inscreverSeguidor, usarInscritos: usarInscritos,
-    fantasiaDe: fantasiaDe, abrirPacote: abrirPacote, montarFantasia: montarFantasia, jogoNaoOficial: jogoNaoOficial
+    fantasiaDe: fantasiaDe, abrirPacote: abrirPacote, montarFantasia: montarFantasia, jogoNaoOficial: jogoNaoOficial,
+    FOCOS: FOCOS, pontosTreino: pontosTreino, treinar: treinar, peneira: peneira, promoverBase: promoverBase, dispensarBase: dispensarBase,
+    renovarContrato: renovarContrato, precoPedido: precoPedido, comissao: comissao, custoEmprestimo: custoEmprestimo, melhores11: melhores11,
+    fazerProposta: fazerProposta, melhorarProposta: melhorarProposta, responderProposta: responderProposta, cancelarProposta: cancelarProposta,
+    metas: metas, editarTreinador: editarTreinador, proximaRodada: proximaRodada, simularJogo: simularJogo, prepararJogador: prepararJogador
   };
 });

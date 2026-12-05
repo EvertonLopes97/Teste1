@@ -167,31 +167,40 @@
   // placas de LED em volta do campo (brilham e correm)
   Visao3D.prototype.placas = function (g, info) {
     var T = this.T, C = this.C, MW = C.w / 2, MH = C.h / 2, hc = this.hc;
-    var pl = document.createElement('canvas'); pl.width = 2048; pl.height = 64; var pc = pl.getContext('2d');
     // patrocínios DA LIGA (provisórios: troque em window.LIGA_PATROCINIOS) e os escudos dos dois times
     var cfg = raiz.LIGA_PATROCINIOS_CONFIG && raiz.LIGA_PATROCINIOS_CONFIG.length ? raiz.LIGA_PATROCINIOS_CONFIG.map(function (c) { return c.placa || c.nome; }) : null;
     var patro = (cfg || (raiz.LIGA_PATROCINIOS && raiz.LIGA_PATROCINIOS.length ? raiz.LIGA_PATROCINIOS : ['SEU ANÚNCIO AQUI', 'PATROCINADOR OFICIAL', 'HUBLAB.AGENCY'])).slice(0, 6);
     var celulas = [{ esc: 0 }, { txt: 'LIGA HUBLAB RP', cor: '#a78bfa' }, { esc: 1 }];
     patro.forEach(function (p, i) { celulas.push({ txt: String(p).toUpperCase().slice(0, 22), cor: ['#22d3ee', '#facc15', '#f472b6', '#4ade80'][i % 4] }); });
-    pc.fillStyle = hc ? '#000' : '#0a0f1e'; pc.fillRect(0, 0, 2048, 64);
-    pc.font = 'bold 34px system-ui, sans-serif'; pc.textBaseline = 'middle'; pc.textAlign = 'center';
-    var V = raiz.LigaVisual, nCel = Math.max(8, celulas.length), largCel = 2048 / nCel;
-    pc.font = 'bold ' + (nCel > 8 ? 26 : 34) + 'px system-ui, sans-serif';
+    // cada célula tem 320 px e a sequência inteira se repete (nunca corta no meio), e o texto encolhe até caber:
+    // antes o texto passava da célula e as letras de um patrocínio caíam em cima do outro
+    var nCel = celulas.length >= 8 ? celulas.length : celulas.length * Math.ceil(8 / celulas.length), largCel = 320;
+    var pl = document.createElement('canvas'); pl.width = Math.min(8192, nCel * largCel); pl.height = 64; var pc = pl.getContext('2d');
+    largCel = pl.width / nCel;
+    pc.fillStyle = hc ? '#000' : '#0a0f1e'; pc.fillRect(0, 0, pl.width, 64);
+    pc.textBaseline = 'middle'; pc.textAlign = 'center';
+    function caber(txt, larg) { var t = 36; do { pc.font = 'bold ' + t + 'px system-ui, sans-serif'; } while (pc.measureText(txt).width > larg && --t > 12); }
+    var V = raiz.LigaVisual;
     for (var q = 0; q < nCel; q++) {
       var cel = celulas[q % celulas.length], cx = q * largCel;
+      pc.fillStyle = 'rgba(255,255,255,.12)'; pc.fillRect(cx, 6, 2, 52); // divisória entre as placas
       if (cel.esc !== undefined && V && V.desenharEscudo) {
-        var Tm = info.times[cel.esc]; pc.save(); pc.translate(cx + largCel / 2 - 90, 4); V.desenharEscudo(pc, 56, Tm.cores, Tm.sigla, (Tm.uniforme || {}).modelo); pc.restore();
-        pc.fillStyle = hc ? '#ffd60a' : '#ffffff'; pc.fillText(Tm.sigla, cx + largCel / 2 + 30, 34);
-      } else { pc.fillStyle = hc ? '#ffd60a' : cel.cor; pc.fillText(cel.txt, cx + largCel / 2, 34); }
+        var Tm = info.times[cel.esc]; pc.save(); pc.translate(cx + largCel / 2 - 70, 4); V.desenharEscudo(pc, 56, Tm.cores, Tm.sigla, (Tm.uniforme || {}).modelo); pc.restore();
+        caber(Tm.sigla, largCel / 2 - 10); pc.fillStyle = hc ? '#ffd60a' : '#ffffff'; pc.fillText(Tm.sigla, cx + largCel / 2 + 40, 34);
+      } else { caber(cel.txt, largCel - 28); pc.fillStyle = hc ? '#ffd60a' : cel.cor; pc.fillText(cel.txt, cx + largCel / 2, 34); }
     }
     var tex = this.texturaCanvas(pl); tex.wrapS = T.RepeatWrapping;
-    var mat = new T.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: hc ? 1 : 0.9, side: T.DoubleSide });
+    var matLed = new T.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: hc ? 1 : 0.9 });
+    var matCaixa = new T.MeshStandardMaterial({ color: 0x0b0f19, roughness: 0.8 });
+    // o LED só na face grande que olha pro campo; as bordas finas e o fundo ficam pretos (nelas o texto inteiro
+    // aparecia espremido, com as letras empilhadas). Ordem das faces do BoxGeometry: +x, -x, +y, -y, +z, -z.
+    function mats(face) { var m = [matCaixa, matCaixa, matCaixa, matCaixa, matCaixa, matCaixa]; m[face] = matLed; return m; }
     this.texLed = tex;
     var self = this;
     [-1, 1].forEach(function (s) {
-      var p = new T.Mesh(new T.BoxGeometry(C.w + 6, 0.9, 0.12), mat); p.position.set(0, 0.45, s * (MH + 2.6)); g.add(p);
+      var p = new T.Mesh(new T.BoxGeometry(C.w + 6, 0.9, 0.12), mats(s > 0 ? 5 : 4)); p.position.set(0, 0.45, s * (MH + 2.6)); g.add(p);
       [-1, 1].forEach(function (u) {
-        var q = new T.Mesh(new T.BoxGeometry(0.12, 0.9, MH - C.gol / 2 - 1), mat);
+        var q = new T.Mesh(new T.BoxGeometry(0.12, 0.9, MH - C.gol / 2 - 1), mats(s > 0 ? 1 : 0));
         q.position.set(s * (MW + self.fundoGol + 1.6), 0.45, u * (C.gol / 2 + 1 + (MH - C.gol / 2 - 1) / 2)); g.add(q);
       });
     });

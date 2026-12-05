@@ -258,7 +258,10 @@
           return escolher(['GOOOL do ' + tm.nome + '! ' + nome + ' manda pro fundo da rede.',
                            'É GOL! ' + nome + ' não perdoa e marca pro ' + tm.nome + '.',
                            'Golaço, sô! ' + nome + ' balança a rede pro ' + tm.nome + '.']) + ' ' + placarTexto() + '.';
-        case 'defesa': return escolher([nome + ' chuta e ' + outro + ' defende.', 'Que defesa de ' + outro + ' no chute de ' + nome + '!']);
+        case 'defesa':
+          if (d.rebote) return escolher([outro + ' voa no canto e espalma o chute de ' + nome + '! A bola ficou viva.', 'Defesaça de ' + outro + ' no canto! Ele solta e vai buscar.']);
+          return escolher([nome + ' chuta e ' + outro + ' defende.', 'Que defesa de ' + outro + ' no chute de ' + nome + '!']);
+        case 'drible': return escolher([nome + ' passa por ' + outro + '!', 'Que drible de ' + nome + ' em cima de ' + outro + '!', nome + ' deixa ' + outro + ' no chão.']);
         case 'espalmada': return outro + ' espalma pra escanteio o chute de ' + nome + '.';
         case 'trave': return 'Na trave! ' + nome + ' quase marcou pro ' + tm.nome + '.';
         case 'chute_fora': return escolher([nome + ' finaliza pra fora.', nome + ' arrisca e a bola sai.', nome + ' bate, mas não acerta o gol.']);
@@ -292,6 +295,7 @@
                  idx: d.idx === undefined ? -1 : d.idx, nome: d.nome || '', placar: st.placar.slice(),
                  prio: PRIO[tipo] || 0, criado: !!d.criado };
       if (d.contra) ev.contra = true;
+      if (d.rebote) ev.rebote = true;
       if (d.outro) ev.outro = d.outro;
       if (tipo === 'passe') { ev.para = d.para; if (d.longo) ev.longo = true; if (d.cruzamento) ev.cruzamento = true; }
       ev.texto = texto(tipo, d);
@@ -460,6 +464,34 @@
       if (bola.vz > 0 && bola.z <= 0) bola.z = 0.01;
     }
 
+    // Chance de gol de um chute daqui (xG). Ideia do League-Soccer (Apache-2.0, gameplaytuning.hpp): só chuta
+    // quando a chance passa de um mínimo (kMinShotXg = 0,14); abaixo disso conduz pra mais perto ou toca.
+    // Fórmula própria: cai com a distância e cresce com o ângulo do gol visto do jogador; zagueiro na frente atrapalha.
+    var XG_MIN = 0.14;
+    function xgDe(x, y, t) {
+      var d = dirTime(t), dx = Math.abs(d * MW - x) / escala, dy = Math.abs(y) / escala, gw = GW / escala / 2;
+      var dd = Math.sqrt(dx * dx + dy * dy) || 0.1;
+      var ang = Math.atan2(2 * gw * dx, dx * dx + dy * dy - gw * gw); if (ang < 0) ang += Math.PI;
+      var xg = 0.75 * Math.exp(-dd / 9) * Math.pow(Math.max(ang, 0.02) / 0.64, 0.6);
+      var na = 0, gx = d * MW;
+      for (var i = 0; i < jog.length; i++) {
+        var q = jog[i]; if (q.t === t || q.s === 0) continue;
+        if ((q.x - x) * d <= 0 || (q.x - gx) * d > 0) continue;               // só quem está entre a bola e o gol
+        if (distSeg(q.x, q.y, x, y, gx, clamp(y * 0.3, -GW / 2, GW / 2)) < 1.1) na++;
+      }
+      return clamp(xg * Math.pow(0.6, na), 0, 0.95);
+    }
+    // linhas do adversário (pra achar o passe entre linhas): a mais recuada de defesa e a do meio
+    function linhasAdversario(t) {
+      var d = dirTime(t), xs = [];
+      for (var i = 0; i < jog.length; i++) { var q = jog[i]; if (q.t !== t && q.s !== 0) xs.push(q.x * d); }
+      xs.sort(function (a, b) { return b - a; });
+      var nDef = Math.max(2, Math.round(xs.length * 0.4));
+      var defesa = xs.slice(0, nDef).reduce(function (a, b) { return a + b; }, 0) / nDef;
+      var meio = xs.slice(nDef, nDef + Math.max(2, Math.round(xs.length * 0.4))).reduce(function (a, b) { return a + b; }, 0) / Math.max(1, Math.min(xs.length - nDef, Math.max(2, Math.round(xs.length * 0.4))));
+      return { defesa: defesa, meio: meio };
+    }
+
     function pressaoSobre(p) {
       var m = 99;
       for (var i = 0; i < jog.length; i++) { var q = jog[i]; if (q.t !== p.t) m = Math.min(m, dist(p.x, p.y, q.x, q.y)); }
@@ -469,12 +501,13 @@
     function melhorPasse(p, longo, cruzamento) {
       var d = dirTime(p.t), ment = times[p.t].mentalidade, melhor = -1, ms = -1e9;
       var pesoProg = ment === 'ofensivo' ? 0.14 : (ment === 'defensivo' ? 0.07 : 0.1);
-      var est = times[p.t].estiloPasse, pesoDist = est === 'curto' ? 0.07 : (est === 'longo' ? -0.015 : 0.025);
+      var est = times[p.t].estiloPasse, pesoDist = est === 'curto' ? 0.07 : (est === 'longo' ? -0.015 : 0.035);
       if (est === 'longo') pesoProg += 0.04;
+      var lin = linhasAdversario(p.t), xgEu = xgDe(p.x, p.y, p.t), euNaArea = xgEu >= 0.2;
       for (var k = 0; k < jog.length; k++) {
         var m = jog[k]; if (m.t !== p.t || m === p) continue;
         var dd = dist(p.x, p.y, m.x, m.y);
-        if (dd < 3.5 * escala || dd > (longo ? 65 : 38) * escala) continue;
+        if (dd < 3.5 * escala || dd > (longo ? 65 : 32) * escala) continue;
         if (m.s === 0 && (p.s === 0 || cruzamento)) continue;
         var aberto = 99, marc = 99;
         for (var o = 0; o < jog.length; o++) {
@@ -486,6 +519,15 @@
         var sc = prog * pesoProg + Math.min(aberto, 5) * 0.45 + Math.min(marc, 6) * 0.25 - dd * pesoDist + rng() * 0.9;
         if (aberto < 1.5) sc -= 2.0;
         if (m.s === 0) sc -= 2;
+        // passe curto e apoiado (6 a 18 m) vale mais que o chutão, como num jogo de verdade
+        if (!longo && dd > 6 * escala && dd < 18 * escala && aberto > 1.5) sc += est === 'longo' ? 0.3 : 0.9;
+        // entre linhas: o companheiro está entre o meio e a defesa deles, livre e de frente pro gol
+        var mx = m.x * d;
+        if (mx > lin.meio + 2 * escala && mx < lin.defesa - 1 * escala && marc > 3 && aberto > 1.6) sc += 1.4;
+        // dentro da área ele chuta; só toca se o colega tiver chance bem melhor (o passe pra empurrar pro gol)
+        var xgM = xgDe(m.x, m.y, p.t);
+        if (euNaArea) sc += xgM > xgEu * 1.6 + 0.08 && aberto > 1.4 ? 3 : -6;
+        else if (xgM >= XG_MIN && marc > 2.5) sc += 1.2;
         if (cruzamento) {
           var naArea = (m.x * d) > MW - C.area && Math.abs(m.y) < C.area * 1.2;
           if (naArea) sc += 4;
@@ -499,13 +541,13 @@
       var a = J(p).atr, m = jog[k];
       var tx = m.x + m.vx * 0.5, ty = m.y + m.vy * 0.5;
       var dd = dist(p.x, p.y, tx, ty) || 1;
-      var erro = (1 - a.passe / 100) * 0.11 * dd * (rng() * 2 - 1);
+      var erro = (1 - a.passe / 100) * 0.16 * dd * (rng() * 2 - 1);
       var nx = -(ty - p.y) / dd, ny = (tx - p.x) / dd;
       tx = clamp(tx + nx * erro, -MW - 3, MW + 3); ty = clamp(ty + ny * erro, -MH - 3, MH + 3);
       dd = dist(p.x, p.y, tx, ty);
       var aberto = 99;
       for (var o = 0; o < jog.length; o++) { var q = jog[o]; if (q.t !== p.t) aberto = Math.min(aberto, distSeg(q.x, q.y, p.x, p.y, tx, ty)); }
-      var lancar = alto || dd > 26 * escala || aberto < 1.2;
+      var lancar = alto || dd > 33 * escala || (aberto < 0.8 && dd > 16 * escala);
       var vel = lancar ? clamp(dd * 0.5 + 7, 10, 21) : clamp(Math.sqrt(81 + 4.4 * dd), 9, 22);
       st.dono = -1; p.cd = 0.45; st.ultimoToque = p.t;
       st.passe = { de: p.i, para: k, t: p.t };
@@ -519,12 +561,12 @@
       var dg = dist(p.x, p.y, gx, 0) / escala;
       var gk = jog[idxGoleiro(1 - p.t)], ag = J(gk).atr;
       var res, y;
-      var pNoAlvo = penalti ? 0.86 : clamp(0.24 + a.chute / 220 - dg / 80 - (pressao < 2 ? 0.08 : 0), 0.1, 0.8);
+      var pNoAlvo = penalti ? 0.86 : clamp(0.06 + a.chute / 150 - dg / 80 - (pressao < 2 ? 0.08 : 0), 0.1, 0.8);
       stats[p.t].chutes++;
       if (rng() < pNoAlvo) {
         stats[p.t].noAlvo++;
         var pDef = penalti ? clamp(0.12 + ag.goleiro / 500, 0.1, 0.35)
-                           : clamp(0.44 + ag.goleiro / 200 + dg / 100 - a.chute / 400, 0.3, 0.92);
+                           : clamp(0.5 + ag.goleiro / 160 + dg / 100 - a.chute / 220, 0.3, 0.92);
         if (!penalti) pDef = 1 - (1 - pDef) * ritmoGol;
         res = rng() < pDef ? (rng() < 0.3 && !penalti ? 'espalmada' : 'defesa') : 'gol';
         y = (rng() * 2 - 1) * (GW / 2 - 0.35);
@@ -548,6 +590,9 @@
       var gx = d * MW, dg = dist(p.x, p.y, gx, 0);
       var pressao = pressaoSobre(p);
       if (p.s === 0) {
+        // goleiro: sai jogando curto quando tem zagueiro livre (saída de bola); senão lança
+        var mcurto = melhorPasse(p, false, false);
+        if (mcurto.idx >= 0 && mcurto.score > 2.2 && dist(p.x, p.y, jog[mcurto.idx].x, jog[mcurto.idx].y) < 25 * escala && rng() < 0.6) { passar(p, mcurto.idx, false); return; }
         var mg = melhorPasse(p, true, false);
         if (mg.idx >= 0) passar(p, mg.idx, true);
         return;
@@ -557,20 +602,36 @@
         var mc = melhorPasse(p, true, true);
         if (mc.idx >= 0) { st.cruzando = true; passar(p, mc.idx, true); st.cruzando = false; return; }
       }
-      var raio = C.area * 1.7;
-      if (dg < raio) {
-        var pc = (1 - dg / raio) * 0.6 + (a.chute - 60) / 250 + (ment === 'ofensivo' ? 0.08 : (ment === 'defensivo' ? -0.05 : 0));
-        if (dg < C.area * 0.7) pc += 0.25;
-        if (rng() < pc * ritmoChute) { chutar(p, pressao, false); return; }
-      }
+      var xg = xgDe(p.x, p.y, p.t) * (0.8 + a.chute / 250) * (pressao < 1.5 ? 0.8 : 1);
+      var minimo = XG_MIN * (ment === 'ofensivo' ? 0.8 : (ment === 'defensivo' ? 1.2 : 1));
+      var mp = null;
+      if (xg >= minimo) {
+        // boa chance: chuta. Só rola pro lado se o colega estiver bem melhor (o passe pra empurrar pro gol)
+        mp = melhorPasse(p, false, false);
+        var rolar = mp.idx >= 0 && mp.score > 4 && rng() < 0.6;
+        if (!rolar && rng() < clamp(0.3 + xg * 1.6, 0.3, 0.95) * ritmoChute + 0.05) { chutar(p, pressao, false); return; }
+        if (rolar) { passar(p, mp.idx, false); return; }
+      } else if (dg < C.area * 2.2 && a.chute > 70 && pressao > 2.5 && rng() < 0.03 * ritmoChute) { chutar(p, pressao, false); return; } // chute de fora, de vez em quando
       var estilo = times[p.t].estiloPasse;
-      if (estilo === 'longo' && rng() < 0.28) {
+      if (estilo === 'longo' && rng() < 0.18) {
         var ml = melhorPasse(p, true, false);
         if (ml.idx >= 0 && ml.score > 0.5) { passar(p, ml.idx, dist(p.x, p.y, jog[ml.idx].x, jog[ml.idx].y) > 26 * escala); return; }
       }
-      var mp = melhorPasse(p, false, false);
+      if (!mp) mp = melhorPasse(p, false, false);
+      // drible: com marcador em cima, quem tem drible bom parte pra cima em vez de recuar a bola
+      var frente = (p.x * d) > -MW * 0.2, tenta = (a.drible - 55) / 30 + rng() * 1.1 + (ment === 'ofensivo' ? 0.25 : 0) + (frente ? 0.35 : -0.4);
+      if (pressao < 2.2 && !(p.semDrible > 0) && tenta > 1.7 && (mp.idx < 0 || mp.score < tenta + 0.8)) { iniciarDrible(p); return; }
       var drible = (pressao > 3 ? 1.6 : 0.2) + (a.drible - 60) / 35 + rng() * 1.0 + (ment === 'ofensivo' ? 0.3 : 0);
       if (mp.idx >= 0 && mp.score > drible) passar(p, mp.idx, false);
+    }
+    function iniciarDrible(p) {
+      var od = 1e9, o = null;
+      for (var i = 0; i < jog.length; i++) { var q = jog[i]; if (q.t === p.t) continue; var dd = dist(p.x, p.y, q.x, q.y); if (dd < od) { od = dd; o = q; } }
+      if (!o || od > 2.6) return;
+      p.semDrible = 10; // não emenda um drible no outro
+      var lado = Math.abs(p.y) > MH - 4 ? -sinal(p.y) : (rng() < 0.5 ? -1 : 1);
+      p.drib = { o: o.i, t: 0.75, lado: lado };
+      p.dec = 0.8;
     }
 
     // ----- disputas e domínio -----
@@ -621,8 +682,11 @@
         var o = jog[i]; if (o.t === c.t || o.cd > 0) continue;
         if (o.s === 0 && !naPropriaArea(o, c.x, c.y)) continue;
         if (dist(o.x, o.y, c.x, c.y) > 1.5) continue;
-        var ao = J(o).atr;
-        if (rng() >= 0.035 * (ao.defesa / Math.max(30, ac.drible))) continue;
+        var ao = J(o).atr, alvoDrible = c.drib && c.drib.o === i;
+        var pDesarme = alvoDrible ? 0.06 * Math.pow(ao.defesa / Math.max(30, ac.drible), 2.2) : 0.035 * Math.pow(ao.defesa / Math.max(30, ac.drible), 2);
+        if (c.drib && !alvoDrible) pDesarme *= 0.6;
+        if (rng() >= pDesarme) continue;
+        if (c.drib) c.drib = null;
         if (rng() < 0.12) {
           stats[o.t].faltas++;
           if (naPropriaArea(o, c.x, c.y)) {
@@ -691,8 +755,21 @@
         if (ch.res === 'gol') { marcarGol(atk.t, ch.i, false); return true; }
         st.chute = null;
         if (ch.res === 'defesa') {
-          evento('defesa', dados);
-          st.dono = gk; st.ultimoToque = 1 - atk.t; jog[gk].dec = 1.2; jog[gk].cd = 0;
+          // Alcance do goleiro como no League-Soccer (Apache-2.0): mão parada alcança 1,25 m e o resto é o mergulho.
+          // Perto do corpo ele segura; longe ele espalma pra frente (nunca pra dentro do gol) e vai buscar a bola.
+          var G = jog[gk], folga = Math.abs(G.y - bola.y);
+          if (folga <= 1.25) {
+            evento('defesa', dados);
+            G.y = bola.y + sinal(G.y - bola.y) * Math.min(folga, 0.4); // a bola chega nas mãos dele, e não ele na bola
+            st.dono = gk; st.ultimoToque = 1 - atk.t; G.dec = 1.2; G.cd = 0;
+            return true;
+          }
+          dados.rebote = true; evento('defesa', dados);
+          bola.x = ch.d * (MW - 0.6); bola.z = Math.min(bola.z, 0.6); bola.vz = 0;
+          bola.vx = -ch.d * (3 + rng() * 4);                        // pra fora do gol, sempre
+          bola.vy = sinal(bola.y || 1) * (1.5 + rng() * 3.5);
+          st.dono = -1; st.ultimoToque = 1 - atk.t; st.passe = null;
+          G.cd = 0.45; G.y = clamp(bola.y, -GW / 2 - 0.8, GW / 2 + 0.8) * 0.85; // ficou caído no canto e levanta pra buscar
           return true;
         }
         if (ch.res === 'espalmada') {
@@ -944,10 +1021,20 @@
       for (var i = 0; i < jog.length; i++) {
         var p = jog[i];
         if (p.cd > 0) p.cd -= DT;
+        if (p.semDrible > 0) p.semDrible -= DT;
+        if (p.drib) {
+          if (st.dono !== i) p.drib = null;
+          else if ((p.drib.t -= DT) <= 0) { // passou pelo marcador
+            var ob = jog[p.drib.o]; ob.cd = Math.max(ob.cd, 0.9);
+            var dr = dadosJog(i); dr.outro = J(ob).nome; evento('drible', dr); stats[p.t].dribles = (stats[p.t].dribles || 0) + 1;
+            p.drib = null; p.dec = 0.15;
+          }
+        }
         var alvo;
         if (st.dono === i) {
           decidirComBola(p);
           if (st.dono !== i) { var b0 = posicaoBase(p); alvo = [b0[0], b0[1], 0]; }
+          else if (p.drib) { var dd0 = dirTime(p.t); alvo = [clamp(p.x + dd0 * 6 * escala, -MW + 1.5, MW - 1.5), clamp(p.y + p.drib.lado * 3.2 * escala, -MH + 1.5, MH - 1.5), 1, 1.12]; }
           else alvo = p.s === 0 ? [p.x, p.y, 0] : alvoConducao(p);
         } else alvo = alvoSemBola(p);
         mover(p, alvo[0], alvo[1], alvo[2], alvo[3]);
