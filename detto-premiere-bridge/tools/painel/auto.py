@@ -628,14 +628,17 @@ ESTUDOS = {"p": None, "depois": 0.0}
 def estudos_meta(CAN, SHP, EDI, cp, log=print):
     """ESTUDOS EM ÁUDIO (29/nov, pedido dele): roteiro de estudo no Drive (`DETTO\\Estudos\\roteiros`) → podcast em
     2 vozes (estudos/podcast.py) → MP3 em `Apostilas em áudio`. Um roteiro por vez, só com o PC livre (depois dos
-    vídeos), a qualquer hora. `estudos_auto: false` desliga. VoiceStudio fechado (código 3) → tenta de novo em 10 min."""
+    vídeos), a qualquer hora. `estudos_auto: false` desliga. VoiceStudio fechado (código 3) → tenta de novo em 10 min;
+    esperando há mais de 6 h (código 4, 05/dez: a voz é sempre a dele no VoiceStudio) → avisa no celular a cada 3 h."""
     p = ESTUDOS["p"]
     if p is not None and p.poll() is None:
         return
     if p is not None:
         rc = p.returncode
         ESTUDOS["p"] = None
-        ESTUDOS["depois"] = time.time() + (600 if rc == 3 else 1800 if rc else 0)
+        ESTUDOS["depois"] = time.time() + (600 if rc in (3, 4) else 1800 if rc else 0)
+        if rc == 4:
+            avisa_1x("estudos-vs", "🎙 abra o VoiceStudio: tem áudio de estudo esperando a sua voz", log, 180)
         if rc == 1:
             avisa_1x("estudos-falha", "⚠ áudio de estudo falhou (motivo em <DETTO>\\estudos\\estudos.log)", log, 180)
     if not cp.get("estudos_auto", True) or time.time() < ESTUDOS["depois"] or not tudo_parado(CAN, SHP, EDI):

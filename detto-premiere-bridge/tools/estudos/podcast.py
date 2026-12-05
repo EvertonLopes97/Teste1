@@ -14,13 +14,16 @@ Formato (uma fala por linha; linha sem rótulo continua a fala anterior; # é co
     TITULO: Seg 07-12 - Penal - Tipicidade, dolo e culpa
     DETTO: E aí, professor, bora de tipicidade hoje?
     PROFESSOR: Bora. Tipicidade é...
-VOZES: DETTO = perfil da voz dele no VoiceStudio (detto/everton; `DETTO_VS_VOZ` troca). PROFESSOR = perfil do
-VoiceStudio em `DETTO_VS_PROFESSOR` se existir; senão a voz neural da Microsoft (`DETTO_VOZ_PROFESSOR`, padrão
-pt-BR-FranciscaNeural). VoiceStudio fechado: espera (sai com código 3) até o roteiro ter 6 h na fila; depois disso
-o Detto sai na voz neural masculina e o registro AVISA — o áudio não pode deixar de ficar pronto na véspera.
+VOZES (05/dez, ele: "a voz vai ser gerada com o Voice Studio, com o perfil dentro"): DETTO = SEMPRE o perfil da voz
+dele no VoiceStudio (detto/everton; `DETTO_VS_VOZ` troca) — NUNCA cai na voz neural sozinho. VoiceStudio fechado:
+espera (sai com código 3; o painel tenta de novo em 10 min); roteiro esperando há mais de 6 h sai com código 4 e o
+painel AVISA no celular para abrir o VoiceStudio. Voz neural para o Detto só com `--neural`, rodado à mão.
+PROFESSOR = perfil do VoiceStudio em `DETTO_VS_PROFESSOR`; sem ele, um perfil chamado "professor"/"professora" se
+existir no VoiceStudio; senão a voz neural da Microsoft (`DETTO_VOZ_PROFESSOR`, padrão pt-BR-FranciscaNeural).
 Cada fala fica guardada em `<DETTO>\\estudos\\trabalho\\<roteiro>\\` (refazer não regrava o que já saiu).
 Pronto: roteiro vai para `roteiros\\feitos\\`; 3 falhas: `roteiros\\falhou\\` com o motivo ao lado.
-Prazo: 3 h por roteiro (`--prazo-min`). Saída: 0 = feito ou fila vazia, 3 = esperando o VoiceStudio, 1 = falhou.
+Prazo: 3 h por roteiro (`--prazo-min`). Saída: 0 = feito ou fila vazia, 3 = esperando o VoiceStudio,
+4 = esperando o VoiceStudio há mais de 6 h (avisar), 1 = falhou.
 """
 import argparse
 import datetime as dt
@@ -41,7 +44,7 @@ ROTULOS = {"DETTO": "detto", "EVERTON": "detto", "PROFESSOR": "professor", "PROF
            "PROFESSORA": "professor"}
 PAUSA_TROCA = 0.45      # silêncio quando muda quem fala
 PAUSA_MESMO = 0.25      # silêncio entre dois blocos da mesma pessoa
-ESPERA_VS_H = 6         # VoiceStudio fechado: espera até o roteiro ter isso de fila; depois vai na voz neural
+ESPERA_VS_H = 6         # VoiceStudio fechado há isso de fila: continua esperando, mas pede aviso no celular (código 4)
 PROF_EDGE = os.environ.get("DETTO_VOZ_PROFESSOR", "pt-BR-FranciscaNeural")
 DETTO_EDGE = os.environ.get("DETTO_VOZ_EDGE", "pt-BR-AntonioNeural")
 INSTRUCAO_DETTO = ("Conversa de podcast de estudo em português do Brasil, sotaque mineiro leve e natural, tom animado e "
@@ -159,19 +162,29 @@ class Vozes:
         if self.vs:
             self.detto_vs, nome = V.voicestudio_escolhe(pedida=os.environ.get("DETTO_VS_VOZ", "detto"), log=log)
             log(f"estudos: Detto = VoiceStudio, perfil {nome}")
-            pedida = os.environ.get("DETTO_VS_PROFESSOR", "").strip()
-            if pedida:
-                ids = {v["id"]: v for v in V.voicestudio_vozes()}
-                nomes = {V.norm_txt(v["nome"]): v["id"] for v in ids.values()}
-                self.prof_vs = pedida if pedida in ids else nomes.get(V.norm_txt(pedida))
-                if not self.prof_vs:
-                    log(f"estudos: o perfil do professor \"{pedida}\" não está no VoiceStudio — vai a voz neural")
+            self.prof_vs = self.perfil_professor(V, log)
+            if self.prof_vs and self.prof_vs == self.detto_vs:
+                self.prof_vs = None       # nunca as duas vozes iguais na conversa
         elif not permite_neural_detto:
             raise EsperaVoiceStudio()
         else:
-            log(f"estudos: AVISO — VoiceStudio fechado há mais de {ESPERA_VS_H} h; o Detto sai na voz neural "
-                f"({DETTO_EDGE}) para o áudio não atrasar. Deixe o VoiceStudio aberto.")
+            log(f"estudos: AVISO — rodado com --neural: o Detto sai na voz neural ({DETTO_EDGE}), não na sua voz")
         log(f"estudos: Professor = {'VoiceStudio ' + self.prof_vs if self.prof_vs else 'voz neural ' + PROF_EDGE}")
+
+    @staticmethod
+    def perfil_professor(V, log):
+        """o perfil do professor no VoiceStudio: DETTO_VS_PROFESSOR, senão um perfil chamado professor/professora"""
+        vozes = V.voicestudio_vozes()
+        pedida = os.environ.get("DETTO_VS_PROFESSOR", "").strip()
+        for v in vozes:
+            if pedida and (pedida == v["id"] or V.norm_txt(pedida) == V.norm_txt(v["nome"])):
+                return v["id"]
+        if pedida:
+            log(f"estudos: o perfil do professor \"{pedida}\" não está no VoiceStudio — procurando \"professor\"")
+        for v in vozes:
+            if V.norm_txt(v["nome"]).startswith("professor"):
+                return v["id"]
+        return None
 
     def assinatura(self, quem):
         if quem == "detto":
@@ -195,7 +208,10 @@ class Vozes:
 
 
 class EsperaVoiceStudio(Exception):
-    pass
+    """VoiceStudio fechado; args[0] (se houver) = há quantas horas o roteiro espera na fila"""
+
+    def horas(self):
+        return float(self.args[0]) if self.args else 0.0
 
 
 def faz(roteiro, saida_dir, trabalho, log=print, prazo_min=180, forcar_neural=False):
@@ -207,7 +223,10 @@ def faz(roteiro, saida_dir, trabalho, log=print, prazo_min=180, forcar_neural=Fa
         raise RuntimeError("o roteiro não tem falas (use DETTO: e PROFESSOR: no começo das linhas)")
     palavras = sum(len(t.split()) for _, t in falas)
     idade_h = (time.time() - Path(roteiro).stat().st_mtime) / 3600
-    vozes = Vozes(log, permite_neural_detto=forcar_neural or idade_h >= ESPERA_VS_H)
+    try:
+        vozes = Vozes(log, permite_neural_detto=forcar_neural)
+    except EsperaVoiceStudio:
+        raise EsperaVoiceStudio(idade_h) from None
     pasta = Path(trabalho) / re.sub(r"[^\w.-]+", "_", Path(roteiro).stem)[:80]
     pasta.mkdir(parents=True, exist_ok=True)
     pausa_troca, pausa_mesmo = pasta / "_pausa_troca.wav", pasta / "_pausa_mesmo.wav"
@@ -279,8 +298,13 @@ def roda(args, log=print):
     roteiro, saida = itens[0]
     try:
         faz(roteiro, saida, trabalho, log, args.prazo_min, args.neural)
-    except EsperaVoiceStudio:
-        log(f"estudos: VoiceStudio fechado — espero ele abrir (até {ESPERA_VS_H} h de fila; depois vai a voz neural)")
+    except EsperaVoiceStudio as e:
+        h = e.horas()
+        if h >= ESPERA_VS_H:
+            log(f"estudos: AVISO — VoiceStudio fechado e \"{roteiro.name}\" espera há {h:.0f} h. Abra o VoiceStudio: "
+                f"o áudio de estudo só sai na sua voz")
+            return 4
+        log("estudos: VoiceStudio fechado — espero ele abrir (o áudio de estudo só sai na sua voz)")
         return 3
     except Exception as e:  # noqa: BLE001
         motivo = str(e)[:300]
@@ -313,7 +337,7 @@ def main():
     ap.add_argument("--drive", default="", help="pasta do Google Drive (padrão: a que o painel acha)")
     ap.add_argument("--arquivo", default="", help="faz só este roteiro (não mexe na fila)")
     ap.add_argument("--listar", action="store_true")
-    ap.add_argument("--neural", action="store_true", help="não espera o VoiceStudio (Detto na voz neural)")
+    ap.add_argument("--neural", action="store_true", help="só à mão: não espera o VoiceStudio (Detto na voz neural)")
     ap.add_argument("--prazo-min", type=int, default=180)
     sys.exit(roda(ap.parse_args(), log=lambda m: print(m, flush=True)))
 
