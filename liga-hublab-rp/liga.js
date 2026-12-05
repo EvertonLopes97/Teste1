@@ -217,6 +217,8 @@
     var cansa = !(opJogo && opJogo.semCansaco);
     var jogs = disponiveis(c).map(function (j) {
       var x = clone(j), f = cansa ? 0.78 + 0.22 * clamp(j.energia, 0, 100) / 100 : 1;
+      // as cartas saem dos atributos cheios: cansado ele joga pior, mas não esquece a pedalada
+      var cartas = Sim.normalizarJogador(j); x.estilo = cartas.estilo; x.habilidades = cartas.habilidades; x.com = cartas.com;
       if (cansa) f *= 1 + (clamp(j.forma === undefined ? 50 : j.forma, 0, 100) - 50) / 50 * 0.03; // forma: até 3% pra mais ou pra menos
       x.atributos = {}; CHAVES.forEach(function (k) { x.atributos[k] = Math.max(1, Math.round(j.atributos[k] * (k === 'goleiro' ? 0.92 + 0.08 * f : f))); });
       return x;
@@ -1086,7 +1088,7 @@
                                                          visual: j.visual, img: j.img || '', forma: j.forma, potencial: j.potencial, contrato: j.contrato,
                                                          estat: j.estat, atributos: j.atributos, emprestimo: j.emprestimo || null,
                                                          posicoes: j.posicoes || [], aprendendo: j.aprendendo || null, ovrPos: ovrPosicoes(j),
-                                                         dono: j.dono || '', pessoa: !!j.pessoa }; }),
+                                                         dono: j.dono || '', pessoa: !!j.pessoa, estilo: j.estilo, habilidades: j.habilidades, com: j.com }; }),
              identidade: c.identidade || {}, donoClube: c.dono || '',
              treinador: c.treinador || { nome: '', img: '' }, base: (c.base || []).map(function (j) { return { id: j.id, nome: j.nome, pos: j.pos, idade: j.idade, geral: geral(j), potencial: j.potencial }; }),
              folha: c.elenco.reduce(function (t, j) { return t + salario(j); }, 0), financas: c.financas.slice(-15) };

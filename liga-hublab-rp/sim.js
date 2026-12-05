@@ -16,7 +16,19 @@
 })(typeof window !== 'undefined' ? window : null, function () {
   'use strict';
 
-  var VERSAO = '0.2.0';
+  var VERSAO = '0.3.0';
+
+  // cartas de habilidade, estilo de jogo e fintas (portado do League-Soccer, Apache-2.0): habilidades.js
+  var Hab = null;
+  try { Hab = (typeof module === 'object' && module.exports && typeof require === 'function') ? require('./habilidades.js') : null; } catch (e) { Hab = null; }
+  if (!Hab && typeof window !== 'undefined') Hab = window.LigaHabilidades || null;
+  if (!Hab) Hab = { // sem o arquivo: todo mundo sem carta, o jogo continua igual
+    perfil: function () { return { estilo: 'nenhum', habilidades: [], com: [] }; }, sementeDe: function () { return 0; },
+    tem: function () { return false; }, escolherFinta: function () { return null; }, fintaFalhou: function () { return false; },
+    vontadeDeChutar: function () { return 1; }, alcanceDoChute: function () { return 0; }, vontadeDeDriblar: function () { return 1; },
+    forcaDoMarcador: function () { return 1; }, velocidadeConduzindo: function () { return 1; }, gostoDePasse: function () { return 1; },
+    bonusMarcacao: function () { return 0; }, bonusInterceptacao: function () { return 0; }, FINTAS: {}
+  };
   var DT = 0.1;
   var GRAV = 9.8;
 
@@ -88,7 +100,7 @@
   };
   var MENTALIDADES = ['defensivo', 'equilibrado', 'ofensivo'];
   // calibragem de força (ver teste/teste-forca.js): quanto a diferença de elenco pesa e quanto o dia de cada time varia
-  var PESO_FORCA = 0.8, FORMA_DIA = 8;
+  var PESO_FORCA = 0.58, FORMA_DIA = 8; // 0,58 desde as cartas de habilidade: o melhor jogador já ganha mais carta
 
   function normalizarPos(p) {
     p = String(p || '').toUpperCase().trim();
@@ -145,8 +157,11 @@
     }
     var numero = parseInt(j.numero, 10);
     if (!(numero >= 1 && numero <= 99)) numero = numeroPadrao || 0;
+    var id = String(j.id || ('j' + hashTexto(nome + '|' + pos).toString(36)));
+    // cartas: quem foi descrito traz as dele; os outros ganham pelo sorteio fixo do id (cada um diferente do outro)
+    var cartas = Hab.perfil(Hab.sementeDe(id), pos, atr, { estilo: j.estilo, habilidades: j.habilidades, com: j.com });
     return {
-      id: String(j.id || ('j' + hashTexto(nome + '|' + pos).toString(36))),
+      id: id, estilo: cartas.estilo, habilidades: cartas.habilidades, com: cartas.com,
       nome: nome, pos: pos, numero: numero,
       img: j.img ? String(j.img) : '',
       alt: j.alt ? String(j.alt).slice(0, 300) : '',
@@ -272,6 +287,8 @@
 
     // ----- narração (texto em português, com variações fixas por tick para não mexer no sorteio do jogo) -----
     function escolher(lista) { return lista[st.tick % lista.length]; }
+    var ARTIGO_FINTA = { 'chapeu': 'o', 'elastico': 'o', 'toque-duplo': 'o', 'giro-cruyff': 'o', 'corte-cruzado': 'o' };
+    function nomeFinta(id) { var f = Hab.FINTAS && Hab.FINTAS[id]; return f ? (ARTIGO_FINTA[id] || 'a') + ' ' + f.nome : 'o drible'; }
     var PRIO = { gol: 3, defesa: 2, espalmada: 2, trave: 2, penalti: 2, intervalo: 2, fim: 2, inicio: 2,
                  chute_fora: 1, bloqueio: 1, desarme: 1, falta: 1, escanteio: 1, substituicao: 2, aviso_troca: 1, mentalidade: 1, tatica: 1, estreia: 1,
                  lateral: 0, tiro_de_meta: 0, interceptacao: 0, passe: 0 };
@@ -297,7 +314,17 @@
           if (td === 'pedalada') return escolher(['Pedalada de ' + nome + ' e passa por ' + outro + '!', nome + ' pedala, pedala e vai embora de ' + outro + '.']);
           if (td === 'meia-lua') return escolher(['Meia-lua de ' + nome + ': toca de um lado e pega do outro de ' + outro + '!', 'Que meia-lua de ' + nome + '!']);
           if (td === 'arrancada') return escolher([nome + ' arranca e deixa ' + outro + ' na corrida!', 'Na velocidade, ' + nome + ' passa por ' + outro + '.']);
+          if (td === 'roleta') return escolher(['Roleta! ' + nome + ' gira por cima da bola e deixa ' + outro + ' rodando!', 'Que roleta de ' + nome + ' em ' + outro + '!']);
+          if (td === 'giro-cruyff') return escolher(['Giro de Cruyff de ' + nome + '! ' + outro + ' foi pro lado errado.', nome + ' puxa por trás da perna e sai de ' + outro + '.']);
+          if (td === 'pisada') return escolher([nome + ' pisa na bola, puxa e tira ' + outro + ' da jogada!', 'Pisadinha de ' + nome + ' em cima de ' + outro + '.']);
+          if (td === 'corte-cruzado') return escolher([nome + ' corta pro outro lado e ' + outro + ' passa direto!', 'Corte seco de ' + nome + ' em ' + outro + '.']);
+          if (td === 'toque-duplo') return escolher(['Toque duplo de ' + nome + ', de um pé pro outro, e ' + outro + ' fica!', nome + ' toca de lado duas vezes e passa por ' + outro + '.']);
+          if (td === 'ginga') return escolher(['Que ginga de ' + nome + '! ' + outro + ' comprou a finta.', nome + ' balança o corpo e deixa ' + outro + ' sentado.']);
+          if (td === 'finta-chute') return escolher([nome + ' ameaça o chute, ' + outro + ' se joga e ele passa!', 'Finta de chute de ' + nome + ' e ' + outro + ' caiu!']);
+          if (td === 'rabona') return escolher(['De rabona! ' + nome + ' passa por ' + outro + ' de letra!', 'Rabona de ' + nome + ' em cima de ' + outro + ', que ousadia!']);
           return escolher([nome + ' corta ' + outro + ' e segue!', 'Que drible de ' + nome + ' em cima de ' + outro + '!', nome + ' passa por ' + outro + '.']);
+        case 'finta_errada': return escolher([nome + ' tenta ' + nomeFinta(d.tipoDrible) + ' em cima de ' + outro + ', se enrola e a bola escapa.',
+                                              'Não deu! ' + nome + ' arriscou ' + nomeFinta(d.tipoDrible) + ' e perdeu o controle.']);
         case 'espalmada': return outro + ' espalma pra escanteio o chute de ' + nome + '.';
         case 'trave': return 'Na trave! ' + nome + ' quase marcou pro ' + tm.nome + '.';
         case 'chute_fora': return escolher([nome + ' finaliza pra fora.', nome + ' arrisca e a bola sai.', nome + ' bate, mas não acerta o gol.']);
@@ -649,53 +676,98 @@
         var mc = melhorPasse(p, true, true);
         if (mc.idx >= 0) { st.cruzando = true; passar(p, mc.idx, true); st.cruzando = false; return; }
       }
+      var jp = J(p), apetite = Hab.vontadeDeChutar(jp), alcance = Hab.alcanceDoChute(jp);
       var xg = xgDe(p.x, p.y, p.t) * (0.8 + a.chute / 250) * (pressao < 1.5 ? 0.8 : 1);
-      var minimo = XG_MIN * (ment === 'ofensivo' ? 0.8 : (ment === 'defensivo' ? 1.2 : 1));
+      var minimo = XG_MIN * (ment === 'ofensivo' ? 0.8 : (ment === 'defensivo' ? 1.2 : 1)) / (1 + (apetite - 1) * 0.5);
       var mp = null;
       if (xg >= minimo) {
         // boa chance: chuta. Só rola pro lado se o colega estiver bem melhor (o passe pra empurrar pro gol)
         mp = melhorPasse(p, false, false);
         var rolar = mp.idx >= 0 && mp.score > 4 && rng() < 0.6;
-        if (!rolar && rng() < clamp(0.3 + xg * 1.6, 0.3, 0.95) * ritmoChute + 0.05) { chutar(p, pressao, false); return; }
+        if (!rolar && rng() < clamp((0.3 + xg * 1.6) * apetite, 0.3, 0.95) * ritmoChute + 0.05) { chutar(p, pressao, false); return; }
         if (rolar) { passar(p, mp.idx, false); return; }
-      } else if (dg < C.area * 2.2 && a.chute > 70 && pressao > 2.5 && rng() < 0.03 * ritmoChute) { chutar(p, pressao, false); return; } // chute de fora, de vez em quando
+      } else if (dg < C.area * 2.2 + alcance * escala && (a.chute > 70 || alcance >= 5) && pressao > 2.5 && rng() < 0.03 * ritmoChute * apetite * (1 + alcance / 6)) { chutar(p, pressao, false); return; } // chute de fora, de vez em quando (mais pra quem tem carta de chute de longe)
       var estilo = times[p.t].estiloPasse;
-      if (estilo === 'longo' && rng() < 0.34) {
+      if ((estilo === 'longo' && rng() < 0.34 * Hab.gostoDePasse(jp, 'alto')) || (estilo !== 'longo' && Hab.tem(jp, 'lancador') && rng() < 0.12)) {
         var ml = melhorPasse(p, true, false);
         if (ml.idx >= 0 && ml.score > 0.5) { passar(p, ml.idx, dist(p.x, p.y, jog[ml.idx].x, jog[ml.idx].y) > 26 * escala); return; }
       }
       if (!mp) mp = melhorPasse(p, false, false);
       // drible: com marcador em cima, quem tem drible bom parte pra cima em vez de recuar a bola
       var frente = (p.x * d) > -MW * 0.2, tenta = (a.drible - 55) / 30 + rng() * 1.1 + (ment === 'ofensivo' ? 0.25 : 0) + (frente ? 0.35 : -0.4);
+      tenta += (Hab.vontadeDeDriblar(jp) - 1) * 1.2; // carta Zigue-zague, Bala, Infiltração (League-Soccer: GetDribbleDrive)
+      // finta com o marcador vindo na frente, entre 1 e 4,5 m: chance do League-Soccer (12%, ou 35% pro Driblador) a cada decisão
+      if (!(p.semDrible > 0) && p.s !== 0) {
+        var mf = marcadorNaFrente(p);
+        if (mf) {
+          var fin = Hab.escolherFinta(jp, { distancia: mf.d, angulo: 0, virando: !frente || Math.abs(p.y) > MH - 6 }, rng(), rng());
+          if (fin) { iniciarDrible(p, fin, mf.q, mf.d); return; }
+        }
+      }
       if (pressao < 2.2 && !(p.semDrible > 0) && tenta > 1.7 && (mp.idx < 0 || mp.score < tenta + 0.8)) { iniciarDrible(p); return; }
       var drible = (pressao > 3 ? 1.6 : 0.2) + (a.drible - 60) / 35 + rng() * 1.0 + (ment === 'ofensivo' ? 0.3 : 0);
       if (mp.idx >= 0 && mp.score > drible) passar(p, mp.idx, false);
     }
-    function iniciarDrible(p) {
-      var od = 1e9, o = null;
-      for (var i = 0; i < jog.length; i++) { var q = jog[i]; if (q.t === p.t) continue; var dd = dist(p.x, p.y, q.x, q.y); if (dd < od) { od = dd; o = q; } }
-      if (!o || od > 2.6) return;
+    // Drible no um contra um. Qual finta sai, se sai, e se ele se enrola: regras do League-Soccer (Apache-2.0,
+    // playerskills.cpp PickFeint e FeintFumbled, ver habilidades.js). Só faz a finta quem tem a carta dela;
+    // caneta, ginga e finta de chute só o Driblador arrisca. Sem finta, é o corte ou a arrancada simples.
+    // Lá a chance de finta (12%, ou 35% do Driblador) é testada a cada instante perto do marcador; aqui ela só é
+    // testada quando ele já decidiu partir pra cima, por isso a chance é maior.
+    var CHANCE_FINTA = 0.6, CHANCE_FINTA_DRIBLADOR = 0.95;
+    var TEMPO_FINTA = { 'corte': 0.7, 'arrancada': 0.8, 'finta-chute': 0.65, 'giro-cruyff': 0.8, 'chapeu': 0.9, 'pedalada': 0.8,
+                        'caneta': 0.65, 'toque-duplo': 0.6, 'ginga': 0.6, 'rabona': 0.75, 'roleta': 0.85, 'corte-cruzado': 0.7,
+                        'pisada': 0.75, 'elastico': 0.6 };
+    function marcadorNaFrente(p) {
+      var d = dirTime(p.t), m = null, md = 1e9;
+      for (var i = 0; i < jog.length; i++) { var q = jog[i]; if (q.t === p.t || (q.x - p.x) * d < 0) continue; var dd = dist(p.x, p.y, q.x, q.y); if (dd < md) { md = dd; m = q; } }
+      return m && md <= 4.5 ? { q: m, d: md } : null;
+    }
+    function iniciarDrible(p, fintaPronta, oPronto, odPronto) {
+      // o marcador do um contra um é o mais perto NA FRENTE (até 4,5 m, como no League-Soccer); sem ninguém na frente,
+      // é o mais perto em volta (até 2,6 m) e aí só cabe o corte ou a arrancada
+      var d = dirTime(p.t), jp = J(p), a = jp.atr;
+      var od = 1e9, o = null, odF = 1e9, oF = null;
+      for (var i = 0; i < jog.length; i++) {
+        var q = jog[i]; if (q.t === p.t) continue; var dd = dist(p.x, p.y, q.x, q.y);
+        if (dd < od) { od = dd; o = q; }
+        if ((q.x - p.x) * d >= 0 && dd < odF) { odF = dd; oF = q; }
+      }
+      if (oF && odF <= 4.5) { o = oF; od = odF; }
+      if (oPronto) { o = oPronto; od = odPronto; oF = oPronto; }
+      if (!o || (o !== oF && od > 2.6)) return;
       p.semDrible = 10; // não emenda um drible no outro
       var lado = Math.abs(p.y) > MH - 4 ? -sinal(p.y) : (rng() < 0.5 ? -1 : 1);
-      // tipo do drible: quem tem drible alto tenta os bonitos (caneta, elástico, chapéu) e acerta mais; quem tem baixo
-      // tenta mais o corte simples, mas também pode arriscar um bonito: aí erra mais, mas às vezes sai
-      var dr = J(p).atr.drible, tipos = TIPOS_DRIBLE, pesos = tipos.map(function (tp) { return tp.peso(dr); }), soma = 0, k;
-      for (k = 0; k < pesos.length; k++) soma += pesos[k];
-      var sorte = rng() * soma, tipo = tipos[0];
-      for (k = 0; k < pesos.length; k++) { sorte -= pesos[k]; if (sorte <= 0) { tipo = tipos[k]; break; } }
-      p.drib = { o: o.i, t: tipo.tempo, lado: lado, tipo: tipo.id, risco: tipo.risco };
+      // marcador na frente (até 90 graus de pra onde ele vai) ou atrás; mudando de direção quando está de costas pro ataque ou espremido na lateral
+      var naFrente = (o.x - p.x) * d >= 0, frente = (p.x * d) > -MW * 0.2;
+      var virando = !frente || Math.abs(p.y) > MH - 6 || rng() < 0.3;
+      var sorte = rng(), escolha = rng();
+      var finta = fintaPronta || Hab.escolherFinta(jp, { distancia: od, angulo: naFrente ? 0 : Math.PI, virando: virando }, sorte, escolha,
+                                    { chance: CHANCE_FINTA, chanceDriblador: CHANCE_FINTA_DRIBLADOR });
+      var tipo = finta;
+      if (!tipo) tipo = rng() < 0.3 + (a.vel - 60) / 80 + (Hab.tem(jp, 'bala') ? 0.25 : 0) ? 'arrancada' : 'corte';
+      var falhou = finta ? Hab.fintaFalhou(a.drible / 100, a.drible / 100, rng()) : false;
+      var virada = !!(finta && Hab.FINTAS[finta] && Hab.FINTAS[finta].virada);
+      var tempo = TEMPO_FINTA[tipo] || 0.7;
+      // finta bem feita engana o marcador (risco menor); o corte simples é o de sempre
+      var risco = finta ? 0.75 : (tipo === 'arrancada' ? 1.0 : 0.9);
+      p.drib = { o: o.i, t: tempo, t0: tempo, lado: lado, tipo: tipo, risco: risco, falhou: falhou, virada: virada, finta: !!finta };
       p.dec = 0.8;
     }
+    // cosseno e seno por série (só soma e multiplicação: dá o mesmo número em qualquer navegador)
+    function cosSerie(x) { var x2 = x * x; return 1 - x2 / 2 + x2 * x2 / 24 - x2 * x2 * x2 / 720 + x2 * x2 * x2 * x2 / 40320; }
+    function senSerie(x) { var x2 = x * x; return x * (1 - x2 / 6 + x2 * x2 / 120 - x2 * x2 * x2 / 5040 + x2 * x2 * x2 * x2 / 362880); }
+    // finta que deu errado: a bola escapa num toque comprido e torto (League-Soccer FumbleTouch: gira até 0,35 pi e x1,6)
+    function fintaErrada(i) {
+      var p = jog[i], d = dirTime(p.t), amostra = rng() * 2 - 1, ang = amostra * 0.35 * Math.PI;
+      var fx = p.fx || d, fy = p.fy || 0, c = cosSerie(ang), sn = senSerie(ang), v = 4.5 * 1.6;
+      var rx = fx * c - fy * sn, ry = fx * sn + fy * c;
+      var de = dadosJog(i); de.outro = J(jog[p.drib.o]).nome; de.tipoDrible = p.drib.tipo; evento('finta_errada', de);
+      stats[p.t].fintasErradas = (stats[p.t].fintasErradas || 0) + 1;
+      p.drib = null; p.cd = 0.6; p.dec = 0.3;
+      st.dono = -1; st.ultimoToque = p.t; st.passe = null;
+      bola.vx = rx * v; bola.vy = ry * v; bola.vz = 0; bola.z = 0;
+    }
 
-    var TIPOS_DRIBLE = [
-      { id: 'corte', tempo: 0.7, risco: 0.9, peso: function (d) { return 4; } },
-      { id: 'arrancada', tempo: 0.8, risco: 1.0, peso: function (d) { return 2 + d / 40; } },
-      { id: 'pedalada', tempo: 0.8, risco: 1.15, peso: function (d) { return Math.max(0.3, (d - 45) / 12); } },
-      { id: 'meia-lua', tempo: 0.85, risco: 1.25, peso: function (d) { return Math.max(0.2, (d - 55) / 14); } },
-      { id: 'caneta', tempo: 0.65, risco: 1.45, peso: function (d) { return Math.max(0.15, (d - 62) / 14); } },
-      { id: 'elastico', tempo: 0.6, risco: 1.6, peso: function (d) { return Math.max(0.1, (d - 70) / 12); } },
-      { id: 'chapeu', tempo: 0.9, risco: 1.7, peso: function (d) { return Math.max(0.1, (d - 72) / 12); } }
-    ];
     // ----- disputas e domínio -----
     function naPropriaArea(p, x, y) {
       var d = dirTime(p.t);
@@ -731,7 +803,7 @@
       var gkq = q.s === 0 && naPropriaArea(q, bola.x, bola.y);
       var habil = gkq ? a.goleiro : (q.t === st.ultimoToque ? (a.passe + a.drible) / 2 : a.defesa);
       var base = v < 7 ? 0.9 : (v < 14 ? 0.6 : 0.35);
-      if (st.passe && st.passe.t !== q.t) base *= 0.55;
+      if (st.passe && st.passe.t !== q.t) base *= 0.55 + Hab.bonusInterceptacao(J(q));
       if (st.chute) base = 0.22;
       if (rng() < clamp(base * (0.55 + habil / 200), 0.05, 0.98)) ganharBola(melhor);
       else { q.cd = 0.3; if (v > 4) { bola.vx *= 0.7; bola.vy *= 0.7; } }
@@ -748,6 +820,8 @@
         var pDesarme = alvoDrible ? 0.06 * Math.pow(ao.defesa / Math.max(30, ac.drible), 2.2) : 0.035 * Math.pow(ao.defesa / Math.max(30, ac.drible), 2);
         if (c.drib && !alvoDrible) pDesarme *= 0.6;
         if (alvoDrible && c.drib.risco) pDesarme *= c.drib.risco;
+        if (alvoDrible && c.drib.falhou) pDesarme *= 1.6; // se enrolou na finta: fica fácil tirar
+        pDesarme *= (0.5 + 0.5 * Hab.forcaDoMarcador(J(c))) * (1 + Hab.bonusMarcacao(ao)); // Driblador/Zigue-zague escapam; Marcação individual pega mais
         if (rng() >= pDesarme) continue;
         if (c.drib) c.drib = null;
         if (rng() < 0.12) {
@@ -781,6 +855,7 @@
         var p = jog[st.dono];
         bola.x = p.x + p.fx * 0.7; bola.y = p.y + p.fy * 0.7; bola.z = 0;
         bola.vx = p.vx; bola.vy = p.vy; bola.vz = 0;
+        if (p.drib && p.drib.t0) formaDaFinta(p);
         return;
       }
       bola.x += bola.vx * DT; bola.y += bola.vy * DT;
@@ -795,6 +870,21 @@
         var v = hyp(bola.vx, bola.vy);
         if (v > 0) { var nv = Math.max(0, v - 2.2 * DT) * 0.995; bola.vx *= nv / v; bola.vy *= nv / v; }
       }
+    }
+
+    // o caminho da bola em cada finta (aparece no 3D, que desenha a bola dos quadros)
+    function formaDaFinta(p) {
+      var fr = clamp(1 - p.drib.t / p.drib.t0, 0, 1), arco = 4 * fr * (1 - fr), px = -p.fy, py = p.fx, lado = p.drib.lado, k = 0, fr2 = 0;
+      switch (p.drib.tipo) {
+        case 'chapeu': bola.z = 1.5 * arco; fr2 = 1.4 * fr; break;           // por cima do marcador
+        case 'caneta': fr2 = 1.6 * arco; break;                               // entre as pernas e pega na frente
+        case 'elastico': k = 0.55 * arco * (fr < 0.5 ? 1 : -1); break;        // pra fora e volta pro outro lado
+        case 'pedalada': case 'ginga': case 'finta-chute': k = 0.25 * arco * (fr < 0.5 ? -1 : 1); break;
+        case 'toque-duplo': k = 0.6 * fr; break;                              // um toque de cada pé, a bola vai de lado
+        case 'rabona': bola.z = 0.3 * arco; k = 0.4 * arco; break;
+        case 'roleta': case 'giro-cruyff': case 'pisada': case 'corte-cruzado': fr2 = -0.35 * arco; break; // a bola fica colada no giro
+      }
+      bola.x += px * k * lado + p.fx * fr2; bola.y += py * k * lado + p.fy * fr2;
     }
 
     function marcarGol(tm, autorIdx, contra) {
@@ -1115,9 +1205,11 @@
         if (p.semDrible > 0) p.semDrible -= DT;
         if (p.drib) {
           if (st.dono !== i) p.drib = null;
-          else if ((p.drib.t -= DT) <= 0) { // passou pelo marcador
+          else if (p.drib.falhou && (p.drib.t -= DT) <= p.drib.t0 * 0.5) fintaErrada(i);
+          else if (!p.drib.falhou && (p.drib.t -= DT) <= 0) { // passou pelo marcador
             var ob = jog[p.drib.o]; ob.cd = Math.max(ob.cd, 0.9);
-            var dr = dadosJog(i); dr.outro = J(ob).nome; dr.tipoDrible = p.drib.tipo || 'corte'; evento('drible', dr); stats[p.t].dribles = (stats[p.t].dribles || 0) + 1;
+            var dr = dadosJog(i); dr.outro = J(ob).nome; dr.tipoDrible = p.drib.tipo || 'corte'; dr.finta = p.drib.finta; evento('drible', dr); stats[p.t].dribles = (stats[p.t].dribles || 0) + 1;
+            if (p.drib.finta) stats[p.t].fintas = (stats[p.t].fintas || 0) + 1;
             p.drib = null; p.dec = 0.15;
           }
         }
@@ -1135,8 +1227,13 @@
         if (st.dono === i) {
           decidirComBola(p);
           if (st.dono !== i) { var b0 = posicaoBase(p); alvo = [b0[0], b0[1], 0]; }
-          else if (p.drib) { var dd0 = dirTime(p.t); alvo = [clamp(p.x + dd0 * 6 * escala, -MW + 1.5, MW - 1.5), clamp(p.y + p.drib.lado * 3.2 * escala, -MH + 1.5, MH - 1.5), 1, 1.12]; }
-          else alvo = p.s === 0 ? [p.x, p.y, 0] : alvoConducao(p);
+          else if (p.drib) {
+            var dd0 = dirTime(p.t), turbo = 1.12 * (1 + (Hab.velocidadeConduzindo(J(p)) - 1) * 0.5);
+            // finta de virar (roleta, Cruyff, pisada, corte cruzado) sai pro lado; as outras passam reto pelo marcador
+            if (p.drib.virada) alvo = [clamp(p.x + dd0 * 1.5 * escala, -MW + 1.5, MW - 1.5), clamp(p.y + p.drib.lado * 6 * escala, -MH + 1.5, MH - 1.5), 1, turbo];
+            else alvo = [clamp(p.x + dd0 * 6 * escala, -MW + 1.5, MW - 1.5), clamp(p.y + p.drib.lado * 3.2 * escala, -MH + 1.5, MH - 1.5), 1, turbo];
+          }
+          else { alvo = p.s === 0 ? [p.x, p.y, 0] : alvoConducao(p); if (p.s !== 0) alvo[3] = 1 + (Hab.velocidadeConduzindo(J(p)) - 1) * 0.4; }
         } else alvo = alvoSemBola(p);
         mover(p, alvo[0], alvo[1], alvo[2], alvo[3]);
       }

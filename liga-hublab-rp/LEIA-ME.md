@@ -288,3 +288,16 @@ Abra o **liga.html** com dois cliques (ou pelo link "Painel do time" no jogo). T
 Por enquanto cada aparelho tem a sua liga. Pra cada amigo mexer no próprio time do celular dele, a liga precisa rodar no servidor, e isso só vai ao ar quando você liberar.
 
 Também nesta leva: passe longo só quando a tática manda (curto 4,5% de lançamentos, misto 7%, longo 20%), sete tipos de drible escolhidos pelo atributo de drible (quem tem drible alto tenta os mais bonitos e erra menos), goleiro que mergulha pro canto certo e fica caído, gandulas que devolvem a bola, e a entrevista com o repórter, o microfone e o painel de patrocínio atrás.
+
+
+## Dribles, fintas e cartas de habilidade (05/12, tarde)
+
+Veio do League-Soccer (licença aberta Apache-2.0, ver TERCEIROS.md), reescrito no arquivo `habilidades.js`:
+
+- Cada jogador tem um **estilo de jogo** (matador, camisa 10, ponta que corta, cabeça de área...), até 10 **cartas de habilidade** (pedalada, chapéu, roleta, chute de longe, enfiada...) e até 5 **cartas de comportamento** (Driblador, Bala, Lançador...).
+- Os gerados ganham as cartas por sorteio fixo do nome, cada um diferente do outro; quanto melhor o atributo, mais carta. Treinando o atributo, ele pode ganhar carta nova.
+- Jogador descrito por você (nome e jeito) pode vir com as cartas escolhidas à mão: campos `estilo`, `habilidades` e `com`.
+- No jogo, **só faz a finta quem tem a carta dela** (caneta, ginga e finta de chute: só o Driblador). Quem dribla mal se enrola mais e a bola escapa; o narrador fala cada finta pelo nome.
+- No 3D dá pra ver a bola: o chapéu sobe por cima do marcador, a caneta passa por entre as pernas, o elástico vai e volta.
+- A ficha do jogador (painel) mostra o estilo, as cartas e as fintas que ele faz.
+- Média medida em 40 jogos: uns 8 tentativas de finta por jogo, umas 2 ou 3 dão errado.

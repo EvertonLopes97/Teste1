@@ -310,6 +310,22 @@
   }
 
   // ---------- ficha do jogador (janela) ----------
+  // cartas de habilidade, de comportamento e estilo (mesmas regras do League-Soccer, em habilidades.js)
+  function blocoCartas(j) {
+    var Hab = window.LigaHabilidades; if (!Hab) return h('div', {});
+    var n = Sim.normalizarJogador(j), caixa = h('div', {});
+    caixa.appendChild(h('h3', {}, 'Estilo e cartas'));
+    caixa.appendChild(h('p', {}, 'Estilo de jogo: ' + Hab.nomeEstilo(n.estilo)));
+    var lista = function (titulo, ids, nomeFn) {
+      if (!ids.length) return h('p', { class: 'ajuda' }, titulo + ': nenhuma ainda. Treinando, ele pode ganhar.');
+      return h('div', {}, h('p', {}, titulo + ':'), h('ul', { class: 'cartas' }, ids.map(function (c) { return h('li', {}, nomeFn(c)); })));
+    };
+    caixa.appendChild(lista('Habilidades', n.habilidades, Hab.nomeHabilidade));
+    caixa.appendChild(lista('Comportamento em campo', n.com, Hab.nomeCom));
+    var fintas = Hab.ORDEM_FINTAS.filter(function (id) { var f = Hab.FINTAS[id]; return f.carta ? Hab.tem(n, f.carta) : Hab.tem(n, 'driblador'); });
+    caixa.appendChild(h('p', { class: 'ajuda' }, fintas.length ? 'Fintas que ele faz no jogo: ' + fintas.map(Hab.nomeFinta).join(', ') + '.' : 'Ainda não faz finta: só corte e arrancada.'));
+    return caixa;
+  }
   function abrirFicha(id) {
     var o = acharJogador(id); if (!o) return aviso('Jogador não encontrado.', true);
     var j = o.j, c = o.c, meu = c && c.sigla === pref.sigla && podeMexer(), dlg = $('dlg-jogador'), corpo = $('dlg-corpo');
@@ -332,6 +348,7 @@
     corpo.appendChild(grid);
     corpo.appendChild(h('h3', {}, 'Atributos'));
     corpo.appendChild(atr);
+    corpo.appendChild(blocoCartas(j));
     var acoes = h('div', {});
     if (meu) {
       var sa = selecao(ATR.map(function (k) { return [k, NOME_ATR[k]]; }), 'vel');

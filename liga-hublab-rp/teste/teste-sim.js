@@ -72,4 +72,28 @@ teste('fut7 e futsal (5) também rodam', () => {
   }
 });
 
+teste('cartas e fintas do League-Soccer: fixas por jogador, só com a carta, e aparecem no jogo', () => {
+  const Hab = require('../habilidades.js');
+  const j = TIMES[0].jogadores[9];
+  const a = Sim.normalizarJogador(j), b = Sim.normalizarJogador(j);
+  assert.deepStrictEqual([a.estilo, a.habilidades, a.com], [b.estilo, b.habilidades, b.com]);
+  assert.ok(a.habilidades.length <= 10 && a.com.length <= 5);
+  const gol = Sim.normalizarJogador({ nome: 'Goleirão', pos: 'GOL' });
+  assert.strictEqual(gol.com.length, 0);
+  // escolhido à mão fica do jeito que veio
+  const meu = Sim.normalizarJogador({ nome: 'Detto', pos: 'ATA', habilidades: ['pedalada', 'chapeu', 'nada'], com: ['driblador'], estilo: 'matador' });
+  assert.deepStrictEqual([meu.estilo, meu.habilidades, meu.com], ['matador', ['pedalada', 'chapeu'], ['driblador']]);
+  // sem carta não tem finta; finta de virar só virando
+  const sem = { habilidades: [], com: [] };
+  assert.strictEqual(Hab.escolherFinta(sem, { distancia: 2, angulo: 0, virando: false }, 0, 0.5), null);
+  assert.strictEqual(Hab.escolherFinta({ habilidades: ['roleta'], com: [] }, { distancia: 2, angulo: 0, virando: true }, 0, 0.5), 'roleta');
+  assert.strictEqual(Hab.escolherFinta({ habilidades: ['roleta'], com: [] }, { distancia: 2, angulo: 0, virando: false }, 0, 0.5), null);
+  assert.strictEqual(Hab.escolherFinta({ habilidades: ['pedalada'], com: [] }, { distancia: 0.5, angulo: 0, virando: false }, 0, 0.5), null);
+  // quem dribla bem erra menos (FeintFumbled)
+  assert.ok(Hab.fintaFalhou(0.5, 0.5, 0.6) && !Hab.fintaFalhou(0.9, 0.9, 0.6));
+  let fintas = 0;
+  for (let s = 1; s <= 10; s++) fintas += Sim.simularCompleta({ casa: TIMES[s % 8], fora: TIMES[(s + 1) % 8], semente: s }).eventos.filter(e => (e.tipo === 'drible' && !['corte', 'arrancada'].includes(e.tipoDrible)) || e.tipo === 'finta_errada').length;
+  assert.ok(fintas > 5, 'quase não saiu finta: ' + fintas);
+});
+
 console.log(`\n${ok} testes passaram.`);
