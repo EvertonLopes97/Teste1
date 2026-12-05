@@ -212,6 +212,23 @@
   ol.ranking canvas { width: 28px; height: 28px; }
   ol.ranking .quem small { display: block; color: var(--texto2); font-size: .8em; }
   ol.ranking .valor { font-weight: 900; font-size: 1.15em; white-space: nowrap; }
+  /* ---- escolha pela imagem: modelos de camisa, bandeira, estádio e visual do jogador (05/12) ---- */
+  .escolha-visual { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.4rem, 1fr)); gap: .4rem; margin: .3rem 0 .6rem; }
+  .opcao-img { flex-direction: column; justify-content: flex-start; gap: .15rem; padding: .3rem .2rem; min-height: 0; font-size: .78em; line-height: 1.15; text-align: center; }
+  .opcao-img canvas { width: 100%; max-width: 64px; height: auto; aspect-ratio: 1; display: block; margin: 0 auto; background: rgba(255,255,255,.04); border-radius: .35rem; }
+  .opcao-img[aria-checked="true"] { outline: 3px solid var(--destaque); outline-offset: 1px; background: #3b2f0b; }
+  .opcao-img .preco { font-size: .85em; color: var(--texto2); }
+  .opcao-img .preco.pago { color: var(--destaque); }
+  details.cor-visual { position: relative; }
+  details.cor-visual > summary { min-height: 44px; display: inline-flex; align-items: center; gap: .45rem; padding: .3rem .7rem; border: 1px solid var(--borda); border-radius: .45rem; background: var(--painel2); color: var(--texto); font-weight: 600; list-style: none; }
+  details.cor-visual > summary::-webkit-details-marker { display: none; }
+  .amostra { width: 1.6rem; height: 1.6rem; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #000; display: inline-block; }
+  .paleta { display: grid; grid-template-columns: repeat(6, 2.4rem); gap: .3rem; padding: .5rem 0; }
+  .paleta .bolinha { width: 2.4rem; height: 2.4rem; min-height: 0; padding: 0; border-radius: 50%; border: 2px solid rgba(255,255,255,.7); }
+  .paleta .bolinha[aria-pressed="true"] { outline: 3px solid var(--foco); outline-offset: 2px; }
+  .previa-fixa { position: sticky; top: 4.2rem; align-self: start; }
+  @media (max-width: 860px) { .previa-fixa { position: static; } }
+  details.dobra-reserva > summary { font-weight: 700; min-height: 44px; }
   /* nada encavalado: texto quebra, nada passa da tela, o aviso não cobre o fim da página */
   .confronto > div, .botoes > span, .ficha > div, .chip { min-width: 0; overflow-wrap: anywhere; }
   main { padding-bottom: 5rem; }
@@ -269,6 +286,7 @@
 <script src="sim.js"></script>
 <script src="dados/times.js"></script>
 <script src="liga.js"></script>
+<script src="uniformes.js"></script>
 <script src="arte-clube.js"></script>
 <script src="painel-liga.js"></script>
 </body>

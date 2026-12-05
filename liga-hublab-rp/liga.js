@@ -1147,24 +1147,31 @@
   }
   // ===================== identidade do clube: uniforme, bandeira e camisa da torcida =====================
   var COR = /^#[0-9a-fA-F]{6}$/;
+  // os mesmos modelos de uniformes.js (lista aqui pra o servidor validar sem depender do desenho)
+  var MODELOS_CAMISA = ['lisa', 'listras', 'listrasFinas', 'listrasLargas', 'aros', 'arosFinos', 'faixa', 'faixaPeito', 'faixaCentral', 'metade',
+                        'quartos', 'xadrez', 'degrade', 'vPeito', 'ombros', 'laterais', 'pinceladas', 'gola', 'cruz', 'diagonalDupla'];
+  var DESENHOS_BANDEIRA = ['listras', 'verticais', 'diagonal', 'cruz', 'escudo', 'estrela', 'metade', 'xadrez', 'triangulo', 'faixaLateral',
+                           'arosFinos', 'quartos', 'moldura', 'sol'];
   function editarIdentidade(liga, sigla, p) {
     var c = liga.clubes[sigla]; if (!c) return erro('Clube não existe.');
     c.identidade = c.identidade || {};
     function cores(o, chaves) { var r = {}; chaves.forEach(function (k) { if (o && COR.test(o[k] || '')) r[k] = o[k]; }); return r; }
     if (p.uniforme) {
-      var u = p.uniforme, MODELOS = ['lisa', 'listras', 'faixa', 'metade', 'gola', 'aros'];
+      var u = p.uniforme, MODELOS = MODELOS_CAMISA;
       if (MODELOS.indexOf(u.modelo) >= 0) c.uniforme.modelo = u.modelo;
       Object.assign(c.uniforme, cores(u, ['calcao', 'meiao', 'goleiro', 'detalhe']));
       if (u.patrocinio !== undefined) c.uniforme.patrocinio = nomeLimpo(u.patrocinio, 20);
       if (u.reserva) c.identidade.reserva = Object.assign({ modelo: MODELOS.indexOf(u.reserva.modelo) >= 0 ? u.reserva.modelo : 'lisa' }, cores(u.reserva, ['primaria', 'secundaria', 'calcao', 'meiao']));
     }
     if (p.bandeira) {
-      var b = p.bandeira, DES = ['listras', 'verticais', 'diagonal', 'cruz', 'escudo', 'estrela'];
-      c.identidade.bandeira = Object.assign({ desenho: DES.indexOf(b.desenho) >= 0 ? b.desenho : 'listras', texto: nomeLimpo(b.texto, 24) }, cores(b, ['cor1', 'cor2', 'cor3']));
+      var b = p.bandeira, DES = DESENHOS_BANDEIRA;
+      c.identidade.bandeira = Object.assign({ desenho: DES.indexOf(b.desenho) >= 0 ? b.desenho : 'listras', texto: nomeLimpo(b.texto, 24),
+        escudo: ['meio', 'canto', 'nenhum'].indexOf(b.escudo) >= 0 ? b.escudo : 'meio' }, cores(b, ['cor1', 'cor2', 'cor3']));
     }
     if (p.torcida) {
-      var t = p.torcida, EST = ['classica', 'listrada', 'retro', 'treino'];
-      c.identidade.torcida = Object.assign({ estilo: EST.indexOf(t.estilo) >= 0 ? t.estilo : 'classica', frase: nomeLimpo(t.frase, 26), numero: clamp(t.numero | 0, 0, 99) || 12 }, cores(t, ['cor1', 'cor2']));
+      var t = p.torcida, EST = ['classica', 'listrada', 'retro', 'treino'].concat(MODELOS_CAMISA);
+      c.identidade.torcida = Object.assign({ estilo: EST.indexOf(t.estilo) >= 0 ? t.estilo : 'classica', frase: nomeLimpo(t.frase, 26), numero: clamp(t.numero | 0, 0, 99) || 12,
+        escudo: t.escudo !== false }, cores(t, ['cor1', 'cor2']));
     }
     return { ok: true, identidade: clone(c.identidade), uniforme: clone(c.uniforme) };
   }

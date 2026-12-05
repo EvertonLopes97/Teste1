@@ -127,6 +127,41 @@
     opcoes.forEach(function (o) { var v = Array.isArray(o) ? o[0] : o, t = Array.isArray(o) ? o[1] : o; s.appendChild(h('option', { value: v, selected: String(v) === String(valor) }, t)); });
     return s;
   }
+  // escolha pela imagem: uma grade de miniaturas (canvas) em vez de uma lista de nomes. Funciona como campo: .value e evento change
+  function escolhaVisual(ids, valor, nomes, desenhar, rotulo, tam) {
+    tam = tam || 64;
+    var box = h('div', { class: 'escolha-visual', role: 'radiogroup', 'aria-label': rotulo }), atual = ids.indexOf(valor) >= 0 ? valor : ids[0], botoes = {};
+    Object.defineProperty(box, 'value', { get: function () { return atual; }, set: function (v) { if (ids.indexOf(v) >= 0) { atual = v; marcar(); } } });
+    function marcar() { ids.forEach(function (id) { botoes[id].setAttribute('aria-checked', id === atual ? 'true' : 'false'); }); }
+    box.redesenhar = function () { ids.forEach(function (id) { var cv = botoes[id].querySelector('canvas'); try { desenhar(cv.getContext('2d'), cv.width, cv.height, id); } catch (e) { /* sem canvas */ } }); };
+    ids.forEach(function (id) {
+      var cv = h('canvas', { width: tam, height: tam, 'aria-hidden': 'true' });
+      var b = h('button', { type: 'button', role: 'radio', class: 'opcao-img', title: nomes[id] || id, 'aria-label': nomes[id] || id, onclick: function () {
+        atual = id; marcar(); box.dispatchEvent(new Event('input')); box.dispatchEvent(new Event('change'));
+      } }, cv, h('span', {}, nomes[id] || id));
+      botoes[id] = b; box.appendChild(b);
+    });
+    marcar(); box.redesenhar();
+    return box;
+  }
+  // cor: paleta pronta (bolinhas com o nome da cor) e "outra cor" no seletor do aparelho
+  function corVisual(valor) {
+    var P = (A && A.PALETA) || [], atual = /^#[0-9a-fA-F]{6}$/.test(valor || '') ? valor.toLowerCase() : '#ffffff';
+    var amostra = h('span', { class: 'amostra', 'aria-hidden': 'true' }), nomeCor = h('span', {});
+    var livre = h('input', { type: 'color', value: atual, 'aria-label': 'Outra cor' });
+    var grade = h('div', { class: 'paleta' });
+    var dobra = h('details', { class: 'cor-visual' }, h('summary', {}, amostra, nomeCor), grade, h('label', { class: 'linha' }, 'Outra cor', livre));
+    function nome(v) { var a = P.filter(function (x) { return x[1] === v; })[0]; return a ? a[0] : v; }
+    function pintar() { amostra.style.background = atual; nomeCor.textContent = nome(atual); livre.value = atual;
+      grade.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.cor === atual ? 'true' : 'false'); }); }
+    function trocar(v) { atual = v.toLowerCase(); pintar(); dobra.dispatchEvent(new Event('input')); dobra.dispatchEvent(new Event('change')); }
+    P.forEach(function (x) { grade.appendChild(h('button', { type: 'button', class: 'bolinha', title: x[0], 'aria-label': x[0], 'data-cor': x[1], style: 'background:' + x[1], onclick: function () { trocar(x[1]); dobra.open = false; } })); });
+    livre.addEventListener('input', function (e) { e.stopPropagation(); trocar(livre.value); });
+    livre.addEventListener('change', function (e) { e.stopPropagation(); });
+    Object.defineProperty(dobra, 'value', { get: function () { return atual; }, set: function (v) { if (/^#[0-9a-fA-F]{6}$/.test(v || '')) { atual = v.toLowerCase(); pintar(); } } });
+    pintar();
+    return dobra;
+  }
   function entrada(tipo, valor, extra) { return h('input', Object.assign({ type: tipo, value: valor === undefined ? '' : valor }, extra || {})); }
   function cartao(titulo) { var c = h('section', { class: 'cartao' }, titulo ? h('h3', {}, titulo) : null); for (var i = 1; i < arguments.length; i++) if (arguments[i]) c.appendChild(arguments[i]); return c; }
   function ovrBadge(n, enc) { return h('span', { class: 'ovr ' + (enc || 'natural'), title: NOME_ENC[enc] || '' }, String(n)); }
@@ -1008,33 +1043,44 @@
     m.appendChild(h('h2', {}, 'Clube e uniforme'));
     if (aviseSemPermissao(m)) return;
     // dados
-    var nome = entrada('text', c.nome, { maxlength: 40 }), p1 = entrada('color', c.cores.primaria), p2 = entrada('color', c.cores.secundaria), insta = entrada('text', c.insta || '', { maxlength: 31, placeholder: '@dotime' });
-    m.appendChild(cartao('Nome, cores e Instagram',
-      h('div', { class: 'campos' }, campo('Nome do time', nome), campo('Cor principal', p1), campo('Segunda cor', p2), campo('@ do Instagram (só o nome, nada é postado)', insta)),
-      h('div', { class: 'botoes' }, botao('Salvar', function () { acao(G.editarClube(liga, c.sigla, { nome: nome.value, cores: { primaria: p1.value, secundaria: p2.value }, insta: insta.value }), 'Clube salvo.'); }, 'principal'),
-        h('a', { class: 'botao', href: 'escudo.html?time=' + encodeURIComponent(c.sigla) }, 'Criar ou trocar o escudo'))));
+    var nome = entrada('text', c.nome, { maxlength: 40 }), p1, p2, insta = entrada('text', c.insta || '', { maxlength: 31, placeholder: '@dotime' });
+    var cartaoDados = h('section', {}); m.appendChild(cartaoDados);
     // uniforme
     var cvU = h('canvas', { width: 520, height: 400, class: 'previa', role: 'img' });
-    var mod = selecao(A.MODELOS.map(function (x) { return [x, { lisa: 'Lisa', listras: 'Listras', faixa: 'Faixa diagonal', metade: 'Metade', gola: 'Gola e punho', aros: 'Aros (horizontais)' }[x]]; }), u.modelo || 'lisa');
-    var ca = entrada('color', u.calcao || '#ffffff'), me = entrada('color', u.meiao || c.cores.primaria), gk = entrada('color', u.goleiro || '#f97316'), dt = entrada('color', u.detalhe || c.cores.secundaria);
+    var escudoFn = function (ctx, t) { if (!(ESC && ESC.desenharDoTime(ctx, t, c.sigla)) && V) V.desenharEscudo(ctx, t, c.cores, c.sigla); };
+    p1 = corVisual(c.cores.primaria); p2 = corVisual(c.cores.secundaria);
+    var dt = corVisual(u.detalhe || c.cores.secundaria), ca = corVisual(u.calcao || '#ffffff'), me = corVisual(u.meiao || c.cores.primaria), gk = corVisual(u.goleiro || '#f97316');
+    var miniCamisa = function (cor1, cor2) { return function (ctx, w, hh, id) { A.miniaturaCamisa(ctx, w, hh, id, cor1().value, cor2().value); }; };
+    var mod = escolhaVisual(A.MODELOS, u.modelo || 'lisa', A.NOMES_MODELOS, miniCamisa(function () { return p1; }, function () { return p2; }), 'Modelo da camisa');
     var pat = entrada('text', u.patrocinio || '', { maxlength: 20, placeholder: 'patrocínio' });
-    var rs = idt.reserva || {}, rmod = selecao(A.MODELOS, rs.modelo || 'lisa'), r1 = entrada('color', rs.primaria || c.cores.secundaria), r2 = entrada('color', rs.secundaria || c.cores.primaria);
-    function opU() { return { primaria: p1.value, secundaria: p2.value, modelo: mod.value, calcao: ca.value, meiao: me.value, goleiro: gk.value, detalhe: dt.value, patrocinio: pat.value, sigla: c.sigla, numero: 10, reserva: { modelo: rmod.value, primaria: r1.value, secundaria: r2.value } }; }
+    var rs = idt.reserva || {}, r1 = corVisual(rs.primaria || c.cores.secundaria), r2 = corVisual(rs.secundaria || c.cores.primaria);
+    var rmod = escolhaVisual(A.MODELOS, rs.modelo || 'lisa', A.NOMES_MODELOS, miniCamisa(function () { return r1; }, function () { return r2; }), 'Modelo da camisa reserva', 52);
+    function opU() { return { primaria: p1.value, secundaria: p2.value, modelo: mod.value, calcao: ca.value, meiao: me.value, goleiro: gk.value, detalhe: dt.value, patrocinio: pat.value, sigla: c.sigla, numero: 10, escudo: escudoFn, reserva: { modelo: rmod.value, primaria: r1.value, secundaria: r2.value } }; }
     function previaU() { var o = opU(); A.desenharUniforme(cvU.getContext('2d'), cvU.width, cvU.height, o); cvU.setAttribute('aria-label', A.descreverUniforme(o)); }
+    [p1, p2].forEach(function (x) { x.addEventListener('change', function () { mod.redesenhar(); }); });
+    [r1, r2].forEach(function (x) { x.addEventListener('change', function () { rmod.redesenhar(); }); });
     [mod, ca, me, gk, dt, pat, rmod, r1, r2, p1, p2].forEach(function (x) { x.addEventListener('input', previaU); x.addEventListener('change', previaU); });
+    var salvarCores = botao('Salvar nome e cores', function () { acao(G.editarClube(liga, c.sigla, { nome: nome.value, cores: { primaria: p1.value, secundaria: p2.value }, insta: insta.value }), 'Clube salvo.'); }, 'principal');
+    m.replaceChild(cartao('Nome, cores e Instagram',
+      h('div', { class: 'campos' }, campo('Nome do time', nome), campo('@ do Instagram (só o nome, nada é postado)', insta)),
+      h('div', { class: 'campos' }, campo('Cor principal', p1), campo('Segunda cor', p2)),
+      h('div', { class: 'botoes' }, salvarCores, h('a', { class: 'botao', href: 'escudo.html?time=' + encodeURIComponent(c.sigla) }, 'Criar ou trocar o escudo'))), cartaoDados);
     m.appendChild(cartao('Uniforme', h('div', { class: 'dois' }, h('div', {},
-      h('div', { class: 'campos' }, campo('Modelo da camisa', mod), campo('Calção', ca), campo('Meião', me), campo('Detalhe e gola', dt), campo('Goleiro', gk), campo('Patrocínio', pat)),
-      h('h3', {}, 'Uniforme reserva'), h('div', { class: 'campos' }, campo('Modelo', rmod), campo('Cor 1', r1), campo('Cor 2', r2)),
+      h('h3', {}, 'Modelo da camisa'), mod,
+      h('div', { class: 'campos' }, campo('Detalhe e gola', dt), campo('Calção', ca), campo('Meião', me), campo('Goleiro', gk), campo('Patrocínio', pat)),
+      h('details', { class: 'dobra-reserva' }, h('summary', {}, 'Uniforme reserva'), rmod, h('div', { class: 'campos' }, campo('Cor 1', r1), campo('Cor 2', r2))),
       h('div', { class: 'botoes' }, botao('Salvar uniforme', function () {
         var o = opU();
         G.editarClube(liga, c.sigla, { cores: { primaria: o.primaria, secundaria: o.secundaria } });
         acao(G.editarIdentidade(liga, c.sigla, { uniforme: { modelo: o.modelo, calcao: o.calcao, meiao: o.meiao, goleiro: o.goleiro, detalhe: o.detalhe, patrocinio: o.patrocinio, reserva: o.reserva } }), 'Uniforme salvo. O jogo 3D usa ele.');
-      }, 'principal'), botao('Baixar imagem', function () { A.baixarPNG(cvU, 'uniforme-' + c.sigla); }))), cvU)));
+      }, 'principal'), botao('Baixar imagem', function () { A.baixarPNG(cvU, 'uniforme-' + c.sigla); }))), h('div', { class: 'previa-fixa' }, cvU))));
     // bandeira
     var b = idt.bandeira || {}, cvB = h('canvas', { width: 480, height: 320, class: 'previa', role: 'img' });
-    var des = selecao(A.DESENHOS_BANDEIRA.map(function (x) { return [x, { listras: 'Listras', verticais: 'Faixa no meio', diagonal: 'Diagonal', cruz: 'Cruz', escudo: 'Escudo no meio', estrela: 'Estrela' }[x]]; }), b.desenho || 'listras');
-    var b1 = entrada('color', b.cor1 || c.cores.primaria), b2 = entrada('color', b.cor2 || c.cores.secundaria), b3 = entrada('color', b.cor3 || '#111111'), bt = entrada('text', b.texto || '', { maxlength: 24, placeholder: 'frase da bandeira' });
-    function opB() { return { desenho: des.value, cor1: b1.value, cor2: b2.value, cor3: b3.value, texto: bt.value }; }
+    var b1 = corVisual(b.cor1 || c.cores.primaria), b2 = corVisual(b.cor2 || c.cores.secundaria), b3 = corVisual(b.cor3 || '#111111'), bt = entrada('text', b.texto || '', { maxlength: 24, placeholder: 'frase da bandeira' });
+    var des = escolhaVisual(A.DESENHOS_BANDEIRA, b.desenho || 'listras', A.NOMES_BANDEIRA, function (ctx, w, hh, id) { A.miniaturaBandeira(ctx, w, hh, id, b1.value, b2.value); }, 'Desenho da bandeira', 60);
+    var bes = selecao([['meio', 'No meio'], ['canto', 'No canto'], ['nenhum', 'Sem escudo']], b.escudo || 'meio');
+    [b1, b2].forEach(function (x) { x.addEventListener('change', function () { des.redesenhar(); }); });
+    function opB() { return { desenho: des.value, cor1: b1.value, cor2: b2.value, cor3: b3.value, texto: bt.value, escudo: bes.value }; }
     function previaB() {
       var o = opB();
       A.desenharBandeira(cvB.getContext('2d'), cvB.width, cvB.height, o, c.sigla, c.cores, function (ctx, t) {
@@ -1043,23 +1089,29 @@
       });
       cvB.setAttribute('aria-label', A.descreverBandeira(o));
     }
-    [des, b1, b2, b3, bt].forEach(function (x) { x.addEventListener('input', previaB); x.addEventListener('change', previaB); });
+    [des, b1, b2, b3, bt, bes].forEach(function (x) { x.addEventListener('input', previaB); x.addEventListener('change', previaB); });
     m.appendChild(cartao('Bandeira', h('div', { class: 'dois' }, h('div', {},
-      h('div', { class: 'campos' }, campo('Desenho', des), campo('Cor 1', b1), campo('Cor 2', b2), campo('Borda e letra', b3), campo('Frase', bt)),
+      h('h3', {}, 'Desenho'), des,
+      h('div', { class: 'campos' }, campo('Escudo', bes), campo('Cor 1', b1), campo('Cor 2', b2), campo('Borda e letra', b3), campo('Frase', bt)),
       h('div', { class: 'botoes' }, botao('Salvar bandeira', function () { acao(G.editarIdentidade(liga, c.sigla, { bandeira: opB() }), 'Bandeira salva.'); }, 'principal'),
-        botao('Baixar imagem', function () { A.baixarPNG(cvB, 'bandeira-' + c.sigla); }))), cvB)));
+        botao('Baixar imagem', function () { A.baixarPNG(cvB, 'bandeira-' + c.sigla); }))), h('div', { class: 'previa-fixa' }, cvB))));
     // camisa da torcida
     var t = idt.torcida || {}, cvT = h('canvas', { width: 520, height: 300, class: 'previa', role: 'img' });
-    var est = selecao([['classica', 'Clássica'], ['listrada', 'Listrada'], ['retro', 'Retrô'], ['treino', 'Treino']], t.estilo || 'classica');
-    var t1 = entrada('color', t.cor1 || c.cores.primaria), t2 = entrada('color', t.cor2 || c.cores.secundaria), tf = entrada('text', t.frase || '', { maxlength: 26, placeholder: 'frase da frente' }), tn = entrada('number', t.numero || 12, { min: 0, max: 99 });
-    function opT() { return { estilo: est.value, cor1: t1.value, cor2: t2.value, frase: tf.value, numero: +tn.value || 12 }; }
-    function previaT() { var o = opT(); A.desenharCamisaTorcida(cvT.getContext('2d'), cvT.width, cvT.height, o, c.sigla, c.nome, c.cores); cvT.setAttribute('aria-label', A.descreverTorcida(o)); }
-    [est, t1, t2, tf, tn].forEach(function (x) { x.addEventListener('input', previaT); x.addEventListener('change', previaT); });
+    var antigo = { classica: 'lisa', listrada: 'listras', retro: 'gola', treino: 'faixa' };
+    var t1 = corVisual(t.cor1 || c.cores.primaria), t2 = corVisual(t.cor2 || c.cores.secundaria), tf = entrada('text', t.frase || '', { maxlength: 26, placeholder: 'frase da frente' }), tn = entrada('number', t.numero || 12, { min: 0, max: 99 });
+    var est = escolhaVisual(A.MODELOS, antigo[t.estilo] || t.estilo || 'lisa', A.NOMES_MODELOS, function (ctx, w, hh, id) { A.miniaturaCamisa(ctx, w, hh, id, t1.value, t2.value); }, 'Modelo da camisa da torcida', 52);
+    var tes = h('input', { type: 'checkbox', checked: t.escudo !== false });
+    [t1, t2].forEach(function (x) { x.addEventListener('change', function () { est.redesenhar(); }); });
+    function opT() { return { estilo: est.value, cor1: t1.value, cor2: t2.value, frase: tf.value, numero: +tn.value || 12, escudo: tes.checked }; }
+    function previaT() { var o = opT(); A.desenharCamisaTorcida(cvT.getContext('2d'), cvT.width, cvT.height, o, c.sigla, c.nome, c.cores, escudoFn); cvT.setAttribute('aria-label', A.descreverTorcida(o)); }
+    [est, t1, t2, tf, tn, tes].forEach(function (x) { x.addEventListener('input', previaT); x.addEventListener('change', previaT); });
     m.appendChild(cartao('Camisa da torcida', h('div', { class: 'dois' }, h('div', {},
-      h('div', { class: 'campos' }, campo('Estilo', est), campo('Cor 1', t1), campo('Cor 2', t2), campo('Frase', tf), campo('Número nas costas', tn)),
+      h('h3', {}, 'Modelo'), est,
+      h('div', { class: 'campos' }, campo('Cor 1', t1), campo('Cor 2', t2), campo('Frase', tf), campo('Número nas costas', tn), h('label', { class: 'linha' }, tes, 'Escudo no peito')),
       h('div', { class: 'botoes' }, botao('Salvar camisa', function () { acao(G.editarIdentidade(liga, c.sigla, { torcida: opT() }), 'Camisa da torcida salva.'); }, 'principal'),
-        botao('Baixar imagem', function () { A.baixarPNG(cvT, 'camisa-torcida-' + c.sigla); }))), cvT)));
+        botao('Baixar imagem', function () { A.baixarPNG(cvT, 'camisa-torcida-' + c.sigla); }))), h('div', { class: 'previa-fixa' }, cvT))));
     previaU(); previaB(); previaT();
+    if (ESC && ESC.preparar) ESC.preparar(function () { previaU(); previaB(); previaT(); }); // escudo enviado como imagem chega um pouco depois
     if (!pode) m.querySelectorAll('button, input, select').forEach(function (x) { x.disabled = true; });
   }
 

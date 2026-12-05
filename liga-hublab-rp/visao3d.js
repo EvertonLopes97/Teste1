@@ -395,12 +395,14 @@
   };
 
   // ===================== jogadores de corpo inteiro =====================
-  var MODELOS = ['lisa', 'listras', 'faixa', 'metade', 'gola', 'aros'];
+  var UNI = (typeof window !== 'undefined' && window.LigaUniformes) || null;
+  var MODELOS = UNI ? UNI.PADROES : ['lisa', 'listras', 'faixa', 'metade', 'gola', 'aros'];
   function camisaCanvas(j, time, goleiro) {
     var cv = document.createElement('canvas'); cv.width = 256; cv.height = 256; var x = cv.getContext('2d');
     var u = time.uniforme || {}, c1 = goleiro ? hexOk(u.goleiro, '#f97316') : time.cores.primaria, c2 = goleiro ? '#111827' : time.cores.secundaria;
     var modelo = goleiro ? 'lisa' : (MODELOS.indexOf(u.modelo) >= 0 ? u.modelo : 'lisa');
     x.fillStyle = c1; x.fillRect(0, 0, 256, 256); x.fillStyle = c2;
+    if (UNI && ['lisa', 'listras', 'faixa', 'metade', 'gola', 'aros'].indexOf(modelo) < 0) { UNI.pintar2D(x, 0, 0, 256, 256, modelo, c1, c2); x.fillStyle = c2; }
     if (modelo === 'listras') for (var i = 8; i < 256; i += 32) x.fillRect(i, 0, 14, 256);
     if (modelo === 'aros') for (var k = 30; k < 256; k += 50) x.fillRect(0, k, 256, 20);
     if (modelo === 'metade') x.fillRect(128, 0, 128, 256);
@@ -571,6 +573,7 @@
   // pinta o uniforme por região do corpo, na pose de origem (em metros: y = altura, x = lado)
   var PINTURA = {
     camisa: function (u) {
+      if (UNI && UNI.existe(u.modelo)) return UNI.glsl(u.modelo);
       switch (u.modelo) {
         case 'listras': return 'if (fract((p.x + 2.0) * 9.0) < 0.42) c = uC2;';
         case 'aros': return 'if (fract(p.y * 7.0) < 0.38) c = uC2;';
