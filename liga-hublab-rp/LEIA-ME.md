@@ -310,3 +310,24 @@ Veio do League-Soccer (licença aberta Apache-2.0, ver TERCEIROS.md), reescrito 
 - **Posts do RP**: arte 1080 x 1350 (fui contratado, estreia, gol, treino, disponível no mercado, dia a dia) com rosto ou foto, número, escudo e @. A imagem é baixada no aparelho; postar é com a pessoa.
 - **Regra de time**: `config.ligaDeTeste = true` nesta 1ª liga (os 8 times já existem e são passados pelos donos). Com `ligaDeTeste = false`, um time só entra com gestor e pelo menos `minimoJogadoresReais` (5) jogadores de verdade, cada um com @ e autorização; o resto do elenco vem gerado.
 - **Ainda não tem**: contas e liga no servidor. Hoje a liga fica guardada no navegador de cada um. Pra amigos jogarem pela internet, a liga precisa morar no servidor do bot, com um código de acesso por pessoa. Isso é o próximo passo, e abrir pra internet só com o ok do Everton.
+
+## A liga no servidor, com código pra cada pessoa (05/12, noite)
+
+Até aqui a liga ficava no navegador de cada um. Agora ela também pode morar no servidor (o mesmo `servidor/servidor.js` do jogo ao vivo), e cada pessoa entra com um código.
+
+**Testar no PC (só neste computador, nada vai pra internet):** dê dois cliques em `LIGA-NO-SERVIDOR.bat`.
+1. Opção 1: cria o seu código de administrador. Anote: ele só aparece uma vez.
+2. Opção 2: cria o código de um amigo (pra testar, crie um "Nathan" e entre com ele numa janela anônima).
+3. Opção 4: liga a liga e abre `http://localhost:8787/liga.html`. Entre com o seu código: os 8 times estão no seu nome.
+
+Pelo terminal é a mesma coisa: `node servidor/contas.js nova "Everton" --admin`, `node servidor/contas.js nova "Nathan"`, `node servidor/contas.js lista`, `node servidor/contas.js tirar "Nathan"` e `node servidor/servidor.js`.
+
+**Quem mexe no quê (o servidor confere, não só a tela):**
+- time: só o dono daquele time (ou o administrador);
+- jogador: cada um só cria, edita e treina o próprio, e o nome do dono é sempre o do código;
+- passar time: o dono atual ou o administrador;
+- simular jogo: só o administrador. Com `LIGA_AUTO=1` (padrão), o servidor simula sozinho os jogos meia hora depois do horário marcado. É a mesma semente do 3D, então quem assistiu sem mexer nos times vê o mesmo placar.
+
+**Onde fica:** `servidor/dados-servidor/liga.json` (a liga) e `contas.json` (nome e código embaralhado; o código em si não fica salvo). A pasta não vai pro Git e o site não mostra ela.
+
+**Abrir pros amigos pela internet** é outro passo (HOST=0.0.0.0 atrás de https, no servidor do bot) e só acontece quando o Everton liberar.

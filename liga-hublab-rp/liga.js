@@ -957,6 +957,14 @@
     return r === Infinity ? [] : liga.jogos.filter(function (j) { return j.rodada === r; });
   }
   // joga a partida inteira na hora (sem tela) e lança o resultado
+  // passar o time pra outra pessoa (ou deixar sem dono). Quem pode passar é conferido por quem chama (painel ou servidor).
+  function passarTime(liga, sigla, novo) {
+    var c = liga.clubes[sigla]; if (!c) return erro('Time não encontrado.');
+    var v = nomeLimpo(novo, 40);
+    if (v === (c.dono || '')) return erro('Esse já é o dono.');
+    c.dono = v || null;
+    return { ok: true, clube: sigla, dono: c.dono };
+  }
   function simularJogo(liga, jogoId) {
     var jogo = liga.jogos.filter(function (j) { return j.id === jogoId; })[0];
     if (!jogo || jogo.placar) return erro('Esse jogo não existe ou já foi jogado.');
@@ -1176,7 +1184,7 @@
     editarClube: editarClube, handleInsta: handleInsta,
     proporAmistoso: proporAmistoso, responderAmistoso: responderAmistoso,
     pedirClube: pedirClube, entrarNoTime: entrarNoTime, substituirTime: substituirTime, substituirJogador: substituirJogador,
-    checarRegraTime: checarRegraTime, treinarMeuJogador: treinarMeuJogador, treinosProprios: treinosProprios,
+    checarRegraTime: checarRegraTime, passarTime: passarTime, treinarMeuJogador: treinarMeuJogador, treinosProprios: treinosProprios,
     inscreverSeguidor: inscreverSeguidor, usarInscritos: usarInscritos,
     fantasiaDe: fantasiaDe, abrirPacote: abrirPacote, montarFantasia: montarFantasia, jogoNaoOficial: jogoNaoOficial,
     FOCOS: FOCOS, pontosTreino: pontosTreino, treinar: treinar, treinarJogador: treinarJogador, treinarPosicao: treinarPosicao,

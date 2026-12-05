@@ -22,6 +22,11 @@
  *   TOKEN_TREINADOR=...     código mestre: comanda qualquer time
  *   TOKEN_ADMIN=...         código pra cadastrar jogador da torcida por POST /jogador
  *   PASTA_DADOS=...         onde guardar estado, histórico e jogadores (padrão: servidor/dados-servidor)
+ *   LIGA_AUTO=1             simula sozinho os jogos da liga quando passa o horário (0 desliga)
+ *
+ * A liga do painel (liga.html) também mora aqui quando o painel é aberto por este servidor:
+ *   - cada pessoa entra com o código dela (node servidor/contas.js nova "Nome"), e o servidor confere quem mexe em quê
+ *   - GET /liga/info (aberto), GET /liga e POST /liga/acao (precisam do código)
  *
  * Códigos por time: copie treinadores.exemplo.json pra dados-servidor/treinadores.json e troque os códigos.
  * Jogadores da torcida: copie jogadores-extra.exemplo.json pra dados-servidor/jogadores-extra.json.
@@ -35,6 +40,8 @@ const crypto = require('crypto');
 
 const Sim = require('../sim.js');
 const LT = require('../dados/times.js');
+const G = require('../liga.js');
+const { LigaServidor } = require('./liga-servidor.js');
 
 // ---------------- configuração ----------------
 function numEnv(nome, padrao, min, max) {
@@ -59,6 +66,8 @@ const ARQ_JOGADORES = path.join(CFG.pastaDados, 'jogadores-extra.json');
 fs.mkdirSync(PASTA_HIST, { recursive: true });
 
 function log() { console.log(new Date().toISOString(), '-', Array.prototype.join.call(arguments, ' ')); }
+const LIGA = LigaServidor({ G, arqLiga: path.join(CFG.pastaDados, 'liga.json'), arqContas: path.join(CFG.pastaDados, 'contas.json'), log });
+const LIGA_AUTO = process.env.LIGA_AUTO !== '0';
 function lerJson(arq, padrao) {
   try { return JSON.parse(fs.readFileSync(arq, 'utf8')); } catch (e) { return padrao; }
 }
@@ -317,6 +326,28 @@ async function novoJogador(req, res, ip) {
   responder(res, 201, { ok: true, jogador: e, entraEm: 'na próxima partida do ' + LT.porSigla(e.time).nome });
 }
 
+// ---------------- liga do painel ----------------
+function quemDoPedido(req) {
+  const auth = String(req.headers.authorization || '');
+  return LIGA.quem(auth.startsWith('Bearer ') ? auth.slice(7).trim() : '');
+}
+function ligaGet(req, res, ip) {
+  if (!podeIP(ip, 60, 60000)) return responder(res, 429, { erro: 'muitos pedidos, espera um pouquinho' });
+  const quem = quemDoPedido(req);
+  if (!quem) return responder(res, 401, { erro: 'Código de acesso inválido.' });
+  responder(res, 200, { pessoa: quem.pessoa, admin: quem.admin, versao: LIGA.versao(), liga: LIGA.liga() });
+}
+async function ligaAcao(req, res, ip) {
+  if (!podeIP(ip, 40, 60000)) return responder(res, 429, { erro: 'muitas ações seguidas, espera um pouquinho' });
+  const quem = quemDoPedido(req);
+  if (!quem) return responder(res, 401, { erro: 'Código de acesso inválido.' });
+  let corpo;
+  try { corpo = await lerCorpo(req, 600 * 1024); } catch (e) { return responder(res, 400, { erro: e.message }); }
+  const r = LIGA.acao(quem, String(corpo.fn || ''), corpo.args);
+  responder(res, r.ok ? 200 : (r.status || 422), Object.assign(r, { versao: LIGA.versao() }));
+}
+if (LIGA_AUTO) setInterval(() => { try { LIGA.simularVencidos(); } catch (e) { log('Liga automática:', e.message); } }, 60000).unref();
+
 function historico(res, nome) {
   if (!nome) {
     let arqs = [];
@@ -345,6 +376,9 @@ const servidor = http.createServer((req, res) => {
       intervalo: emIntervalo ? infoIntervalo() : null,
     }, CORS);
   }
+  if (req.method === 'GET' && p === '/liga/info') return responder(res, 200, { modo: 'servidor', versao: LIGA.versao(), automatico: LIGA_AUTO });
+  if (req.method === 'GET' && p === '/liga') return ligaGet(req, res, ip);
+  if (req.method === 'POST' && p === '/liga/acao') return ligaAcao(req, res, ip).catch(e => responder(res, 500, { erro: 'falhou' }));
   if (req.method === 'GET' && (p === '/historico' || p === '/historico/')) return historico(res, '');
   if (req.method === 'GET' && p.startsWith('/historico/')) return historico(res, p.slice('/historico/'.length));
   if (req.method === 'POST' && p === '/comando') return comando(req, res, ip).catch(e => responder(res, 500, { erro: 'falhou' }, CORS));

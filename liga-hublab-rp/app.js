@@ -498,6 +498,8 @@
     if (!app.ligaJogo || app.modo !== 'local' || !app.partida) return;
     var G = window.LigaGestao, liga = ligaSalva(), id = app.ligaJogo; app.ligaJogo = null;
     if (!G || !liga) return;
+    var noServidor = false; try { noServidor = localStorage.getItem('ligaHubLab.servidor') === '1'; } catch (e) { noServidor = false; }
+    if (noServidor) { setStatus('status-export', 'Fim de jogo. Nesta liga quem guarda o placar é o servidor, no horário do jogo. Se ninguém mexeu nos times aqui durante o jogo, o resultado de lá é este mesmo.', 'ok'); return; }
     var esc = null;
     try { esc = app.partida.info().times.map(function (T) { return T.escalacao.map(function (j) { return j.id; }); }); } catch (e) { esc = null; }
     var rel = G.registrarResultado(liga, id, app.partida.resumo(), esc);

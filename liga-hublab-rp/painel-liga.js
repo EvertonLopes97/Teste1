@@ -7,7 +7,7 @@
  */
 (function () {
   'use strict';
-  var G = window.LigaGestao, Sim = window.LigaSim, V = window.LigaVisual, A = window.LigaArte, ESC = window.LigaEscudo;
+  var G0 = window.LigaGestao, G = embrulharG(G0), Sim = window.LigaSim, V = window.LigaVisual, A = window.LigaArte, ESC = window.LigaEscudo;
   var CHAVE = 'ligaHubLab.liga', CHAVE_PREF = 'ligaHubLab.painel';
   var ATR = ['vel', 'passe', 'chute', 'drible', 'defesa', 'goleiro'];
   var NOME_ATR = { vel: 'Velocidade', passe: 'Passe', chute: 'Chute', drible: 'Drible', defesa: 'Marcação', goleiro: 'Goleiro' };
@@ -18,6 +18,74 @@
     ['estadio', 'Estádio'], ['clube', 'Clube e uniforme'], ['jogador', 'Meu jogador'], ['treinador', 'Treinador e dono'], ['ajuda', 'Passo a passo']
   ];
   var liga, pref, abaAtual = 'inicio', lugarEscolhido = -1;
+  var CHAVE_CODIGO = 'ligaHubLab.codigo', servidor = null, precisaCodigo = false; // servidor: { pessoa, admin } quando a liga mora no servidor do bot
+
+  // ---------- liga no servidor: cada ação vai pro servidor, que confere quem pode e guarda ----------
+
+  function embrulharG(base) {
+    // as mesmas ações que o servidor aceita (servidor/liga-servidor.js)
+    var ACOES_SERVIDOR = ['escalar', 'mudarTatica', 'treinar', 'treinarJogador', 'treinarPosicao', 'peneira', 'promoverBase', 'dispensarBase',
+        'darVitamina', 'comprarLivre', 'venderParaLiga', 'anunciar', 'comprarAnunciado', 'fazerProposta', 'melhorarProposta',
+        'cancelarProposta', 'responderProposta', 'renovarContrato', 'responderEntrada', 'melhorarEstadio', 'personalizarEstadio',
+        'editarClube', 'editarIdentidade', 'editarTreinador', 'editarJogador', 'responderComoJogador', 'pedirEntrada', 'treinarMeuJogador',
+        'criarMeuJogador', 'substituirTime', 'passarTime', 'simularJogo'];
+    var g = Object.create(base);
+    ACOES_SERVIDOR.forEach(function (fn) {
+      if (typeof base[fn] !== 'function') return;
+      g[fn] = function () {
+        var args = Array.prototype.slice.call(arguments, 1), copia = null;
+        if (servidor) { try { copia = JSON.parse(JSON.stringify(args)); } catch (e) { copia = null; } }
+        var r = base[fn].apply(base, arguments);
+        if (servidor && r && r.ok !== false && copia) enviarAcao(fn, copia);
+        return r;
+      };
+    });
+    return g;
+  }
+  var filaServidor = Promise.resolve();
+  function pedir(metodo, url, corpo) {
+    var codigo = ''; try { codigo = localStorage.getItem(CHAVE_CODIGO) || ''; } catch (e) { /* sem acesso */ }
+    return fetch(url, { method: metodo, headers: Object.assign({ Authorization: 'Bearer ' + codigo }, corpo ? { 'Content-Type': 'application/json' } : {}), body: corpo ? JSON.stringify(corpo) : undefined, cache: 'no-store' })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { j.status = r.status; return j; }); });
+  }
+  function enviarAcao(fn, args) {
+    filaServidor = filaServidor.then(function () {
+      return pedir('POST', 'liga/acao', { fn: fn, args: args }).then(function (r) {
+        if (!r.ok) aviso('O servidor não aceitou: ' + (r.erro || 'erro'), true);
+        return baixarDoServidor();
+      }).catch(function () { aviso('Sem conexão com o servidor. A mudança pode não ter sido guardada.', true); });
+    });
+  }
+  function baixarDoServidor() {
+    return pedir('GET', 'liga').then(function (r) {
+      if (r.status === 401) { servidor = null; try { localStorage.removeItem(CHAVE_CODIGO); } catch (e) { /* ok */ } telaCodigo('Esse código não vale. Confira com quem organiza a liga.'); return false; }
+      if (!r.liga) { aviso(r.erro || 'O servidor não respondeu direito.', true); return false; }
+      liga = r.liga; servidor = { pessoa: r.pessoa, admin: !!r.admin };
+      pref.dono = r.pessoa; if (!pref.sigla || !liga.clubes[pref.sigla]) pref.sigla = liga.ordem[0]; salvarPref();
+      try { localStorage.setItem(CHAVE, JSON.stringify(liga)); localStorage.setItem('ligaHubLab.servidor', '1'); } catch (e) { /* cópia só pro 3D */ }
+      render(); return true;
+    });
+  }
+  // tela de entrar com o código (só quando o painel foi aberto pelo servidor do bot)
+  function telaCodigo(msg) {
+    var m = $('conteudo'); m.textContent = '';
+    var inp = entrada('text', '', { maxlength: 24, autocomplete: 'off', id: 'in-codigo', spellcheck: 'false' });
+    m.appendChild(h('h2', {}, 'Entrar na liga'));
+    m.appendChild(cartao('Seu código de acesso',
+      h('p', {}, 'Esta liga roda no servidor. Cada pessoa tem um código, que quem organiza a liga manda no privado.'),
+      msg ? h('p', { class: 'ajuda' }, msg) : null,
+      h('div', { class: 'campos' }, campo('Código (ex.: ABCD-EFGH-JKLM-NPQR)', inp), botao('Entrar', function () {
+        var c = String(inp.value || '').trim(); if (c.length < 16) return aviso('Confira o código: ele tem 16 letras e números.', true);
+        try { localStorage.setItem(CHAVE_CODIGO, c); } catch (e) { return aviso('Este navegador não deixa guardar o código.', true); }
+        baixarDoServidor().then(function (ok) { if (ok) aviso('Bem-vindo, ' + servidor.pessoa + '!'); });
+      }, 'principal')),
+      h('p', { class: 'ajuda' }, 'O código fica guardado só neste navegador. Não passe ele pra ninguém: quem tem o código entra como você.')));
+    inp.focus();
+  }
+  function sairDoServidor() {
+    try { localStorage.removeItem(CHAVE_CODIGO); } catch (e) { /* ok */ }
+    servidor = null; telaCodigo('Você saiu. Pra entrar de novo, use o seu código.');
+  }
 
   // ---------- guardar e carregar ----------
   function carregar() {
@@ -27,6 +95,7 @@
     if (!pref.sigla || !liga.clubes[pref.sigla]) pref.sigla = liga.ordem[0];
   }
   function salvar() {
+    if (servidor) return; // no servidor, quem guarda é o servidor (a ação já foi mandada)
     try { localStorage.setItem(CHAVE, JSON.stringify(liga)); } catch (e) { aviso('Não deu pra salvar neste aparelho (sem espaço).', true); }
   }
   function salvarPref() { try { localStorage.setItem(CHAVE_PREF, JSON.stringify(pref)); } catch (e) { /* sem acesso */ } }
@@ -76,7 +145,7 @@
   function clube() { return liga.clubes[pref.sigla]; }
   function resumo() { return G.resumoClube(liga, pref.sigla); }
   function pessoa() { return String(pref.dono || '').trim(); }
-  function podeMexer(sigla) { var c = liga.clubes[sigla || pref.sigla]; return !!c && (!c.dono || (pessoa() && c.dono === pessoa())); }
+  function podeMexer(sigla) { var c = liga.clubes[sigla || pref.sigla]; if (c && servidor && servidor.admin) return true; return !!c && (!c.dono || (pessoa() && c.dono === pessoa())); }
   function meusClubes() { var p = pessoa(); return liga.ordem.filter(function (s) { return p && liga.clubes[s].dono === p; }); }
   function aviseSemPermissao(cont) {
     if (podeMexer()) return false;
@@ -141,6 +210,7 @@
   }
 
   function render() {
+    if (precisaCodigo && !servidor) return telaCodigo('');
     montarTopo();
     var main = $('conteudo'); main.textContent = '';
     main.setAttribute('aria-labelledby', 'aba-' + abaAtual);
@@ -249,6 +319,7 @@
         }, 'principal')));
   }
   function definirPessoa(nome) {
+    if (servidor) { $('in-pessoa').value = servidor.pessoa; return aviso('No servidor, você é quem o seu código diz: ' + servidor.pessoa + '.', true); }
     nome = String(nome || '').replace(/[<>]/g, '').trim().slice(0, 40);
     if (nome.length < 2) return aviso('Põe pelo menos 2 letras.', true);
     var antes = pessoa(); pref.dono = nome; salvarPref();
@@ -285,7 +356,12 @@
     if (!algo) box.appendChild(h('p', {}, 'Nada esperando por você agora.'));
     return box;
   }
+  function soAdmin() {
+    if (!servidor || servidor.admin) return false;
+    aviso('Quem simula é quem organiza a liga, ou o próprio servidor no horário do jogo.', true); return true;
+  }
   function simular(id) {
+    if (soAdmin()) return;
     var r = G.simularJogo(liga, id);
     if (!r.ok) return aviso(r.erro, true);
     salvar(); render();
@@ -580,6 +656,7 @@
           j.placar ? null : botao('Simular', function () { simular(j.id); })));
       });
       m.appendChild(cartao('Rodada ' + prox[0].rodada, ul, botao('Simular a rodada toda', function () {
+        if (soAdmin()) return;
         var n = 0; G.proximaRodada(liga).forEach(function (j) { if (!j.placar && G.simularJogo(liga, j.id).ok) n++; });
         salvar(); render(); aviso(n + ' jogos simulados. Veja a tabela.');
       }, 'principal')));
@@ -839,7 +916,7 @@
         var v = String(novo.value || '').replace(/[<>]/g, '').trim().slice(0, 40);
         if (v === (c.dono || '')) return aviso('Esse já é o dono.', true);
         if (!confirmar(v ? 'Passar o ' + c.nome + ' pra ' + v + '? Depois só ' + v + ' mexe nele.' : 'Deixar o ' + c.nome + ' sem dono?')) return;
-        c.dono = v || null; salvar(); render(); aviso(v ? 'O ' + c.nome + ' agora é de ' + v + '.' : 'O time ficou sem dono.');
+        acao(G.passarTime(liga, c.sigla, v), v ? 'O ' + c.nome + ' agora é de ' + v + '.' : 'O time ficou sem dono.');
       }, 'perigo'))));
     // finanças
     var tb = h('tbody', {});
@@ -870,7 +947,8 @@
     passos.forEach(function (p) { ol.appendChild(h('li', {}, h('strong', {}, p[0] + ': '), p[1])); });
     m.appendChild(cartao('Do zero até o primeiro jogo', ol));
     m.appendChild(cartao('Bom saber',
-      h('p', {}, 'Por enquanto a liga fica salva neste aparelho e neste navegador. Pra cada amigo mexer no próprio time de outro celular, a liga precisa rodar no servidor (pasta servidor), e isso só vai ao ar quando você liberar.'),
+      servidor ? h('p', {}, 'A liga está no servidor: cada um entra com o próprio código e mexe só no que é seu. ', botao('Sair (esquecer meu código neste navegador)', sairDoServidor))
+        : h('p', {}, 'Por enquanto a liga fica salva neste aparelho e neste navegador. Pra cada amigo mexer no próprio time de outro celular, a liga precisa rodar no servidor (pasta servidor), e isso só vai ao ar quando você liberar.'),
       h('p', {}, 'Nada aqui publica nem posta em rede social. O @ do Instagram é só o nome que aparece no jogo.'),
       h('div', { class: 'botoes' },
         botao('Baixar cópia da liga (arquivo)', function () {
@@ -890,7 +968,7 @@
           });
           return h('span', {}, f, h('label', { for: 'in-carregar-liga', class: 'botao' }, 'Carregar cópia da liga'));
         })(),
-        botao('Começar a liga do zero', function () {
+        servidor ? null : botao('Começar a liga do zero', function () {
           if (!confirmar('Apagar a liga deste aparelho e começar de novo? Baixe uma cópia antes se quiser guardar.')) return;
           liga = G.criarLiga({}); if (pessoa()) liga.ordem.forEach(function (s) { liga.clubes[s].dono = pessoa(); });
           salvar(); irPara('inicio'); aviso('Liga nova criada.');
@@ -919,8 +997,17 @@
       e.preventDefault(); irPara(ABAS[i][0], false); $('aba-' + ABAS[i][0]).focus();
     });
     window.addEventListener('hashchange', function () { var x = location.hash.slice(1); if (TELAS[x] && x !== abaAtual) irPara(x); });
-    window.addEventListener('storage', function (e) { if (e.key === CHAVE) { carregar(); render(); aviso('A liga foi atualizada (jogo terminou em outra aba).'); } });
-    render();
+    window.addEventListener('storage', function (e) { if (e.key === CHAVE && !servidor) { carregar(); render(); aviso('A liga foi atualizada (jogo terminou em outra aba).'); } });
+    // aberto pelo servidor do bot? então a liga é a de lá, com código de acesso
+    if (/^https?:$/.test(location.protocol) && window.fetch) {
+      fetch('liga/info', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (info) {
+        if (!info || info.modo !== 'servidor') { try { localStorage.removeItem('ligaHubLab.servidor'); } catch (e) { /* ok */ } render(); return; }
+        var cod = ''; try { cod = localStorage.getItem(CHAVE_CODIGO) || ''; } catch (e) { /* ok */ }
+        $('in-pessoa').disabled = true; precisaCodigo = true;
+        if (!cod) return telaCodigo('');
+        baixarDoServidor();
+      }).catch(function () { render(); });
+    } else render();
     if (ESC && ESC.preparar) ESC.preparar(function () { montarTopo(); });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
