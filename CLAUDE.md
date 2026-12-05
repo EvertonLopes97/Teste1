@@ -3,6 +3,12 @@
 **VOZ, GESTO E FOTO DA THUMB (o que só ele pode fazer): `VOZ-E-GESTO.md`** · **SOCORRO: `SOCORRO.md`** · **MAPA DO PROJETO: `MAPA.md`** (áreas, onde mexer em cada uma, qual registro ler, quem depende de quem).
 Ele diz "mexe só nos REELS" e eu mexo só ali.
 
+## 05/dez — INSTAGRAM PELA API OFICIAL (Direct + números de verdade)
+- Pedido dele: "tudo interligado com a API das próprias redes, fiel aos números". Mesmo login do postar.py (token do Instagram em Configurações).
+- postar.py: `ig_permissoes` (login, perfil, postar, estatísticas, Direct) e `ig_numeros` (seguidores + views/alcance/interações/contas engajadas/visitas 28 dias). Só LEEM. CLI: `--permissoes detto.galo`, `--numeros detto.galo`.
+- painel: tools/painel/meta_painel.py + cartão "📲 Instagram pela API oficial" na aba Reels. Nada roda sozinho: cada botão é um clique. A chave "Ler os links do Direct" grava `ler_direct` no config.json do reels_link (desligada por padrão).
+- Para o Direct: no app da Meta (API do Instagram com login do Instagram) ligar instagram_business_manage_messages, gerar o token de novo e colar em Configurações; no app do Instagram: Configurações → Mensagens → Ferramentas conectadas → Permitir acesso às mensagens.
+
 ## 05/dez — REELS DE LINK: LINK → VÍDEO EM CIMA + REAÇÃO DELE EMBAIXO → POSTA COMO REELS TESTE
 
 - Pedido (voz): "colocar o meu reels embaixo de alguns links que eu envio... e postar automático"; exemplo: reel do @heroireact

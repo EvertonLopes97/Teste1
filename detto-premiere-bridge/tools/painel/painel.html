@@ -586,7 +586,7 @@ function iaCard(){
 }
 async function iaSalva(env){ const v = $("#ia_" + env).value.trim(); if(!v){ toast("cole a chave primeiro", true); return; }
   const r = await api("ia_chave", {nome: env, valor: v}); $("#ia_" + env).value = ""; editando = false; toast(r.msg, 5000); carrega(true); }
-const VERSAO_TELA = "2026-12-01a";
+const VERSAO_TELA = "2026-12-05a";
 // ---- Google Flow (19/nov): status do Chrome na porta 9222, abrir, preset "TikTok Shop (Produto Real)", foto do produto
 function flowCard(S){
   const F = S.flow || {};
@@ -885,6 +885,34 @@ $("#fundo").onclick = e => { if(e.target.id === "fundo") fecha(); };
 document.addEventListener("keydown", e => { if(e.key === "Escape") fecha(); });
 
 /* ------------------------------------------------------------ reels */
+function metaCard(){
+  // INSTAGRAM PELA API OFICIAL (05/dez): nada roda sozinho, cada botão é um clique dele
+  const M = E.meta; if(!M) return "";
+  const n = M.numeros || {}, fmt = x => (x === null || x === undefined) ? "—" : Number(x).toLocaleString("pt-BR");
+  const perms = (M.permissoes || []).map(p => `<div class="l"><span>${p.ok ? "✔" : "✖"} <b>${esc(p.item)}</b> <small style="opacity:.75">${esc(p.detalhe)}</small></span></div>`).join("");
+  const nums = n.conta ? `<div class="nums" style="grid-template-columns:repeat(3,1fr)">
+      <div class="num"><b>${fmt(n.seguidores)}</b><small>seguidores</small></div>
+      <div class="num"><b>${fmt(n.views)}</b><small>views ${n.dias} dias</small></div>
+      <div class="num"><b>${fmt(n.alcance)}</b><small>alcance ${n.dias} dias</small></div>
+      <div class="num"><b>${fmt(n.interacoes)}</b><small>interações</small></div>
+      <div class="num"><b>${fmt(n.contas_engajadas)}</b><small>contas engajadas</small></div>
+      <div class="num"><b>${fmt(n.visitas_perfil)}</b><small>visitas ao perfil</small></div>
+    </div><small style="opacity:.6">@${esc(n.conta)} · lido em ${esc(n.quando || "")}${(n.erros || []).length ? " · alguns números a API não deu" : ""}</small>` : "";
+  const dOk = (M.permissoes || []).some(p => p.item === "mensagens do Direct" && p.ok);
+  return `<div class="card" style="margin-top:14px">
+    <b>📲 Instagram pela API oficial</b>
+    <small style="display:block;opacity:.75;margin:4px 0 8px">Mesmo login da postagem (token do Instagram em Configurações). Nada aqui roda sozinho: só quando você clica.</small>
+    <div class="linha">
+      <button class="mini" onclick="api('meta_conferir',{}).then(r=>{if(r.ok===false)toast(r.erro||'erro',true);else toast('conferindo…');carrega(true)})" ${M.rodando ? "disabled" : ""}>🔎 Conferir login</button>
+      <button class="mini" onclick="api('meta_numeros',{}).then(r=>{if(r.ok===false)toast(r.erro||'erro',true);else toast('lendo os números…');carrega(true)})" ${M.rodando ? "disabled" : ""}>📊 Números de verdade</button>
+      ${M.rodando ? `<span>${esc(M.rodando)}…</span>` : (M.permissoes_quando ? `<small style="opacity:.6">conferido em ${esc(M.permissoes_quando)}</small>` : "")}
+    </div>
+    ${M.erro ? `<div class="info alerta">${esc(M.erro)}</div>` : ""}
+    ${perms ? `<div class="lista" style="margin-top:6px">${perms}</div>` : ""}
+    ${nums}
+    <div class="chave"><span><b>Ler os links do Direct</b><small>${M.direct ? "LIGADO: a cada 10 min pego os links que você mandar no Direct de @" + esc(M.direct_conta) : (dOk ? "DESLIGADO: o login já pode ler o Direct, é só ligar" : "DESLIGADO: precisa da permissão de mensagens no app da Meta (clique em Conferir login)")}</small></span><label class="sw"><input type="checkbox" ${M.direct ? "checked" : ""} onchange="api('meta_direct',{ligado:this.checked}).then(()=>{toast(this.checked?'Direct ligado':'Direct desligado');carrega(true)})"><span></span></label></div>
+  </div>`;
+}
 function reels(){
   const r = E.reels;
   $("#reelsInfo").innerHTML = `
@@ -901,7 +929,8 @@ function reels(){
     ${r.pendentes && r.pendentes.length ? `<div class="info">🕒 Esperando a vez (${r.pendentes.length}): ${r.pendentes.map(esc).join(" · ")}</div>` : ""}
     ${(() => { const ruim = [...r.log].reverse().find(l => /NÃO FIZ|NÃO TERMINEI|Traceback|Error|ERRO|falhou|não baixou/i.test(l));
       return ruim && !r.rodando ? `<div class="info alerta">Último problema no registro: <b>${esc(ruim.trim().slice(0, 220))}</b></div>` : ""; })()}
-    ${r.feitos.length ? `<details data-d="r-feitos"><summary>Links já feitos</summary><div class="lista">${r.feitos.map(f => `<div class="l"><span>${f.ok ? "✔" : "✖"} ${esc(f.dia)} · ${esc(f.url)}</span></div>`).join("")}</div></details>` : ""}`;
+    ${r.feitos.length ? `<details data-d="r-feitos"><summary>Links já feitos</summary><div class="lista">${r.feitos.map(f => `<div class="l"><span>${f.ok ? "✔" : "✖"} ${esc(f.dia)} · ${esc(f.url)}</span></div>`).join("")}</div></details>` : ""}
+    ${metaCard()}`;
   $("#autoLinks").checked = !!r.auto_links; $("#lbAuto").classList.toggle("sel", !!r.auto_links);
   $("#btReelsParar").style.display = r.rodando ? "" : "none";
   const li = $("#linkInicio"), kI = JSON.stringify(r.inicios);

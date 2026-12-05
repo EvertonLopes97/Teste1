@@ -39,6 +39,7 @@ import auto as AUTO  # noqa: E402
 import narrado_painel as NAR  # noqa: E402
 import studio_painel as STU  # noqa: E402
 import react_painel as RCT  # noqa: E402
+import meta_painel as META  # noqa: E402
 
 VIDEO_EXT = P.VIDEO_EXT
 REELS = None  # pasta dos reels (E:\DETTO\reels)
@@ -288,6 +289,7 @@ def estado_painel():
         "narrado": {**NAR.estado(), "auto": bool((c_.get("painel") or {}).get("narrados_auto", False))},
         "studio": STU.estado(),
         "react": RCT.estado(),
+        "meta": META.estado(),
         "claude": claude_estado(), "ia": ia_estado(),
         "codigo_novo": codigo_novo(),
         "versao": PAINEL_VERSAO,
@@ -298,7 +300,7 @@ SUBIU_EM = time.time()
 # Versão do PYTHON que está rodando. O painel.html é lido do disco a cada acesso, então depois de um `git pull` o
 # navegador recebe a tela NOVA enquanto o Python continua o VELHO (foi o que aconteceu: a aba Histórias apareceu
 # vazia e o Instagram continuou no caminho antigo). A tela compara esta versão com a dela e avisa.
-PAINEL_VERSAO = "2026-12-01a"
+PAINEL_VERSAO = "2026-12-05a"
 
 
 def codigo_novo():
@@ -488,6 +490,8 @@ def acao(nome, d):
         return HIS.acao(nome, d)
     if nome.startswith("shop_"):
         return SHP.acao(nome, d)
+    if nome.startswith("meta_"):
+        return META.acao(nome, d, P, BASE)
     if nome == "narrado_auto":
         # o automático VIRAL dos narrados (5/dia sem aprovação). Desligado por padrão desde 28/nov: ele aprova o tema antes
         grava_cfg(lambda c: c.setdefault("painel", {}).__setitem__("narrados_auto", bool(d.get("ligado"))))

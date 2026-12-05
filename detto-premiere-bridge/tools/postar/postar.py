@@ -685,6 +685,61 @@ def ig_views(cfg, base, conta, media_id):
     return None
 
 
+def _ig_get(tk, v, caminho, **q):
+    q["access_token"] = tk["token"]
+    return http("GET", f"{ig_host(tk)}/{v}/{caminho}?" + urllib.parse.urlencode(q), tempo=60)
+
+
+def ig_permissoes(cfg, base, conta):
+    """API OFICIAL (05/dez): o que o login salvo da conta consegue fazer. Só LÊ, e só quando ele clica no painel.
+    Devolve [{"item", "ok", "detalhe"}]: login, perfil, postar, estatísticas e mensagens do Direct."""
+    tk = ig_token(cfg, base, conta)
+    if not tk:
+        return [{"item": "login", "ok": False, "detalhe": "sem login: cole o token do Instagram em Configurações"}]
+    v, igid = cfg["instagram"]["versao"], tk.get("ig_id", "")
+    out = [{"item": "login", "ok": True, "detalhe": "@" + str(tk.get("username") or conta)}]
+    ontem = int(time.time()) - 86400
+    testes = (("perfil", lambda: _ig_get(tk, v, igid, fields="username,followers_count")),
+              ("postar", lambda: _ig_get(tk, v, f"{igid}/content_publishing_limit", fields="quota_usage")),
+              ("estatísticas", lambda: _ig_get(tk, v, f"{igid}/insights", metric="reach", period="day",
+                                               metric_type="total_value", since=ontem, until=int(time.time()))),
+              ("mensagens do Direct", lambda: _ig_get(tk, v, "me/conversations", platform="instagram", limit=1)))
+    for nome, faz in testes:
+        try:
+            faz()
+            out.append({"item": nome, "ok": True, "detalhe": "ok"})
+        except Exception as e:  # noqa: BLE001
+            t = str(e)
+            falta = "permission" in t.lower() or "(#10)" in t or "(#200)" in t or "(#3)" in t or '"code": 10' in t or '"code": 200' in t
+            out.append({"item": nome, "ok": False,
+                        "detalhe": "falta ligar essa permissão no app da Meta e gerar o token de novo" if falta else t[:160]})
+    return out
+
+
+def ig_numeros(cfg, base, conta, dias=28):
+    """API OFICIAL (05/dez): os números de verdade da conta (seguidores e últimos `dias`). Só LÊ, quando ele pede."""
+    tk = ig_token(cfg, base, conta)
+    if not tk:
+        raise RuntimeError("sem login do Instagram: cole o token em Configurações")
+    v, igid = cfg["instagram"]["versao"], tk.get("ig_id", "")
+    p = _ig_get(tk, v, igid, fields="username,followers_count,follows_count,media_count")
+    r = {"conta": p.get("username") or conta, "seguidores": p.get("followers_count"), "seguindo": p.get("follows_count"),
+         "posts": p.get("media_count"), "dias": int(dias), "erros": []}
+    fim = int(time.time())
+    ini = fim - int(dias) * 86400
+    for metrica, nome in (("views", "views"), ("reach", "alcance"), ("accounts_engaged", "contas_engajadas"),
+                          ("total_interactions", "interacoes"), ("profile_views", "visitas_perfil")):
+        try:
+            d = (_ig_get(tk, v, f"{igid}/insights", metric=metrica, period="day", metric_type="total_value",
+                         since=ini, until=fim).get("data") or [{}])[0]
+            r[nome] = (d.get("total_value") or {}).get("value")
+        except Exception as e:  # noqa: BLE001
+            r[nome] = None
+            r["erros"].append(f"{nome}: {str(e)[:120]}")
+    r["quando"] = time.strftime("%Y-%m-%d %H:%M")
+    return r
+
+
 def ig_limite(cfg, base, conta):
     tk = ig_token(cfg, base, conta)
     if not tk:
@@ -1634,6 +1689,8 @@ def main():
     ap.add_argument("--agora", help="vídeo para postar já (fora da fila)")
     ap.add_argument("--teste-facebook", metavar="CONTA", help="confere se o login do Instagram CONTA pode postar na página do Facebook")
     ap.add_argument("--para", help="instagram:detto.galo / tiktok:detto.tv (com --agora)")
+    ap.add_argument("--permissoes", metavar="CONTA", help="(só lê) o que o login do Instagram CONTA consegue: postar, estatísticas, Direct")
+    ap.add_argument("--numeros", metavar="CONTA", help="(só lê) seguidores e números dos últimos 28 dias pela API oficial")
     a = ap.parse_args()
     base = Path(a.pasta)
     cfg = prepara(base)
@@ -1643,6 +1700,12 @@ def main():
         if a.login == "youtube":
             return yt_login(base, a.conta)
         return ig_login(cfg, base, a.conta, a.token) if a.login == "instagram" else tt_login(cfg, base, a.conta)
+    if a.permissoes:
+        print(json.dumps(ig_permissoes(cfg, base, a.permissoes), ensure_ascii=False, indent=1))
+        return
+    if a.numeros:
+        print(json.dumps(ig_numeros(cfg, base, a.numeros), ensure_ascii=False, indent=1))
+        return
     if a.agendar:
         return agendar(base)
     if a.status:
