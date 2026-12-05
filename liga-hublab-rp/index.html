@@ -100,6 +100,9 @@
   .tv-patrocinio:empty { display: none; }
   .tv-intervalo { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; background: rgba(2,6,23,.72); color: #fff; font-weight: 800; font-size: clamp(1rem, 3vw, 2rem); gap: .6rem; }
   .tv-intervalo[hidden] { display: none; }
+  .tv-noticias { list-style: none; margin: .2rem auto; padding: 0; max-width: 46rem; font-size: clamp(.7rem, 1.6vw, 1rem); font-weight: 600; text-align: left; display: grid; gap: .35rem; }
+  .tv-noticias:empty { display: none; }
+  .tv-noticias li { background: rgba(11,18,32,.85); border-left: .3rem solid #facc15; padding: .35em .6em; border-radius: .3rem; }
   .btn-tela-cheia { position: absolute; right: .6rem; bottom: .6rem; background: rgba(0,0,0,.7); color: #fff; border: 1px solid rgba(255,255,255,.5); border-radius: .4rem; padding: .3rem .6rem; font: inherit; cursor: pointer; }
   .palco:fullscreen { aspect-ratio: auto; width: 100vw; height: 100vh; border-radius: 0; border: 0; }
   body.tela-grande .palco { position: fixed; inset: 0; z-index: 50; aspect-ratio: auto; width: 100vw; height: 100vh; border-radius: 0; }
@@ -215,7 +218,7 @@
         <span class="tv-acrescimo" id="tv-acrescimo" hidden></span>
       </div>
       <div id="tv-patrocinio" class="tv-patrocinio" aria-hidden="true"></div>
-      <div id="tv-intervalo" class="tv-intervalo" hidden><span>INTERVALO</span><span id="tv-intervalo-conta"></span><button type="button" id="btn-pular-intervalo">Pular intervalo</button></div>
+      <div id="tv-intervalo" class="tv-intervalo" hidden><span>INTERVALO</span><span id="tv-intervalo-conta"></span><ul id="tv-intervalo-noticias" class="tv-noticias" aria-label="Notícias da liga"></ul><button type="button" id="btn-pular-intervalo">Pular intervalo</button></div>
       <div id="tv-cartao" class="tv-cartao" aria-hidden="true" hidden><span id="tv-cartao-tipo">CARTÃO</span><span id="tv-cartao-nome"></span></div>
       <div id="tv-sub" class="tv-sub" aria-hidden="true" hidden><span id="tv-sub-time">SUBSTITUIÇÃO</span><span class="sai" id="tv-sub-sai"></span><span class="entra" id="tv-sub-entra"></span></div>
       <div id="tv-entrevista" class="tv-entrevista" role="dialog" aria-labelledby="ent-titulo" hidden>
@@ -510,6 +513,7 @@
 <script src="sim.js"></script>
 <script src="dados/times.js"></script>
 <script src="dados/patrocinios.js"></script>
+<script src="coletiva.js"></script>
 <script src="liga.js"></script>
 <script src="painel-jogo.js"></script>
 <script src="narrador.js"></script>

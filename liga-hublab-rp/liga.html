@@ -277,6 +277,24 @@
     .botao-jog { width: 3.6rem; } .botao-jog .disco { width: 2.1rem; height: 2.1rem; font-size: .85em; } .botao-jog .nome { font-size: .62em; max-width: 3.6rem; }
     .botao-jog .ovr { display: none; }
   }
+  /* notícias e coletivas */
+  .lista-noticias { list-style: none; padding: 0; margin: .5rem 0 0; display: grid; gap: .45rem; }
+  .lista-noticias li { background: var(--painel2); border-left: .3rem solid var(--destaque); border-radius: .4rem; padding: .45rem .6rem; }
+  .pill.tipo-coletiva { border-color: var(--destaque); } .pill.tipo-resultado { border-color: var(--ok); } .pill.tipo-lesao { border-color: var(--erro); }
+  .grade-resumo { display: grid; gap: .8rem; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); }
+  .grade-resumo h4 { margin: 0 0 .3rem; color: var(--texto2); font-size: .95em; }
+  .grade-resumo ol, .grade-resumo ul { margin: 0; padding-left: 1.2rem; }
+  .coletiva-item { display: grid; grid-template-columns: auto 1fr; gap: .7rem; align-items: start; background: var(--painel2); border-radius: .5rem; padding: .6rem; }
+  .coletiva-item p { margin: .2rem 0 .4rem; }
+  .perguntas-coletiva { padding-left: 1.3rem; display: grid; gap: .9rem; }
+  .pergunta-coletiva { border: 1px solid var(--borda); border-radius: .5rem; padding: .6rem .7rem; }
+  .pergunta-coletiva.respondida { border-color: var(--ok); }
+  .pergunta-coletiva textarea { width: 100%; box-sizing: border-box; font: inherit; color: var(--texto); background: var(--fundo); border: 1px solid var(--borda); border-radius: .4rem; padding: .4rem; }
+  .tocador audio { width: 100%; margin-top: .4rem; }
+  .cena-coletiva { width: 100%; height: auto; border-radius: .5rem; background: #000; display: block; }
+  .legenda-coletiva { min-height: 2.6em; font-weight: 600; }
+  .dias-treino { border: 1px solid var(--borda); border-radius: .5rem; display: flex; flex-wrap: wrap; gap: .3rem .9rem; margin: .6rem 0; }
+  .agenda-lista { list-style: none; padding: 0; display: grid; gap: .3rem; }
 </style>
 </head>
 <body>
@@ -313,12 +331,14 @@
 <script src="habilidades.js"></script>
 <script src="sim.js"></script>
 <script src="dados/times.js"></script>
+<script src="coletiva.js"></script>
 <script src="liga.js"></script>
 <script src="uniformes.js"></script>
 <script src="arte-clube.js"></script>
 <script src="artes-time.js"></script>
 <script src="estadio-pecas.js"></script>
 <script src="vitrine3d.js"></script>
+<script src="cena-entrevista.js"></script>
 <script src="painel-liga.js"></script>
 </body>
 </html>

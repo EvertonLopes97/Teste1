@@ -15,7 +15,7 @@
   var NOME_ENC = { natural: 'posição dele', aprendida: 'aprendeu no treino', parecida: 'posição parecida', fora: 'fora de posição', gol: 'fora de posição (gol)' };
   // cada perfil vê só os botões dele; a gestão da liga é só de quem organiza
   var NOMES_ABAS = { inicio: 'Início', elenco: 'Escalação', treino: 'Treino', mercado: 'Mercado', jogos: 'Jogos', estadio: 'Estádio',
-                     clube: 'Clube', jogador: 'Meu jogador', treinador: 'Dono e caixa', gestao: 'Gestão da liga', ajuda: 'Ajuda', jogadores: 'Jogadores' };
+                     clube: 'Clube', jogador: 'Meu jogador', treinador: 'Dono e caixa', gestao: 'Gestão da liga', ajuda: 'Ajuda', jogadores: 'Jogadores', noticias: 'Notícias' };
   var ABAS = [];
   var liga, pref, abaAtual = 'inicio', lugarEscolhido = -1;
   var CHAVE_CODIGO = 'ligaHubLab.codigo', servidor = null, precisaCodigo = false, temAoVivo = false; // servidor: { pessoa, admin } quando a liga mora no servidor do bot
@@ -28,7 +28,7 @@
         'darVitamina', 'comprarLivre', 'venderParaLiga', 'anunciar', 'comprarAnunciado', 'fazerProposta', 'melhorarProposta',
         'cancelarProposta', 'responderProposta', 'renovarContrato', 'responderEntrada', 'melhorarEstadio', 'personalizarEstadio',
         'editarClube', 'editarIdentidade', 'editarTreinador', 'editarJogador', 'responderComoJogador', 'pedirEntrada', 'treinarMeuJogador',
-        'criarMeuJogador', 'substituirTime', 'passarTime', 'simularJogo'];
+        'criarMeuJogador', 'substituirTime', 'passarTime', 'simularJogo', 'editarAgenda', 'abrirColetiva', 'responderColetiva', 'publicarColetiva'];
     var g = Object.create(base);
     ACOES_SERVIDOR.forEach(function (fn) {
       if (typeof base[fn] !== 'function') return;
@@ -224,9 +224,9 @@
   function souAdmin() { if (servidor) return !!servidor.admin; return !liga.organizador || liga.organizador === pessoa(); }
   function abasDoPerfil() {
     // quem só assiste: só a liga (jogos, tabela e jogadores) e o 3D; quem joga sozinho: o jogador dele e a liga; dono de time: o time todo
-    var l = pref.modo === 'sozinho' ? ['inicio', 'jogador', 'jogos', 'jogadores']
-      : pref.modo === 'assistir' ? ['inicio', 'jogos', 'jogadores']
-      : ['inicio', 'elenco', 'treino', 'mercado', 'jogos', 'jogadores', 'clube', 'estadio', 'treinador'];
+    var l = pref.modo === 'sozinho' ? ['inicio', 'jogador', 'jogos', 'noticias', 'jogadores']
+      : pref.modo === 'assistir' ? ['inicio', 'jogos', 'noticias', 'jogadores']
+      : ['inicio', 'elenco', 'treino', 'mercado', 'jogos', 'noticias', 'jogadores', 'clube', 'estadio', 'treinador'];
     if (souAdmin() && pref.modo !== 'assistir') l.push('gestao');
     return l;
   }
@@ -274,7 +274,7 @@
     main.setAttribute('aria-labelledby', abaAtual === 'ajuda' ? '' : 'aba-' + abaAtual);
     var f = TELAS[abaAtual] || TELAS.inicio;
     f(main);
-    if (['inicio', 'elenco', 'jogos', 'jogadores'].indexOf(abaAtual) < 0) dobrar(main);
+    if (['inicio', 'elenco', 'jogos', 'jogadores', 'noticias'].indexOf(abaAtual) < 0) dobrar(main);
   }
   // deixa aberta só a primeira parte de cada aba; o resto vira botão que abre (pra caber na tela sem rolar)
   function dobrar(main) {
@@ -379,7 +379,7 @@
   function trocarPerfil() { pref.entrou = false; pref.passoEntrada = 3; salvarPref(); $('menu').open = false; render(); }
 
   // =================== INÍCIO (limpo, estilo telão) ===================
-  var ICONES = { elenco: '⚽', treino: '🏋', mercado: '💰', jogos: '📅', jogadores: '🥇', clube: '🛡', estadio: '🏟', treinador: '💼', jogador: '👤', gestao: '⚙' };
+  var ICONES = { elenco: '⚽', treino: '🏋', mercado: '💰', jogos: '📅', jogadores: '🥇', clube: '🛡', estadio: '🏟', treinador: '💼', jogador: '👤', gestao: '⚙', noticias: '📰' };
   function escudoCanvas(sigla, tam) {
     var c = liga.clubes[sigla], cv = h('canvas', { width: tam || 96, height: tam || 96, 'aria-hidden': 'true' }), ctx = cv.getContext('2d');
     if (!(ESC && ESC.desenharDoTime(ctx, cv.width, sigla)) && V && c) V.desenharEscudo(ctx, cv.width, c.cores, sigla);
@@ -1704,8 +1704,317 @@
         }, 'perigo'))));
   }
 
+  // =================== NOTÍCIAS (central da liga e coletivas) ===================
+  // A central junta as manchetes, os resultados e as coletivas. A coletiva: o repórter pergunta (voz do navegador, de graça),
+  // o treinador responde escrevendo ou gravando a própria voz. Publicada, vira notícia e um clipe que roda aqui e pode ser baixado.
+  // Nada é postado em rede social daqui: o clipe baixa no aparelho.
+  var COL = window.LigaColetiva, CENA = window.LigaCenaEntrevista;
+  var rascunhos = {}, filtroNoticia = 'todas', gravando = null;
+  var DIAS_CURTOS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+
+  // ---- áudio: no aparelho (IndexedDB) ou no servidor da liga ----
+  function bancoAudios() {
+    return new Promise(function (ok, falha) {
+      if (!window.indexedDB) return falha(new Error('sem IndexedDB'));
+      var r = indexedDB.open('ligaHubLab.audios', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('audios'); };
+      r.onsuccess = function () { ok(r.result); }; r.onerror = function () { falha(r.error); };
+    });
+  }
+  function guardarAudioLocal(blob) {
+    var id = 'a' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
+    return bancoAudios().then(function (db) {
+      return new Promise(function (ok, falha) {
+        var tx = db.transaction('audios', 'readwrite'); tx.objectStore('audios').put(blob, id);
+        tx.oncomplete = function () { ok('local:' + id); }; tx.onerror = function () { falha(tx.error); };
+      });
+    });
+  }
+  function subirAudio(colId, i, blob) {
+    return new Promise(function (ok, falha) {
+      var fr = new FileReader();
+      fr.onload = function () {
+        var b64 = String(fr.result).split(',')[1] || '';
+        filaServidor = filaServidor.then(function () {
+          return pedir('POST', 'liga/audio', { coletiva: colId, pergunta: i, tipo: blob.type, dados: b64 })
+            .then(function (r) { if (r.ok && r.ref) ok(r.ref); else falha(new Error(r.erro || 'O servidor não guardou o áudio.')); }, falha);
+        });
+      };
+      fr.onerror = function () { falha(new Error('Não consegui ler o áudio.')); };
+      fr.readAsDataURL(blob);
+    });
+  }
+  // devolve um endereço tocável pro áudio (ou null se ele não está neste aparelho)
+  function urlDoAudio(ref) {
+    if (!ref) return Promise.resolve(null);
+    if (/^audio\//.test(ref)) return Promise.resolve('liga/audio/' + ref.slice(6));
+    if (/^local:/.test(ref)) return bancoAudios().then(function (db) {
+      return new Promise(function (ok) {
+        var g = db.transaction('audios').objectStore('audios').get(ref.slice(6));
+        g.onsuccess = function () { ok(g.result ? URL.createObjectURL(g.result) : null); }; g.onerror = function () { ok(null); };
+      });
+    }).catch(function () { return null; });
+    return Promise.resolve(null);
+  }
+  // ---- voz do repórter (a do navegador, sem custo) ----
+  function falar(texto, op) {
+    op = op || {};
+    return new Promise(function (ok) {
+      if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) return setTimeout(ok, Math.min(9000, 1200 + texto.length * 55));
+      try { speechSynthesis.cancel(); } catch (e) { /* ok */ }
+      var u = new SpeechSynthesisUtterance(texto), vs = speechSynthesis.getVoices().filter(function (v) { return /^pt/i.test(v.lang); });
+      u.lang = 'pt-BR'; if (vs.length) u.voice = vs[op.outraVoz && vs.length > 1 ? 1 : 0];
+      u.rate = 1.05; u.pitch = op.outraVoz ? 0.85 : 1;
+      var feito = false, fim = function () { if (!feito) { feito = true; ok(); } };
+      u.onend = fim; u.onerror = fim; setTimeout(fim, 2000 + texto.length * 90); // se a voz travar, segue assim mesmo
+      speechSynthesis.speak(u);
+    });
+  }
+  // ---- gravar a resposta (até 1 minuto) ----
+  function tipoGravacao() {
+    var op = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
+    for (var i = 0; i < op.length; i++) if (window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(op[i])) return op[i];
+    return '';
+  }
+  function comecarGravacao(chave, aoTerminar) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) { aviso('Este navegador não grava áudio. Escreva a resposta.', true); return; }
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      var mime = tipoGravacao(), partes = [], rec;
+      try { rec = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 64000 } : undefined); } catch (e) { stream.getTracks().forEach(function (t) { t.stop(); }); return aviso('Não consegui começar a gravar.', true); }
+      rec.ondataavailable = function (e) { if (e.data && e.data.size) partes.push(e.data); };
+      rec.onstop = function () {
+        stream.getTracks().forEach(function (t) { t.stop(); }); clearTimeout(gravando && gravando.limite); gravando = null;
+        var tipo = (rec.mimeType || mime || 'audio/webm').split(';')[0];
+        aoTerminar(partes.length ? new Blob(partes, { type: tipo }) : null);
+      };
+      gravando = { rec: rec, chave: chave, limite: setTimeout(function () { if (rec.state === 'recording') rec.stop(); }, 60000) };
+      rec.start(); render(); aviso('Gravando. Fale a sua resposta (até 1 minuto) e aperte Parar.');
+    }).catch(function () { aviso('O navegador não deixou usar o microfone. Libere o microfone ou escreva a resposta.', true); });
+  }
+  function nomeTreinador(c) { return (c.treinador && c.treinador.nome) || c.dono || 'Treinador do ' + c.nome; }
+  function fusoMin(f) { var m = /^([+-])(\d\d):(\d\d)$/.exec(f || '-03:00'); return m ? (m[1] === '-' ? -1 : 1) * (m[2] * 60 + +m[3]) : -180; }
+  function dataCurta(iso) {
+    var t = Date.parse(iso); if (isNaN(t)) return '';
+    var d = new Date(t + fusoMin(liga.config.fuso) * 60000);
+    return DIAS_CURTOS[d.getUTCDay()] + ' ' + G.horaLocal(iso, liga.config.fuso);
+  }
+
+  function telaNoticias(m) {
+    m.appendChild(h('h2', {}, 'Notícias da liga'));
+    var c = clube(), dono = pref.modo === 'time' && c && podeMexer();
+    if (dono) m.appendChild(cartaoSuaColetiva(c));
+    m.appendChild(cartaoManchetes());
+    m.appendChild(cartaoColetivas());
+    m.appendChild(cartaoResumoLiga());
+    if (dono) m.appendChild(cartaoAgenda(c));
+  }
+  function cartaoManchetes() {
+    var todas = (liga.noticias || []).slice().reverse(), tipos = {};
+    todas.forEach(function (n) { tipos[COL ? COL.tipoNoticia(n) : 'geral'] = true; });
+    var opcoes = [['todas', 'Todas']].concat(Object.keys(tipos).map(function (t) { return [t, (COL && COL.NOMES_TIPO[t]) || t]; }));
+    if (!tipos[filtroNoticia]) filtroNoticia = 'todas';
+    var sel = selecao(opcoes, filtroNoticia, { id: 'sel-filtro-noticia' });
+    sel.addEventListener('change', function () { filtroNoticia = sel.value; render(); var s = $('sel-filtro-noticia'); if (s) s.focus(); });
+    var lista = todas.filter(function (n) { return filtroNoticia === 'todas' || (COL ? COL.tipoNoticia(n) : 'geral') === filtroNoticia; }).slice(0, 20);
+    var ul = h('ul', { class: 'lista-noticias' });
+    lista.forEach(function (n) {
+      var tipo = COL ? COL.tipoNoticia(n) : 'geral';
+      ul.appendChild(h('li', {}, h('span', { class: 'pill tipo-' + tipo }, (COL && COL.NOMES_TIPO[tipo]) || 'Liga'), ' ', h('span', {}, n.texto),
+        n.rodada ? h('span', { class: 'ajuda' }, ' • rodada ' + n.rodada) : null));
+    });
+    return cartao('Manchetes', campo('Mostrar', sel), lista.length ? ul : h('p', { class: 'ajuda' }, 'Ainda sem notícias. Elas aparecem com os jogos, as contratações e as coletivas.'));
+  }
+  function cartaoResumoLiga() {
+    var tab = G.tabela(liga), est = G.estatisticasJogadores ? G.estatisticasJogadores(liga) : null, art = est && est.artilharia && est.artilharia[0];
+    var feitos = liga.jogos.filter(function (j) { return j.placar; }).sort(function (a, b) { return Date.parse(b.inicio) - Date.parse(a.inicio); }).slice(0, 4);
+    var prox = G.proximaRodada(liga).slice(0, 4);
+    var top = h('ol', {}); tab.slice(0, 3).forEach(function (t) { top.appendChild(h('li', {}, liga.clubes[t.sigla].nome + ' • ' + t.pts + ' pts')); });
+    var res = h('ul', {}); feitos.forEach(function (j) { res.appendChild(h('li', {}, liga.clubes[j.casa].nome + ' ' + j.placar[0] + ' x ' + j.placar[1] + ' ' + liga.clubes[j.fora].nome)); });
+    var pr = h('ul', {}); prox.forEach(function (j) { pr.appendChild(h('li', {}, liga.clubes[j.casa].nome + ' x ' + liga.clubes[j.fora].nome + ' • ' + dataCurta(j.inicio))); });
+    return cartao('Resumo da liga',
+      h('div', { class: 'grade-resumo' },
+        h('div', {}, h('h4', {}, 'Ponta da tabela'), top),
+        art ? h('div', {}, h('h4', {}, 'Artilheiro'), h('p', {}, art.nome + ' (' + (liga.clubes[art.sigla] ? liga.clubes[art.sigla].sigla : '') + ') • ' + art.gols + ' gols')) : null,
+        feitos.length ? h('div', {}, h('h4', {}, 'Últimos resultados'), res) : null,
+        prox.length ? h('div', {}, h('h4', {}, 'Próximos jogos'), pr) : null));
+  }
+  function cartaoColetivas() {
+    var pubs = (liga.coletivas || []).filter(function (x) { return x.status === 'publicada'; }).slice(-8).reverse();
+    var box = h('div', { class: 'pilha' });
+    pubs.forEach(function (col) {
+      var c = liga.clubes[col.sigla]; if (!c) return;
+      box.appendChild(h('article', { class: 'coletiva-item' }, escudoCanvas(col.sigla, 48),
+        h('div', {}, h('strong', {}, COL ? COL.manchete(col, c.nome) : c.nome),
+          h('p', { class: 'ajuda' }, 'Coletiva de ' + nomeTreinador(c) + ' • repórter ' + col.reporter + ' • ' + col.perguntas.length + (col.perguntas.length === 1 ? ' pergunta' : ' perguntas') + (col.temAudio ? ' • com a voz do treinador' : '')),
+          h('div', { class: 'botoes' }, botao('Assistir', function () { abrirPlayer(col, false); }, 'principal'), botao('Baixar clipe', function () { abrirPlayer(col, true); })))));
+    });
+    return cartao('Coletivas', pubs.length ? box : h('p', { class: 'ajuda' }, 'Nenhuma coletiva publicada ainda.'),
+      h('p', { class: 'ajuda' }, 'O clipe baixa no seu aparelho. Postar no perfil de notícias da liga só quando o organizador liberar.'));
+  }
+  function proximaColetivaDo(c) {
+    var ev = G.agendaTime(liga, c.sigla, Date.now(), 21).filter(function (e) { return e.tipo === 'coletiva'; })[0];
+    return ev || null;
+  }
+  function cartaoSuaColetiva(c) {
+    var aberta = (liga.coletivas || []).filter(function (x) { return x.sigla === c.sigla && x.status === 'aberta'; }).slice(-1)[0];
+    if (!aberta) {
+      var ev = proximaColetivaDo(c), prox = G.proximoJogoDe(liga, c.sigla);
+      return cartao('Sua coletiva',
+        h('p', {}, ev ? 'Próxima coletiva: ' + dataCurta(ev.quando) + '. ' + ev.texto + '.' : prox ? 'Sem coletiva marcada na agenda.' : 'Sem jogo marcado agora.'),
+        h('p', { class: 'ajuda' }, 'O repórter faz 4 perguntas: campeonato, próximo jogo, o time e um jogador. Você responde escrevendo ou com a sua voz.'),
+        h('div', { class: 'botoes' }, botao('Abrir coletiva', function () {
+          var r = G.abrirColetiva(liga, c.sigla);
+          acao(r, function (x) { return 'Coletiva aberta. O repórter ' + x.coletiva.reporter + ' já está com o microfone.'; });
+        }, 'principal', { id: 'btn-abrir-coletiva' })));
+    }
+    var lista = h('ol', { class: 'perguntas-coletiva' });
+    aberta.perguntas.forEach(function (q, i) { lista.appendChild(blocoPergunta(c, aberta, q, i)); });
+    var respondidas = aberta.perguntas.filter(function (q) { return q.resposta; }).length;
+    return cartao('Sua coletiva',
+      h('p', {}, 'Repórter ' + aberta.reporter + (aberta.adversario ? ' • antes do jogo contra o ' + aberta.adversario : '') + '. Respondidas: ' + respondidas + ' de ' + aberta.perguntas.length + '.'),
+      lista,
+      h('div', { class: 'botoes' },
+        botao('Publicar coletiva', function () {
+          var r = G.publicarColetiva(liga, c.sigla, aberta.id);
+          acao(r, 'Coletiva publicada. Ela já está na central de notícias.');
+        }, 'principal', { id: 'btn-publicar-coletiva', disabled: !respondidas }),
+        respondidas ? null : h('span', { class: 'ajuda' }, 'Responda pelo menos uma pergunta pra publicar.')),
+      h('p', { class: 'ajuda' }, 'Pergunta sem resposta fica de fora quando você publica.'));
+  }
+  function blocoPergunta(c, col, q, i) {
+    var chave = col.id + '|' + i, resp = q.resposta;
+    var txt = h('textarea', { rows: 3, maxlength: 600, id: 'resp-' + i, 'aria-label': 'Sua resposta à pergunta ' + (i + 1) });
+    txt.value = rascunhos[chave] !== undefined ? rascunhos[chave] : (resp && resp.texto) || '';
+    txt.addEventListener('input', function () { rascunhos[chave] = txt.value; });
+    var audioRef = resp && resp.audio, tocador = h('div', { class: 'tocador' });
+    if (audioRef) urlDoAudio(audioRef).then(function (u) { if (u) tocador.appendChild(h('audio', { controls: true, src: u, preload: 'none', 'aria-label': 'Sua resposta gravada' })); else tocador.appendChild(h('span', { class: 'ajuda' }, 'Áudio gravado em outro aparelho.')); });
+    function salvarResposta(audio) {
+      var r = G.responderColetiva(liga, c.sigla, col.id, i, { texto: txt.value, audio: audio !== undefined ? audio : (audioRef || '') });
+      if (acao(r, audio ? 'Resposta gravada.' : 'Resposta guardada.')) delete rascunhos[chave];
+    }
+    var gravandoAqui = gravando && gravando.chave === chave;
+    var bGravar = botao(gravandoAqui ? 'Parar' : (audioRef ? 'Gravar de novo' : 'Gravar resposta'), function () {
+      if (gravando) { if (gravando.rec.state === 'recording') gravando.rec.stop(); return; }
+      rascunhos[chave] = txt.value;
+      comecarGravacao(chave, function (blob) {
+        render();
+        if (!blob) return aviso('Não gravou nada. Tente de novo.', true);
+        if (blob.size > 1200 * 1024) return aviso('O áudio ficou grande demais. Grave uma resposta mais curta (até 1 minuto).', true);
+        aviso('Guardando o áudio…');
+        (servidor ? subirAudio(col.id, i, blob) : guardarAudioLocal(blob)).then(function (ref) { salvarResposta(ref); })
+          .catch(function (e) { aviso((e && e.message) || 'Não consegui guardar o áudio.', true); });
+      });
+    }, gravandoAqui ? 'perigo' : '', { 'aria-pressed': gravandoAqui ? 'true' : 'false' });
+    return h('li', { class: 'pergunta-coletiva' + (resp ? ' respondida' : '') },
+      h('p', {}, h('span', { class: 'pill' }, (COL && COL.NOMES_TEMA[q.tema]) || q.tema), ' ', h('strong', {}, q.texto)),
+      h('div', { class: 'botoes' }, botao('Ouvir pergunta', function () { falar(q.texto); }), bGravar),
+      campo('Escrever a resposta', txt), tocador,
+      h('div', { class: 'botoes' }, botao(resp ? 'Guardar mudança' : 'Guardar resposta', function () { salvarResposta(); }, resp ? '' : 'principal'),
+        resp ? h('span', { class: 'pill ok' }, 'respondida') : null));
+  }
+  function cartaoAgenda(c) {
+    var a = G.agendaDe(c);
+    var antes = selecao([[0, 'No dia do jogo'], [1, 'Na véspera'], [2, '2 dias antes'], [3, '3 dias antes']], a.antes, { id: 'sel-coletiva-antes' });
+    var hora = entrada('time', a.hora, { id: 'in-coletiva-hora', min: '06:00', max: '23:00', step: 300 });
+    var dias = h('fieldset', { class: 'dias-treino' }, h('legend', {}, 'Dias de treino'));
+    DIAS_CURTOS.forEach(function (d, k) {
+      var ck = h('input', { type: 'checkbox', id: 'ck-treino-' + k, value: k }); ck.checked = a.treinos.indexOf(k) >= 0;
+      dias.appendChild(h('label', { class: 'linha', for: 'ck-treino-' + k }, ck, d));
+    });
+    var ul = h('ul', { class: 'agenda-lista' });
+    G.agendaTime(liga, c.sigla, Date.now(), 10).forEach(function (e) {
+      ul.appendChild(h('li', {}, h('span', { class: 'pill tipo-' + e.tipo }, { jogo: 'Jogo', coletiva: 'Coletiva', treino: 'Treino' }[e.tipo] || e.tipo), ' ' + dataCurta(e.quando) + ' • ' + e.texto));
+    });
+    return cartao('Agenda do time',
+      h('p', { class: 'ajuda' }, 'A agenda se monta sozinha pelos jogos. Mude quando quiser.'),
+      ul.children.length ? ul : h('p', { class: 'ajuda' }, 'Nada marcado nos próximos 10 dias.'),
+      h('div', { class: 'campos' }, campo('Coletiva', antes), campo('Hora da coletiva', hora)), dias,
+      h('div', { class: 'botoes' }, botao('Salvar agenda', function () {
+        var ds = [].slice.call(dias.querySelectorAll('input:checked')).map(function (x) { return +x.value; });
+        acao(G.editarAgenda(liga, c.sigla, { antes: +antes.value, hora: hora.value, treinos: ds }), 'Agenda salva.');
+      }, 'principal')));
+  }
+
+  // ---- o clipe da coletiva: cena da entrevista, pergunta do repórter e a resposta do treinador ----
+  function abrirPlayer(col, baixar) {
+    var c = liga.clubes[col.sigla], dlg = $('dlg-jogador'), corpo = $('dlg-corpo');
+    corpo.textContent = '';
+    var cv = h('canvas', { width: 960, height: 540, class: 'cena-coletiva', role: 'img', 'aria-label': 'Coletiva do ' + c.nome });
+    var legenda = h('p', { class: 'legenda-coletiva', 'aria-live': 'polite' }), parar = false, foto = null;
+    corpo.appendChild(h('h2', { id: 'dlg-titulo' }, COL ? COL.manchete(col, c.nome) : 'Coletiva'));
+    corpo.appendChild(cv); corpo.appendChild(legenda);
+    var bFechar = botao('Fechar', function () { parar = true; try { speechSynthesis.cancel(); } catch (e) { /* ok */ } if (dlg.close) dlg.close(); else dlg.removeAttribute('open'); });
+    corpo.appendChild(h('div', { class: 'botoes' }, bFechar));
+    if (dlg.showModal) { if (!dlg.open) dlg.showModal(); } else dlg.setAttribute('open', '');
+    dlg.addEventListener('close', function () { parar = true; }, { once: true });
+    var est = { quemFala: '', legenda: '', t0: performance.now() };
+    if (c.treinador && c.treinador.img) { foto = new Image(); foto.src = c.treinador.img; }
+    function quadro() {
+      if (parar) return;
+      if (CENA) {
+        try {
+          CENA.desenhar(cv, { jogador: { nome: nomeTreinador(c), pos: 'Treinador', img: c.treinador && c.treinador.img }, time: { nome: c.nome, sigla: c.sigla, cores: c.cores },
+            reporter: col.reporter, patrocinios: [], quemFala: est.quemFala, legenda: est.legenda, t: (performance.now() - est.t0) / 1000,
+            foto: foto && foto.complete && foto.naturalWidth ? foto : null, contraste: document.body.classList.contains('alto-contraste') });
+        } catch (e) { /* a cena é enfeite */ }
+      }
+      requestAnimationFrame(quadro);
+    }
+    if (window.requestAnimationFrame) requestAnimationFrame(quadro);
+    function fala(quem, texto) { est.quemFala = quem; est.legenda = texto; legenda.textContent = (quem === 'reporter' ? col.reporter : nomeTreinador(c)) + ': ' + texto; }
+    function esperar(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
+    function tocarAudio(url, destino) {
+      return new Promise(function (ok) {
+        var a = new Audio(); a.src = url; a.crossOrigin = 'anonymous';
+        if (destino) { try { destino.ctx.createMediaElementSource(a).connect(destino.no); } catch (e) { /* toca sem entrar no clipe */ } }
+        a.onended = ok; a.onerror = ok; setTimeout(ok, 65000);
+        var p = a.play(); if (p && p.catch) p.catch(ok);
+      });
+    }
+    // roda as perguntas em ordem; no download a pergunta vira legenda (a voz do navegador não entra no arquivo)
+    function roteiro(destino) {
+      var passo = Promise.resolve();
+      col.perguntas.forEach(function (q) {
+        passo = passo.then(function () {
+          if (parar) return;
+          fala('reporter', q.texto);
+          return destino ? esperar(Math.min(9000, 1800 + q.texto.length * 55)) : falar(q.texto);
+        }).then(function () {
+          if (parar) return;
+          var r = q.resposta || {};
+          fala('jogador', r.texto || 'Resposta em áudio');
+          return urlDoAudio(r.audio).then(function (u) {
+            if (u) return tocarAudio(u, destino);
+            return destino ? esperar(Math.min(12000, 2000 + (r.texto || '').length * 60)) : falar(r.texto || '', { outraVoz: true });
+          });
+        }).then(function () { est.quemFala = ''; return esperar(500); });
+      });
+      return passo.then(function () { fala('', 'Fim da coletiva.'); est.quemFala = ''; });
+    }
+    if (!baixar) { roteiro(null); return; }
+    if (!cv.captureStream || !window.MediaRecorder) { legenda.textContent = 'Este navegador não grava o clipe. Use o Chrome ou o Edge no computador.'; return; }
+    var AC = window.AudioContext || window.webkitAudioContext, destino = null, stream = cv.captureStream(30);
+    if (AC) { try { var ctx = new AC(), no = ctx.createMediaStreamDestination(); destino = { ctx: ctx, no: no }; no.stream.getAudioTracks().forEach(function (t) { stream.addTrack(t); }); } catch (e) { destino = null; } }
+    var ops = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'], mime = '';
+    for (var i = 0; i < ops.length; i++) if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(ops[i])) { mime = ops[i]; break; }
+    var partes = [], rec;
+    try { rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 4000000 } : undefined); } catch (e) { legenda.textContent = 'Não consegui gravar o clipe neste navegador.'; return; }
+    rec.ondataavailable = function (e) { if (e.data && e.data.size) partes.push(e.data); };
+    rec.onstop = function () {
+      if (destino) try { destino.ctx.close(); } catch (e) { /* ok */ }
+      if (parar && !partes.length) return;
+      var blob = new Blob(partes, { type: 'video/webm' }), url = URL.createObjectURL(blob);
+      var a = h('a', { class: 'botao principal', href: url, download: 'coletiva-' + c.sigla.toLowerCase() + '-rodada-' + col.rodada + '.webm' }, 'Salvar o clipe');
+      corpo.insertBefore(h('div', { class: 'botoes' }, a), bFechar.parentNode);
+      legenda.textContent = 'Clipe pronto. Aperte Salvar o clipe.'; a.focus(); a.click();
+    };
+    legenda.textContent = 'Gravando o clipe. Deixe esta janela aberta até o fim.';
+    rec.start(500);
+    roteiro(destino).then(function () { return esperar(800); }).then(function () { if (rec.state === 'recording') rec.stop(); });
+  }
+
   var TELAS = { inicio: telaInicio, elenco: telaElenco, treino: telaTreino, mercado: telaMercado, jogos: telaJogos, jogadores: telaJogadores, estadio: telaEstadio,
-                clube: telaClube, jogador: telaJogador, treinador: telaTreinador, ajuda: telaAjuda, gestao: telaGestao };
+                clube: telaClube, jogador: telaJogador, treinador: telaTreinador, ajuda: telaAjuda, gestao: telaGestao, noticias: telaNoticias };
 
   // ---------- ligar a página ----------
   function iniciar() {

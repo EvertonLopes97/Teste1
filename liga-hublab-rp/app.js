@@ -459,9 +459,9 @@
     if (ev.tipo === 'intervalo' && app.trava && app.modo === 'local') { // ao vivo: o intervalo acaba no relógio de parede
       app.trava.t1 = ev.k;
       var resta = app.trava.ini + (ev.k / 10 + app.trava.intervaloSeg) * 1000 - Date.now();
-      if (resta > 0) { app.pausaAte = agora() + resta; $('tv-intervalo').hidden = false; }
+      if (resta > 0) { app.pausaAte = agora() + resta; $('tv-intervalo').hidden = false; noticiasNoIntervalo(); }
     } else if (ev.tipo === 'intervalo' && app.modo === 'local' && !silencioso && app.intervaloSeg > 0) {
-      app.pausaAte = agora() + app.intervaloSeg * 1000; $('tv-intervalo').hidden = false;
+      app.pausaAte = agora() + app.intervaloSeg * 1000; $('tv-intervalo').hidden = false; noticiasNoIntervalo();
     }
     if ((ev.tipo === 'aviso_troca' || ev.tipo === 'substituicao') && !silencioso && app.info) mostrarTroca(ev);
     if (ev.tipo === 'cartao' && !silencioso && app.info) mostrarCartao(ev);
@@ -505,6 +505,19 @@
     atualizarBotaoPlay();
     setStatus('status-export', 'Jogo encerrado. Dá pra baixar o card do placar ou gravar o replay dos gols.', 'ok');
     salvarJogoDaLiga();
+  }
+  // no intervalo, a TV mostra as últimas manchetes da central de notícias da liga (as coletivas primeiro)
+  function noticiasNoIntervalo() {
+    var el = $('tv-intervalo-noticias'); if (!el) return;
+    el.textContent = '';
+    var liga = ligaSalva(); if (!liga || !liga.noticias || !liga.noticias.length) return;
+    var C = window.LigaColetiva, ns = liga.noticias.slice(-12).reverse();
+    ns.sort(function (a, b) { return (b.tipo === 'coletiva' ? 1 : 0) - (a.tipo === 'coletiva' ? 1 : 0); });
+    ns.slice(0, 3).forEach(function (n) {
+      var tipo = C ? C.tipoNoticia(n) : 'geral', li = document.createElement('li');
+      var b = document.createElement('b'); b.textContent = ((C && C.NOMES_TIPO[tipo]) || 'Liga') + ': ';
+      li.appendChild(b); li.appendChild(document.createTextNode(n.texto)); el.appendChild(li);
+    });
   }
   // jogo da liga aberto pelo painel (index.html?ligaJogo=ID): no fim, o placar vai pra liga salva neste aparelho
   function ligaSalva() { try { return JSON.parse(localStorage.getItem('ligaHubLab.liga') || 'null'); } catch (e) { return null; } }

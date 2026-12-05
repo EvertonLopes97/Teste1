@@ -243,7 +243,8 @@ function lerCorpo(req, max) {
 // ---------------- HTTP ----------------
 const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
                 '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
-                '.webp': 'image/webp', '.svg': 'image/svg+xml', '.glb': 'model/gltf-binary', '.mp3': 'audio/mpeg' };
+                '.webp': 'image/webp', '.svg': 'image/svg+xml', '.glb': 'model/gltf-binary', '.mp3': 'audio/mpeg',
+                '.webm': 'audio/webm', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4' };
 const BLOQUEADOS = ['servidor', 'teste', 'node_modules'];
 
 function responder(res, status, corpo, extra) {
@@ -394,6 +395,41 @@ async function ligaAcao(req, res, ip) {
   const r = LIGA.acao(quem, String(corpo.fn || ''), corpo.args);
   responder(res, r.ok ? 200 : (r.status || 422), Object.assign(r, { versao: LIGA.versao() }));
 }
+// ---------------- áudio das coletivas ----------------
+// o treinador grava a resposta no navegador; o arquivo fica em dados-servidor/audios com nome sorteado
+const PASTA_AUDIOS = path.join(CFG.pastaDados, 'audios');
+const EXT_AUDIO = { 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a' };
+async function ligaAudio(req, res, ip) {
+  if (!podeIP(ip, 20, 60000)) return responder(res, 429, { erro: 'muitos áudios seguidos, espera um pouquinho' });
+  const quem = quemDoPedido(req);
+  if (!quem) return responder(res, 401, { erro: 'Código de acesso inválido.' });
+  let corpo;
+  try { corpo = await lerCorpo(req, 1700 * 1024); } catch (e) { return responder(res, 400, { erro: e.message }); }
+  const liga = LIGA.liga(), id = String(corpo.coletiva || '');
+  const col = (liga.coletivas || []).filter(x => x.id === id)[0];
+  if (!col) return responder(res, 404, { erro: 'Essa coletiva não existe.' });
+  const c = liga.clubes[col.sigla];
+  if (!quem.admin && (!c || c.dono !== quem.pessoa)) return responder(res, 403, { erro: 'Só o treinador do time grava essa coletiva.' });
+  if (col.status !== 'aberta') return responder(res, 409, { erro: 'Essa coletiva já foi publicada.' });
+  const tipo = String(corpo.tipo || '').split(';')[0].trim(), ext = EXT_AUDIO[tipo];
+  if (!ext) return responder(res, 415, { erro: 'Formato de áudio não aceito (use webm, ogg ou m4a).' });
+  let buf;
+  try { buf = Buffer.from(String(corpo.dados || ''), 'base64'); } catch (e) { return responder(res, 400, { erro: 'Áudio inválido.' }); }
+  if (!buf.length) return responder(res, 400, { erro: 'Áudio vazio.' });
+  if (buf.length > 1200 * 1024) return responder(res, 413, { erro: 'Áudio grande demais (máximo 1 minuto).' });
+  const nome = col.sigla.replace(/[^\w-]/g, '') + '-' + crypto.randomBytes(9).toString('hex') + '.' + ext;
+  try { fs.mkdirSync(PASTA_AUDIOS, { recursive: true }); fs.writeFileSync(path.join(PASTA_AUDIOS, nome), buf); } catch (e) { log('Não gravei o áudio:', e.message); return responder(res, 500, { erro: 'Não consegui guardar o áudio.' }); }
+  log('Áudio de coletiva:', quem.pessoa, col.sigla, Math.round(buf.length / 1024) + 'KB');
+  responder(res, 201, { ok: true, ref: 'audio/' + nome });
+}
+function ligaAudioGet(res, nome) {
+  if (!/^[\w-]+\.(webm|ogg|m4a)$/.test(nome)) return responder(res, 404, { erro: 'não encontrado' });
+  fs.readFile(path.join(PASTA_AUDIOS, nome), (err, buf) => {
+    if (err) return responder(res, 404, { erro: 'não encontrado' });
+    res.writeHead(200, { 'Content-Type': TIPOS[path.extname(nome)], 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
+    res.end(buf);
+  });
+}
 if (LIGA_AUTO) setInterval(() => { try { LIGA.simularVencidos(); } catch (e) { log('Liga automática:', e.message); } }, 60000).unref();
 
 function historico(res, nome) {
@@ -430,6 +466,8 @@ const servidor = http.createServer((req, res) => {
   if (req.method === 'GET' && p === '/liga/info') return responder(res, 200, { modo: 'servidor', versao: LIGA.versao(), automatico: LIGA_AUTO });
   if (req.method === 'GET' && p === '/liga') return ligaGet(req, res, ip);
   if (req.method === 'POST' && p === '/liga/acao') return ligaAcao(req, res, ip).catch(e => responder(res, 500, { erro: 'falhou' }));
+  if (req.method === 'POST' && p === '/liga/audio') return ligaAudio(req, res, ip).catch(e => responder(res, 500, { erro: 'falhou' }));
+  if (req.method === 'GET' && p.startsWith('/liga/audio/')) return ligaAudioGet(res, p.slice('/liga/audio/'.length));
   if (req.method === 'GET' && (p === '/historico' || p === '/historico/')) return historico(res, '');
   if (req.method === 'GET' && p.startsWith('/historico/')) return historico(res, p.slice('/historico/'.length));
   if (req.method === 'POST' && p === '/comando') return comando(req, res, ip).catch(e => responder(res, 500, { erro: 'falhou' }, CORS));

@@ -10,10 +10,11 @@
   var Sim = noNode ? require('./sim.js') : raiz.LigaSim;
   var LT = noNode ? require('./dados/times.js') : raiz.LigaTimes;
   var V = noNode ? require('./dados/visual.js') : raiz.LigaVisual;
-  var api = fabrica(Sim, LT, V);
+  var COL = noNode ? require('./coletiva.js') : raiz.LigaColetiva;
+  var api = fabrica(Sim, LT, V, COL);
   if (noNode) module.exports = api;
   if (raiz) raiz.LigaGestao = api;
-})(typeof window !== 'undefined' ? window : null, function (Sim, LT, V) {
+})(typeof window !== 'undefined' ? window : null, function (Sim, LT, V, COL) {
   'use strict';
 
   var MOEDA = 'HL$';
@@ -342,7 +343,10 @@
     });
     ofertasDosBots(liga);
   }
-  function noticia(liga, texto) { liga.noticias.push({ rodada: liga.rodadaAtual, texto: texto }); if (liga.noticias.length > 200) liga.noticias.shift(); }
+  function noticia(liga, texto, extra) {
+    var n = { rodada: liga.rodadaAtual, texto: texto }; if (extra) Object.keys(extra).forEach(function (k) { n[k] = extra[k]; });
+    liga.noticias.push(n); if (liga.noticias.length > 200) liga.noticias.shift();
+  }
 
   function tabela(liga) {
     var t = {};
@@ -1454,6 +1458,136 @@
                return (b.vermelhos * 3 + b.amarelos) - (a.vermelhos * 3 + a.amarelos) || a.nome.localeCompare(b.nome); }) };
   }
 
+  // ===================== agenda do time, coletiva do treinador e central de notícias =====================
+  // agenda padrão (automática): coletiva 1 dia antes de cada jogo às 18h; treino segunda, quarta e sexta. O dono muda.
+  function agendaDe(c) {
+    var a = c.agenda || {};
+    return { antes: a.antes == null ? 1 : a.antes, hora: /^\d\d:\d\d$/.test(a.hora || '') ? a.hora : '18:00',
+             treinos: Array.isArray(a.treinos) ? a.treinos.slice() : [1, 3, 5] };
+  }
+  function editarAgenda(liga, sigla, p) {
+    var c = liga.clubes[sigla]; if (!c) return erro('Clube não existe.');
+    p = p || {}; var a = agendaDe(c);
+    if (p.antes !== undefined) { var n = p.antes | 0; if (n < 0 || n > 3) return erro('A coletiva é de 0 a 3 dias antes do jogo.'); a.antes = n; }
+    if (p.hora !== undefined) {
+      var m = /^(\d\d):(\d\d)$/.exec(String(p.hora)); if (!m || +m[1] < 6 || +m[1] > 23 || +m[2] > 59) return erro('Hora da coletiva inválida (entre 06:00 e 23:59).');
+      a.hora = m[0];
+    }
+    if (p.treinos !== undefined) {
+      if (!Array.isArray(p.treinos)) return erro('Dias de treino inválidos.');
+      var t = []; p.treinos.forEach(function (d) { d = d | 0; if (d >= 0 && d <= 6 && t.indexOf(d) < 0) t.push(d); });
+      a.treinos = t.sort();
+    }
+    c.agenda = a;
+    return { ok: true, agenda: clone(a) };
+  }
+  function partesLocais(ms, off) { var d = new Date(ms + off * 60000); return { a: d.getUTCFullYear(), m: d.getUTCMonth(), d: d.getUTCDate(), dia: d.getUTCDay() }; }
+  function proximoJogoDe(liga, sigla) {
+    return liga.jogos.filter(function (j) { return !j.placar && (j.casa === sigla || j.fora === sigla); })
+      .sort(function (x, y) { return Date.parse(x.inicio) - Date.parse(y.inicio); })[0] || null;
+  }
+  // os próximos dias do time: jogos, coletivas e treinos, em ordem
+  function agendaTime(liga, sigla, agoraMs, dias) {
+    var c = liga.clubes[sigla]; if (!c) return [];
+    agoraMs = agoraMs || Date.now(); dias = dias || 7;
+    var off = parseFuso(liga.config.fuso), a = agendaDe(c), fim = agoraMs + dias * 86400000, ev = [], diasJogo = {};
+    var hm = a.hora.split(':');
+    liga.jogos.forEach(function (j) {
+      if (j.placar || (j.casa !== sigla && j.fora !== sigla)) return;
+      var t = Date.parse(j.inicio); if (t > fim + a.antes * 86400000) return;
+      var adv = liga.clubes[j.casa === sigla ? j.fora : j.casa], p = partesLocais(t, off);
+      diasJogo[p.a + '-' + p.m + '-' + p.d] = 1;
+      if (t >= agoraMs && t <= fim) ev.push({ tipo: 'jogo', quando: j.inicio, texto: (j.casa === sigla ? 'Jogo em casa contra o ' : 'Jogo fora contra o ') + (adv ? adv.nome : '?'), jogoId: j.id });
+      var tc = Date.UTC(p.a, p.m, p.d - a.antes, +hm[0], +hm[1]) - off * 60000;
+      if (tc >= agoraMs && tc <= fim) ev.push({ tipo: 'coletiva', quando: new Date(tc).toISOString(), texto: 'Coletiva antes do jogo contra o ' + (adv ? adv.nome : '?'), jogoId: j.id });
+    });
+    for (var k = 0; k <= dias; k++) {
+      var p = partesLocais(agoraMs + k * 86400000, off);
+      if (a.treinos.indexOf(p.dia) < 0 || diasJogo[p.a + '-' + p.m + '-' + p.d]) continue;
+      var tt = Date.UTC(p.a, p.m, p.d, 10, 0) - off * 60000;
+      if (tt + 8 * 3600000 >= agoraMs) ev.push({ tipo: 'treino', quando: new Date(tt).toISOString(), texto: 'Dia de treino' });
+    }
+    return ev.sort(function (x, y) { return Date.parse(x.quando) - Date.parse(y.quando); });
+  }
+  // o que o repórter sabe do time na hora da coletiva
+  function contextoColetiva(liga, sigla) {
+    var c = liga.clubes[sigla], tab = tabela(liga), i = 0;
+    while (i < tab.length && tab[i].sigla !== sigla) i++;
+    var l = tab[i] || { j: 0, pts: 0, gc: 0, forma: [] }, lider = tab[0], dif = lider ? lider.pts - l.pts : 0;
+    var d = { time: c.nome, jogos: l.j, posicao: i + 1, posicaoTxt: (i + 1) + 'º lugar', pts: l.pts, gc: l.gc,
+              distLiderTxt: dif === 0 ? 'colado no líder' : 'a ' + dif + (dif === 1 ? ' ponto' : ' pontos') + ' do líder',
+              ultimos: tab.length > 3 && i >= tab.length - 2, ultimo: l.forma[l.forma.length - 1] || '' };
+    var feitos = liga.jogos.filter(function (j) { return j.placar && (j.casa === sigla || j.fora === sigla); })
+      .sort(function (x, y) { return Date.parse(y.inicio) - Date.parse(x.inicio); });
+    if (feitos[0]) {
+      var u = feitos[0], casa = u.casa === sigla, outro = liga.clubes[casa ? u.fora : u.casa];
+      d.ultimoPlacar = (casa ? u.placar[0] + ' x ' + u.placar[1] : u.placar[1] + ' x ' + u.placar[0]) + ' contra o ' + (outro ? outro.nome : '?');
+    }
+    var prox = proximoJogoDe(liga, sigla);
+    if (prox) {
+      var emCasa = prox.casa === sigla, adv = liga.clubes[emCasa ? prox.fora : prox.casa], k = 0;
+      while (k < tab.length && tab[k].sigla !== adv.sigla) k++;
+      d.adversario = adv.nome; d.mando = emCasa ? 'casa' : 'fora';
+      d.estadio = (liga.clubes[prox.casa].estadio && liga.clubes[prox.casa].estadio.nome) || 'estádio';
+      d.dia = COL ? COL.DIAS[partesLocais(Date.parse(prox.inicio), parseFuso(liga.config.fuso)).dia] : '';
+      d.dia = d.dia ? d.dia.charAt(0).toUpperCase() + d.dia.slice(1) : 'No próximo jogo';
+      if (tab[k] && tab[k].j) {
+        d.advPosicao = k + 1; d.advPosicaoTxt = (k + 1) + 'º lugar';
+        var f = tab[k].forma, v = f.filter(function (x) { return x === 'V'; }).length;
+        if (f.length >= 2) d.advForma = v + (v === 1 ? ' vitória' : ' vitórias') + ' em ' + f.length;
+      }
+    }
+    var mach = c.elenco.filter(function (j) { return j.lesao > 0; }), cans = c.elenco.filter(function (j) { return !(j.lesao > 0) && j.energia < 55; });
+    d.machucados = mach.length; d.machucadosTxt = mach.length === 1 ? mach[0].nome : mach.length + ' jogadores (' + mach.slice(0, 3).map(function (j) { return j.nome; }).join(', ') + ')';
+    d.cansados = cans.length; d.cansadosTxt = cans.slice(0, 3).map(function (j) { return j.nome; }).join(', ');
+    var art = estatisticasJogadores(liga).artilharia.filter(function (x) { return x.sigla === sigla; })[0];
+    if (art) { d.artilheiro = art.nome; d.artilheiroGols = art.gols; }
+    var pr = c.elenco.filter(function (j) { return j.pessoa; })[0]; if (pr) d.pessoaReal = pr.nome;
+    var cap = c.funcoes && c.funcoes.capitao && c.elenco.filter(function (j) { return j.id === c.funcoes.capitao; })[0]; if (cap) d.capitao = cap.nome;
+    var melhor = c.elenco.filter(function (j) { return Sim.normalizarPos(j.pos) !== 'GOL'; }).sort(function (a, b) { return geral(b) - geral(a); })[0];
+    if (melhor && !art) d.destaque = melhor.nome;
+    return d;
+  }
+  // abre (ou devolve a que já está aberta) a coletiva do time pro próximo jogo
+  function abrirColetiva(liga, sigla, agoraIso) {
+    var c = liga.clubes[sigla]; if (!c) return erro('Clube não existe.');
+    if (!COL) return erro('A coletiva não carregou (falta o coletiva.js).');
+    liga.coletivas = liga.coletivas || [];
+    var prox = proximoJogoDe(liga, sigla), chave = prox ? prox.id : 'T' + liga.temporada + '-R' + liga.rodadaAtual + '-livre';
+    var ja = liga.coletivas.filter(function (x) { return x.sigla === sigla && x.chave === chave; })[0];
+    if (ja) return { ok: true, coletiva: ja, nova: false };
+    var ctx = contextoColetiva(liga, sigla), semente = liga.temporada + '|' + sigla + '|' + chave;
+    var col = { id: 'COL-' + sigla + '-' + COL.hash(semente).toString(36), sigla: sigla, chave: chave, rodada: liga.rodadaAtual,
+                jogoId: prox ? prox.id : null, adversario: ctx.adversario || '', reporter: COL.reporter(semente),
+                criada: agoraIso && !isNaN(Date.parse(agoraIso)) ? new Date(Date.parse(agoraIso)).toISOString() : new Date().toISOString(),
+                status: 'aberta', perguntas: COL.perguntas(ctx, semente, 4).map(function (q) { return { tema: q.tema, texto: q.texto, resposta: null }; }) };
+    liga.coletivas.push(col);
+    while (liga.coletivas.length > 120) liga.coletivas.shift();
+    return { ok: true, coletiva: col, nova: true };
+  }
+  var REF_AUDIO = /^(audio\/[\w-]{1,80}\.(webm|ogg|m4a)|local:[\w-]{4,80})$/;
+  function acharColetiva(liga, sigla, id) { return (liga.coletivas || []).filter(function (x) { return x.id === id && x.sigla === sigla; })[0] || null; }
+  function responderColetiva(liga, sigla, id, i, p) {
+    var col = acharColetiva(liga, sigla, String(id || '')); if (!col) return erro('Essa coletiva não existe.');
+    if (col.status !== 'aberta') return erro('Essa coletiva já foi publicada.');
+    i = i | 0; var q = col.perguntas[i]; if (!q) return erro('Essa pergunta não existe.');
+    p = p || {};
+    var texto = String(p.texto || '').replace(/[<>]/g, '').replace(/[ \t]+/g, ' ').trim().slice(0, 600);
+    var audio = String(p.audio || ''); if (audio && !REF_AUDIO.test(audio)) return erro('Áudio inválido.');
+    if (!texto && !audio) return erro('Escreva a resposta ou grave o áudio.');
+    q.resposta = { texto: texto, audio: audio };
+    return { ok: true, coletiva: col };
+  }
+  function publicarColetiva(liga, sigla, id) {
+    var c = liga.clubes[sigla], col = acharColetiva(liga, sigla, String(id || '')); if (!c || !col) return erro('Essa coletiva não existe.');
+    if (col.status !== 'aberta') return erro('Essa coletiva já foi publicada.');
+    var resp = col.perguntas.filter(function (q) { return q.resposta; });
+    if (!resp.length) return erro('Responda pelo menos uma pergunta antes de publicar.');
+    col.perguntas = resp; col.status = 'publicada'; col.temAudio = resp.some(function (q) { return q.resposta.audio; });
+    noticia(liga, COL.manchete(col, c.nome), { tipo: 'coletiva', sigla: sigla, ref: col.id });
+    return { ok: true, coletiva: col };
+  }
+
   // ===================== resumo pra tela =====================
   function resumoClube(liga, sigla) {
     var c = liga.clubes[sigla]; if (!c) return null;
@@ -1494,6 +1628,7 @@
     responderEntrada: responderEntrada, responderComoJogador: responderComoJogador, pendenciasDe: pendenciasDe, editarIdentidade: editarIdentidade,
     renovarContrato: renovarContrato, precoPedido: precoPedido, comissao: comissao, custoEmprestimo: custoEmprestimo, melhores11: melhores11,
     fazerProposta: fazerProposta, melhorarProposta: melhorarProposta, responderProposta: responderProposta, cancelarProposta: cancelarProposta,
-    metas: metas, editarTreinador: editarTreinador, proximaRodada: proximaRodada, simularJogo: simularJogo, prepararJogador: prepararJogador
+    metas: metas, editarTreinador: editarTreinador, agendaDe: agendaDe, editarAgenda: editarAgenda, agendaTime: agendaTime,
+    contextoColetiva: contextoColetiva, abrirColetiva: abrirColetiva, responderColetiva: responderColetiva, publicarColetiva: publicarColetiva, proximoJogoDe: proximoJogoDe, proximaRodada: proximaRodada, simularJogo: simularJogo, prepararJogador: prepararJogador
   };
 });

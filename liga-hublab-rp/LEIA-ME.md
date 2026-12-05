@@ -413,3 +413,14 @@ No menu do painel, "Entrar com outra conta": cria uma conta nova (nome, @ e como
 3. **Meu jogador**: tudo pela imagem. 7 tons de pele, 6 formatos de rosto, 4 olhos, 4 narizes, barba, 17 cabelos, cor do cabelo, 31 acessórios com o desenho de cada um (brinco de cruz, corrente, boné, óculos, colar só fora de campo e outros). Vagas: 3 grátis e mais 3 pagas; a cobrança está desligada no teste. Botão "Ver meu jogador em 3D" mostra o boneco girando, com a foto ou o rosto aplicado.
 4. **Artes pra postar** (no Escalação, pra quem é dono, e no Meu jogador, pra quem está num time): contratação, convocação e escalação, em 6 estilos (noite de luta, diagonal, neon, clássico, ouro, claro) e 3 tamanhos (feed, story, quadrado), nas cores do time, com escudo, nome e número certos. "Tirar o fundo da foto" recorta o jogador ali mesmo no aparelho, de graça. Nada é postado.
 5. **Treino**: bolinhas grandes com os treinos que sobram, cada treino com desenho, o que sobe, quem treina e quanto cansa, o resultado do último treino na tela e a tabela de energia e ritmo, com os cansados em destaque.
+
+## Central de notícias e coletivas (05/12, noite)
+
+- **Aba Notícias** (todo perfil vê): manchetes com filtro (resultado, mercado, departamento médico, base, coletiva), resumo da liga (ponta da tabela, artilheiro, últimos resultados, próximos jogos) e as coletivas publicadas.
+- **Agenda do time**: monta sozinha pelos jogos. Padrão: coletiva na véspera às 18h e treino seg/qua/sex às 10h. O dono muda na aba Notícias (dia da coletiva, hora e dias de treino).
+- **Coletiva**: o dono abre a coletiva do próximo jogo. O repórter faz 4 perguntas (campeonato, próximo jogo, time, jogador), montadas com os dados da liga, sem IA paga. "Ouvir pergunta" usa a voz do navegador (grátis). O treinador responde escrevendo ou gravando a própria voz (até 1 minuto). Publicada, vira manchete.
+- **Clipe**: "Assistir" passa a cena da entrevista com a pergunta falada e a resposta (o áudio gravado ou a voz do navegador lendo o texto). "Baixar clipe" grava um vídeo .webm no aparelho (Chrome ou Edge no computador). No arquivo, a pergunta aparece como legenda, porque o navegador não deixa gravar a voz dele.
+- **Nada vai pra rede social daqui.** Postar no perfil de notícias da liga fica pra quando o organizador liberar.
+- **Onde fica o áudio**: na liga do aparelho, no próprio navegador (IndexedDB). Na liga do servidor, na pasta `servidor/dados-servidor/audios`, com nome sorteado; só o dono do time (ou quem organiza) grava, e só enquanto a coletiva está aberta.
+- **No jogo 3D**: no intervalo, a TV mostra as últimas manchetes da liga, com as coletivas primeiro.
+- Teste: `node teste/teste-coletiva.js`.

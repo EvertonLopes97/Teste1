@@ -74,7 +74,8 @@ function Contas(arq) {
 const TIME = ['escalar', 'mudarTatica', 'treinar', 'passarFicha', 'definirFuncao', 'peneira', 'promoverBase', 'dispensarBase',
   'darVitamina', 'comprarLivre', 'venderParaLiga', 'anunciar', 'comprarAnunciado', 'fazerProposta', 'melhorarProposta',
   'cancelarProposta', 'responderProposta', 'renovarContrato', 'responderEntrada', 'melhorarEstadio', 'personalizarEstadio',
-  'editarClube', 'editarIdentidade', 'editarTreinador', 'mudarNumero', 'cancelarNumero', 'rescindir'];
+  'editarClube', 'editarIdentidade', 'editarTreinador', 'mudarNumero', 'cancelarNumero', 'rescindir',
+  'editarAgenda', 'abrirColetiva', 'responderColetiva', 'publicarColetiva'];
 const PESSOA = ['editarJogador', 'responderComoJogador', 'pedirEntrada', 'treinarMeuJogador', 'responderNumero'];
 const ESPECIAIS = ['criarMeuJogador', 'substituirTime', 'passarTime', 'simularJogo', 'configurarLiga'];
 const ACOES = TIME.concat(PESSOA, ESPECIAIS);
@@ -99,6 +100,7 @@ function LigaServidor(op) {
       const c = liga.clubes[String(args[0] || '')];
       if (!c) return 'Time não encontrado.';
       if (!quem.admin && c.dono !== quem.pessoa) return 'Esse time é de ' + (c.dono || 'ninguém') + '. Só o dono mexe nele.';
+      if (fn === 'abrirColetiva') args.length = 1; // a hora da coletiva é sempre a do servidor
       return null;
     }
     if (PESSOA.indexOf(fn) >= 0) { args[0] = quem.pessoa; return null; }
@@ -151,6 +153,7 @@ function resumoResultado(r) {
   ['subiu', 'valor', 'pontos', 'pronto', 'falta', 'cartasNovas', 'esperando', 'entrou', 'placar', 'dono', 'clube', 'faltam'].forEach(k => { if (r[k] !== undefined) o[k] = r[k]; });
   if (r.entrada) o.entrada = { entrou: !!r.entrada.entrou, esperando: !!r.entrada.esperando };
   if (r.jogador && r.jogador.nome) o.jogador = { nome: r.jogador.nome };
+  if (r.coletiva && r.coletiva.id) o.coletiva = { id: r.coletiva.id, status: r.coletiva.status };
   return o;
 }
 
