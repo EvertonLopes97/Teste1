@@ -16,12 +16,28 @@ Tudo aqui é arquivo. Nada foi publicado, nada subiu pro site nem pro seu servid
 - **Gestão estilo Top Eleven** (`liga.js`, só o motor por enquanto): caixa, ingresso, prêmio, salário, compra e venda, estádio com setores e personalização, amistoso aceito pelos dois clubes, cansaço, lesão, vitamina, time de fantasia com cartas compradas com fichas virtuais.
 - **Times por estado**, com nome provisório que você troca à vontade: TRB (MG), GAR (SP), MAR (RJ), DEN (BA), FRE (PE), CHI (RS), PIN (PR), PEQ (GO).
 
+### Segunda parte da V2
+
+- **Substituição de verdade**: o treinador pede, o árbitro para o jogo na próxima bola parada (ou para com a bola no pé, se demorar), aparece a placa com quem sai e quem entra, o jogador vai até a linha lateral, o outro entra correndo pra posição, e o jogo volta. No 3D quem entra chega com o corpo dele (cabelo, número, chuteira).
+- **Formação do seu jeito**: no painel do treinador, escolha 4-4-2, 4-3-3 ou 3-5-2, ou arraste cada jogador no campinho (ou clique e use as setas). Aperte Aplicar no jogo.
+- **Overall (OVR)**: aparece no cartão do jogador, no campinho da formação e na lista de troca. É o mesmo número no jogo e na gestão da liga.
+- **Entrevista**: no intervalo e no fim, o repórter chama quem fez o gol (empate, virada, abriu o placar), o goleiro que pegou tudo ou o melhor em campo. Quem é o jogador escolhe uma das 3 respostas ou escreve a dele. Em 30 segundos sem resposta vai a automática. No intervalo sem pausa, o jogo espera a entrevista.
+- **Primeira liga gerada, depois gente de verdade**: todos os times e jogadores começam gerados. Depois, um amigo cria o time dele e entra no lugar de um gerado (`substituirTime`, precisa do @ do time). Jogador de verdade entra no lugar de um gerado da mesma posição (`substituirJogador`).
+- **Seguidores viram jogadores, só com autorização**: você posta um chamado, quem comentar ou mandar o nome autorizando entra na fila (`inscreverSeguidor`, exige o ok da pessoa e o @) e o `usarInscritos` espalha a fila pelos times. Ninguém entra sem ter topado, e nada é puxado da sua lista de seguidores.
+- **Calendário proposto**: começa sábado 19/12, rodadas às quartas e sábados às 20h (horário de Brasília), 4 jogos em sequência (20h00, 20h31, 21h02, 21h33), ida e volta, última rodada 03/02. Fica fora do horário da Acadepol. Você muda em `CONFIG_PADRAO` (`inicio`, `dias`, `hora`) no `liga.js`.
+
+### Sua voz na narração (plano, ainda não ligado)
+
+O Voice Studio do seu PC é o VoiceStudio que já faz a voz dos canais (fica em `http://127.0.0.1:3900`, com o seu perfil de voz). Como o jogo é igual pra todo mundo com a mesma semente, dá pra gerar a narração antes: a página exporta as falas da partida, uma ferramenta passa cada fala no VoiceStudio e salva os áudios, e o jogo toca esses áudios no lugar da voz do navegador. Nada disso mexe no Video Studio nem no painel dos canais. Fica pra próxima atualização.
+
 ### O que ainda é marcador (não está pronto)
 
 - Painel de gestão na tela (comprar, vender, melhorar estádio): o motor existe em `liga.js`, a tela ainda não.
 - Calendário de rodadas, intervalo e partida de amistoso no servidor ao vivo.
 - Patrocinadores: os nomes são de mentira ("Seu anúncio aqui", "Patrocinador oficial"). Troque em `window.LIGA_PATROCINIOS` quando fechar.
-- Narração com a sua voz do Voice Studio: as falas estão prontas pra gravar, falta ligar o áudio.
+- Narração com a sua voz do VoiceStudio: plano acima, falta ligar o áudio.
+- Entrevista ao vivo no servidor, cada jogador respondendo com o próprio código: hoje responde quem está assistindo no navegador.
+- Tela de inscrição de seguidor e de troca de time: o motor existe em `liga.js`, a tela ainda não.
 - Rosto 3D moldado a partir da foto: hoje a foto vai no rosto do boneco, o formato da cabeça ainda é o padrão.
 - Instagram dos times, jogadores e notícias da liga: só plano. Criar conta e postar é com você.
 
@@ -34,13 +50,15 @@ Tudo aqui é arquivo. Nada foi publicado, nada subiu pro site nem pro seu servid
 | `visao3d.js` | O 3D novo: jogadores, estádio, torcida, refletores, placas de LED, telão. |
 | `narrador.js` | As falas prontas da narração (dá pra listar todas pra gravar com voz própria). |
 | `painel-jogo.js` | Notas dos jogadores e estatísticas ao vivo. |
-| `liga.js` | Gestão da liga: dinheiro, estádio, mercado, amistoso, lesão, fantasia. |
+| `liga.js` | Gestão da liga: dinheiro, estádio, mercado, amistoso, lesão, fantasia, calendário, troca de gerado por gente de verdade. |
+| `entrevista.js` | Perguntas do repórter e respostas prontas do intervalo e do fim. |
 | `dados/visual.js` | Rosto, cabelo, uniforme e escudo desenhados. |
 | `sim.js` | O motor da partida. O mesmo arquivo roda no navegador e no servidor. |
 | `dados/times.js` | Os 8 times provisórios (um por estado), com 20 jogadores cada. |
 | `servidor/servidor.js` | Servidor dos jogos ao vivo, pro seu servidor 24h. |
 | `servidor/*.exemplo.json` | Modelos dos códigos dos treinadores e da lista de jogadores da torcida. |
 | `teste/teste-sim.js` | 7 testes do motor. |
+| `teste/teste-liga.js` | 5 testes da liga, do overall e da entrevista. |
 | `teste/teste-forca.js` | Roda vários jogos e mostra quanto o favorito ganha e quanto dá zebra. |
 
 ## Jeito 1: abrir no computador (mais fácil)
@@ -174,6 +192,7 @@ Outros parâmetros do link: `casa=` e `fora=` (siglas), `n=` (11, 7 ou 5), `dura
 
 ```
 node teste/teste-sim.js
+node teste/teste-liga.js
 node teste/teste-forca.js
 ```
 

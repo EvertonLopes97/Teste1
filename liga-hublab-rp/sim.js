@@ -100,6 +100,14 @@
     for (var i = 0; i < CHAVES_ATR.length; i++) a[CHAVES_ATR[i]] = clamp(Math.round(base[i] + r() * 24 - 12), 30, 95);
     return a;
   }
+  // overall (OVR) de 1 a 99: pesa o que importa em cada posição. É o mesmo número no jogo e no RP (liga.js usa este).
+  var PESOS_OVR = { GOL: [0.1, 0.1, 0, 0, 0.1, 0.7], ZAG: [0.15, 0.15, 0.05, 0.05, 0.6, 0], LAT: [0.3, 0.2, 0.05, 0.15, 0.3, 0],
+                    VOL: [0.15, 0.3, 0.1, 0.1, 0.35, 0], MEI: [0.15, 0.35, 0.2, 0.3, 0, 0], ATA: [0.25, 0.1, 0.4, 0.25, 0, 0] };
+  function overall(atr, pos) {
+    var w = PESOS_OVR[normalizarPos(pos)], g = 0;
+    for (var i = 0; i < CHAVES_ATR.length; i++) g += (atr[CHAVES_ATR[i]] || 0) * w[i];
+    return clamp(Math.round(g), 1, 99);
+  }
   function normalizarJogador(j, numeroPadrao) {
     j = j || {};
     var nome = String(j.nome || 'Jogador').replace(/\s+/g, ' ').trim().slice(0, 40) || 'Jogador';
@@ -117,7 +125,7 @@
       nome: nome, pos: pos, numero: numero,
       img: j.img ? String(j.img) : '',
       alt: j.alt ? String(j.alt).slice(0, 300) : '',
-      criado: !!j.criado, atr: atr,
+      criado: !!j.criado, atr: atr, ovr: overall(atr, pos),
       visual: copiaSimples(j.visual), idade: parseInt(j.idade, 10) || 0
     };
   }
@@ -212,7 +220,8 @@
     var bola = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
     var st = {
       tick: 0, fase: 'parado', reinicio: null, timer: 0, dono: -1, ultimoToque: 0, chute: null, passe: null,
-      placar: [0, 0], segundoTempo: false, fim: false, saidaInicial: rng() < 0.5 ? 0 : 1
+      placar: [0, 0], segundoTempo: false, fim: false, saidaInicial: rng() < 0.5 ? 0 : 1,
+      troca: null, trocasPendentes: []
     };
     var eventos = [], frames = [], comandosAplicados = [], fila = [];
     var stats = [novoStats(), novoStats()];
@@ -235,7 +244,7 @@
     // ----- narração (texto em português, com variações fixas por tick para não mexer no sorteio do jogo) -----
     function escolher(lista) { return lista[st.tick % lista.length]; }
     var PRIO = { gol: 3, defesa: 2, espalmada: 2, trave: 2, penalti: 2, intervalo: 2, fim: 2, inicio: 2,
-                 chute_fora: 1, bloqueio: 1, desarme: 1, falta: 1, escanteio: 1, substituicao: 1, mentalidade: 1, tatica: 1, estreia: 1,
+                 chute_fora: 1, bloqueio: 1, desarme: 1, falta: 1, escanteio: 1, substituicao: 2, aviso_troca: 1, mentalidade: 1, tatica: 1, estreia: 1,
                  lateral: 0, tiro_de_meta: 0, interceptacao: 0, passe: 0 };
     var ADJ = { defensivo: 'mais fechado', equilibrado: 'equilibrado', ofensivo: 'pra frente' };
     function texto(tipo, d) {
@@ -269,8 +278,10 @@
         case 'mentalidade': return 'O treinador do ' + tm.nome + ' manda o time jogar ' + ADJ[d.mentalidade] + '.';
         case 'tatica':
           if (d.chave === 'formacao') return 'O ' + tm.nome + ' muda o desenho pro ' + d.valor + '.';
+          if (d.chave === 'posicoes') return 'O treinador do ' + tm.nome + ' mexe no posicionamento: cada jogador num lugar novo do campo.';
           return 'O treinador do ' + tm.nome + ' muda a ' + NOME_TATICA[d.chave] + ': agora é ' + (NOME_VALOR[d.valor] || d.valor) + '.';
         case 'substituicao': return 'Substituição no ' + tm.nome + ': sai ' + outro + ', entra ' + nome + '.';
+        case 'aviso_troca': return 'O árbitro para o jogo: vai ter substituição no ' + tm.nome + '. ' + nome + ' vai sair pra entrada de ' + outro + '.';
       }
       return '';
     }
@@ -821,13 +832,26 @@
         comandosAplicados.push({ tick: st.tick, time: tm, formacao: cmd.formacao });
         evento('tatica', { time: tm, chave: 'formacao', valor: cmd.formacao });
       }
+      if (Array.isArray(cmd.posicoes) && cmd.posicoes.length === n) {
+        var ok = cmd.posicoes.every(function (q) { return Array.isArray(q) && isFinite(q[0]) && isFinite(q[1]); });
+        if (ok) {
+          T.slots = T.slots.map(function (sl, k) {
+            var q = cmd.posicoes[k];
+            return k === 0 ? [sl[0], clamp(+q[0], 0.02, 0.12), clamp(+q[1], 0.35, 0.65)] : [sl[0], clamp(+q[0], 0.08, 0.85), clamp(+q[1], 0.04, 0.96)];
+          });
+          T.formacao = 'personalizada'; mudou = true;
+          comandosAplicados.push({ tick: st.tick, time: tm, posicoes: T.slots.map(function (sl) { return [sl[1], sl[2]]; }) });
+          evento('tatica', { time: tm, chave: 'posicoes', valor: 'personalizada' });
+        }
+      }
       if (mudou) return true;
       if (cmd.substituir) {
         var sai = parseInt(cmd.substituir.sai, 10), entra = parseInt(cmd.substituir.entra, 10);
         if (!(sai >= 0 && sai < n) || !(entra >= 0 && entra < T.reservas.length) || T.subs >= 5) return false;
-        var saiu = T.escalacao[sai], entrou = T.reservas[entra];
-        T.escalacao[sai] = entrou; T.reservas.splice(entra, 1); T.saíram.push(saiu); T.subs++;
-        evento('substituicao', { time: tm, idx: tm * n + sai, nome: entrou.nome, outro: saiu.nome, criado: entrou.criado });
+        // a troca não é na hora: o árbitro para o jogo, quem sai vai até a linha e quem entra corre pra posição
+        var jaPedido = st.trocasPendentes.concat(st.troca ? st.troca.lista : []).some(function (x) { return x.tm === tm && (x.sai === sai || x.entraId === T.reservas[entra].id); });
+        if (jaPedido || T.subs + st.trocasPendentes.filter(function (x) { return x.tm === tm; }).length >= 5) return false;
+        st.trocasPendentes.push({ tm: tm, sai: sai, entraId: T.reservas[entra].id, desde: st.tick });
         comandosAplicados.push({ tick: st.tick, time: tm, substituir: { sai: sai, entra: entra } });
         return true;
       }
@@ -837,6 +861,54 @@
       while (agendados.length && agendados[0].tick <= st.tick) fila.push(agendados.shift());
       var f = fila; fila = [];
       for (var i = 0; i < f.length; i++) executarComando(f[i]);
+    }
+
+    // ----- substituição com o jogo parado -----
+    var BANCO = [0, MH + 1.6];
+    function podeComecarTroca() {
+      if (!st.trocasPendentes.length || st.troca || st.fim) return false;
+      if (st.fase === 'parado' && st.reinicio && !st.reinicio.busca) return true;   // bola parada: hora certa
+      var esperou = st.tick - st.trocasPendentes[0].desde;
+      return esperou > 250 && st.dono >= 0 && bola.z < 0.3;                       // demorou: o árbitro para com a bola no pé
+    }
+    function comecarTroca() {
+      var lista = st.trocasPendentes.splice(0);
+      lista.forEach(function (x) { x.etapa = 'sai'; x.t = 0; x.i = x.tm * n + x.sai; });
+      st.troca = { lista: lista, fasePrev: st.fase, t: 0 };
+      st.fase = 'troca'; bola.vx = 0; bola.vy = 0; bola.vz = 0;
+      lista.forEach(function (x) {
+        var T = times[x.tm], ent = T.reservas.filter(function (r) { return r.id === x.entraId; })[0];
+        evento('aviso_troca', { time: x.tm, idx: x.i, nome: T.escalacao[x.sai].nome, outro: ent ? ent.nome : '' });
+      });
+    }
+    function tratarTroca() {
+      var tr = st.troca; tr.t += DT;
+      var andando = {};
+      tr.lista.forEach(function (x) {
+        var p = jog[x.i], T = times[x.tm]; x.t += DT; andando[x.i] = true;
+        if (x.etapa === 'sai') {
+          mover(p, BANCO[0] + (x.tm ? 1.2 : -1.2), BANCO[1], 0);
+          if (hyp(p.x - BANCO[0], p.y - BANCO[1]) < 2 || x.t > 9) {
+            var k = -1; T.reservas.forEach(function (r, q) { if (r.id === x.entraId) k = q; });
+            if (k < 0) { x.etapa = 'fim'; return; }
+            var saiu = T.escalacao[x.sai], entrou = T.reservas[k];
+            T.escalacao[x.sai] = entrou; T.reservas.splice(k, 1); T.saíram.push(saiu); T.subs++;
+            p.x = BANCO[0] + (x.tm ? 1.2 : -1.2); p.y = BANCO[1]; p.vx = 0; p.vy = 0;
+            evento('substituicao', { time: x.tm, idx: x.i, nome: entrou.nome, outro: saiu.nome, criado: entrou.criado });
+            x.etapa = 'entra'; x.t = 0;
+          }
+        } else if (x.etapa === 'entra') {
+          var alvo = posicaoBase(p);
+          mover(p, alvo[0], alvo[1], 1);
+          if (hyp(p.x - alvo[0], p.y - alvo[1]) < 3 || x.t > 7) x.etapa = 'fim';
+        }
+      });
+      for (var i = 0; i < jog.length; i++) if (!andando[i]) mover(jog[i], jog[i].x, jog[i].y, 0);
+      if (st.dono >= 0) { var dn = jog[st.dono]; bola.x = dn.x + dn.fx * 0.5; bola.y = dn.y + dn.fy * 0.5; }
+      if (tr.lista.every(function (x) { return x.etapa === 'fim'; }) && tr.t > 1.5) {
+        if (st.fase === 'troca') st.fase = tr.fasePrev;
+        st.troca = null;
+      }
     }
 
     // ----- frame -----
@@ -875,7 +947,9 @@
       if (st.fim) return gravarFrame();
       st.tick++;
       aplicarComandos();
-      if (st.fase === 'parado' && st.reinicio && st.reinicio.busca) tratarBusca();
+      if (!st.troca && podeComecarTroca()) comecarTroca();
+      if (st.troca) tratarTroca();
+      else if (st.fase === 'parado' && st.reinicio && st.reinicio.busca) tratarBusca();
       else if (st.fase === 'parado') {
         for (var i = 0; i < jog.length; i++) { var a = alvoReinicio(jog[i]); mover(jog[i], a[0], a[1], a[2]); }
         st.timer -= DT;
@@ -906,15 +980,16 @@
         versao: VERSAO, n: n, campo: C, semente: semente, duracaoSeg: duracaoSeg, totalTicks: totalTicks,
         times: times.map(function (T) {
           return { nome: T.nome, sigla: T.sigla, cores: T.cores, formacao: T.formacao, mentalidade: T.mentalidade, subs: T.subs, estadio: T.estadio, uniforme: T.uniforme, cidade: T.cidade, estado: T.estado,
-                   pressao: T.pressao, estiloPasse: T.estiloPasse, linha: T.linha, insta: T.insta,
+                   pressao: T.pressao, estiloPasse: T.estiloPasse, linha: T.linha, insta: T.insta, slots: T.slots.map(function (x) { return x.slice(); }),
                    escalacao: T.escalacao.map(copiaJog), reservas: T.reservas.map(copiaJog) };
         })
       };
     }
-    function copiaJog(j) { return { id: j.id, nome: j.nome, pos: j.pos, numero: j.numero, img: j.img, alt: j.alt, criado: j.criado, atr: j.atr, visual: j.visual, idade: j.idade }; }
+    function copiaJog(j) { return { id: j.id, nome: j.nome, pos: j.pos, numero: j.numero, img: j.img, alt: j.alt, criado: j.criado, atr: j.atr, ovr: j.ovr, visual: j.visual, idade: j.idade }; }
     function estado() {
       var tot = stats[0].posseTicks + stats[1].posseTicks || 1;
       return { tick: st.tick, minuto: minutoAtual(), relogio: relogio(), placar: st.placar.slice(), fase: st.fase, fim: st.fim,
+               trocando: !!st.troca, trocasPendentes: st.trocasPendentes.length,
                dono: st.dono, segundoTempo: st.segundoTempo, buscando: !!(st.reinicio && st.reinicio.busca && !st.reinicio.carrega),
                posse: [Math.round(stats[0].posseTicks / tot * 100), Math.round(stats[1].posseTicks / tot * 100)] };
     }
@@ -961,7 +1036,7 @@
 
   return {
     VERSAO: VERSAO, DT: DT, CAMPOS: CAMPOS, FORMACOES: FORMACOES, POSICOES: POSICOES, NOME_POSICAO: NOME_POSICAO,
-    MENTALIDADES: MENTALIDADES, TATICAS: TATICAS, mulberry32: mulberry32, hashTexto: hashTexto, atributosPadrao: atributosPadrao,
+    MENTALIDADES: MENTALIDADES, TATICAS: TATICAS, FORMACOES: FORMACOES, overall: overall, mulberry32: mulberry32, hashTexto: hashTexto, atributosPadrao: atributosPadrao,
     normalizarPos: normalizarPos, normalizarJogador: normalizarJogador, criarPartida: criarPartida, simularCompleta: simularCompleta
   };
 });

@@ -103,6 +103,18 @@
   .btn-tela-cheia { position: absolute; right: .6rem; bottom: .6rem; background: rgba(0,0,0,.7); color: #fff; border: 1px solid rgba(255,255,255,.5); border-radius: .4rem; padding: .3rem .6rem; font: inherit; cursor: pointer; }
   .palco:fullscreen { aspect-ratio: auto; width: 100vw; height: 100vh; border-radius: 0; border: 0; }
   body.tela-grande .palco { position: fixed; inset: 0; z-index: 50; aspect-ratio: auto; width: 100vw; height: 100vh; border-radius: 0; }
+  .tv-sub { position: absolute; left: .8rem; bottom: 3.2rem; background: rgba(11,18,32,.92); color: #fff; border-radius: .4rem; padding: .4em .8em; font-weight: 700; font-size: clamp(.7rem, 1.5vw, 1rem); border-left: .35rem solid #22c55e; pointer-events: none; display: grid; gap: .15em; }
+  .tv-sub[hidden] { display: none; }
+  .tv-sub .sai { color: #f87171; } .tv-sub .entra { color: #4ade80; }
+  .tv-entrevista { position: absolute; inset: auto .8rem .8rem .8rem; background: rgba(2,6,23,.94); color: #fff; border-radius: .6rem; padding: .8rem 1rem; display: grid; gap: .5rem; border-top: .3rem solid #facc15; max-height: 80%; overflow: auto; }
+  .tv-entrevista[hidden] { display: none; }
+  .tv-entrevista .op { text-align: left; }
+  .tv-entrevista textarea { width: 100%; min-height: 3em; font: inherit; }
+  .campo-formacao { position: relative; width: 100%; max-width: 420px; aspect-ratio: 105 / 68; background: #166534; border: 2px solid #fff; border-radius: .3rem; margin: .5rem 0; touch-action: none; }
+  .campo-formacao::after { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; border-left: 2px solid rgba(255,255,255,.6); }
+  .campo-formacao .peca { position: absolute; transform: translate(-50%, -50%); min-width: 2.2rem; padding: .1rem .25rem; border-radius: 1rem; border: 2px solid #fff; font: 700 .75rem/1.2 system-ui, sans-serif; cursor: grab; z-index: 1; }
+  .campo-formacao .peca:focus { outline: 3px solid #facc15; }
+  .ovr { display: inline-block; background: #0b1220; color: #facc15; border-radius: .25rem; padding: 0 .3em; font-weight: 800; font-size: .85em; }
   .painel-notas { background: var(--painel); border: 1px solid var(--borda); border-radius: .6rem; padding: .75rem 1rem; margin-top: 1rem; }
   .lista-notas { list-style: none; padding: 0; margin: 0 0 .8rem; display: grid; gap: .25rem; }
   .lista-notas .nota { display: inline-block; min-width: 2.6em; text-align: center; color: #fff; font-weight: 800; border-radius: .3rem; padding: 0 .3em; }
@@ -140,6 +152,16 @@
       </div>
       <div id="tv-patrocinio" class="tv-patrocinio" aria-hidden="true"></div>
       <div id="tv-intervalo" class="tv-intervalo" hidden><span>INTERVALO</span><span id="tv-intervalo-conta"></span><button type="button" id="btn-pular-intervalo">Pular intervalo</button></div>
+      <div id="tv-sub" class="tv-sub" aria-hidden="true" hidden><span id="tv-sub-time">SUBSTITUIÇÃO</span><span class="sai" id="tv-sub-sai"></span><span class="entra" id="tv-sub-entra"></span></div>
+      <div id="tv-entrevista" class="tv-entrevista" role="dialog" aria-labelledby="ent-titulo" hidden>
+        <strong id="ent-titulo">Entrevista</strong>
+        <p id="ent-pergunta"></p>
+        <p class="ajuda" id="ent-quem"></p>
+        <div id="ent-opcoes" class="grupo-botoes"></div>
+        <label for="ent-texto">Ou escreva a sua resposta</label>
+        <textarea id="ent-texto" maxlength="280"></textarea>
+        <div class="grupo-botoes"><button type="button" id="ent-enviar">Responder</button><span id="ent-conta" aria-live="off"></span></div>
+      </div>
       <button type="button" id="btn-tela-cheia" class="btn-tela-cheia" aria-pressed="false">Tela cheia</button>
     </div>
     <p id="situacao-texto" class="situacao">Carregando a partida…</p>
@@ -278,6 +300,11 @@
         <label class="inline"><input type="radio" name="ment" value="equilibrado" checked> Equilibrado (tecla 2)</label>
         <label class="inline"><input type="radio" name="ment" value="ofensivo"> Pra frente (tecla 3)</label>
       </fieldset>
+      <label for="sel-formacao">Formação</label>
+      <select id="sel-formacao"></select>
+      <p class="ajuda" id="ajuda-campo">Arraste cada jogador no campinho, ou clique num jogador e use as setas do teclado. O time ataca pra direita. Depois aperte Aplicar no jogo.</p>
+      <div id="campo-formacao" class="campo-formacao" aria-describedby="ajuda-campo"></div>
+      <div class="grupo-botoes"><button type="button" id="btn-aplicar-formacao">Aplicar no jogo</button><button type="button" id="btn-restaurar-formacao">Voltar ao desenho da formação</button></div>
       <label for="sel-sai">Sai</label>
       <select id="sel-sai"></select>
       <label for="sel-entra">Entra</label>
@@ -392,6 +419,7 @@
 <script src="liga.js"></script>
 <script src="painel-jogo.js"></script>
 <script src="narrador.js"></script>
+<script src="entrevista.js"></script>
 <script src="visao3d.js"></script>
 <script src="app.js"></script>
 <script type="module">

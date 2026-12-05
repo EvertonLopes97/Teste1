@@ -36,7 +36,7 @@
     extras: [], artes: {}, v3d: null, v2d: null, legenda: '', legendaAte: 0, tituloExtra: '',
     ultimoGol: null, golsLista: [], gravando: null, replay: null, es: null, servidor: '', ultimoAria: 0, ultimaSituacao: 0,
     proxBola: 0, fimAnunciado: false,
-    eventosTodos: [], pausaAte: 0, intervaloSeg: 300, proxNotas: 0, proxPatro: 0, patroIdx: 0, ultimaVozPasse: 0, minutoPatro: 0
+    eventosTodos: [], pausaAte: 0, entrevista: null, subAte: 0, intervaloSeg: 300, proxNotas: 0, proxPatro: 0, patroIdx: 0, ultimaVozPasse: 0, minutoPatro: 0
   };
   // patrocinadores DA LIGA (provisórios, trocar quando o Everton fechar): placas, faixa e narração
   function patrocinios() { return window.LIGA_PATROCINIOS && window.LIGA_PATROCINIOS.length ? window.LIGA_PATROCINIOS : ['Seu anúncio aqui', 'Patrocinador oficial', 'HubLab Agency']; }
@@ -209,7 +209,7 @@
     x.restore();
     x.fillStyle = corTexto(cores.primaria); x.font = 'bold 40px system-ui, sans-serif'; x.textAlign = 'left'; x.textBaseline = 'alphabetic';
     x.fillText(String(j.numero || ''), 26, 46);
-    x.font = 'bold 24px system-ui, sans-serif'; x.textAlign = 'right'; x.fillText(j.pos, 230, 44);
+    x.font = 'bold 24px system-ui, sans-serif'; x.textAlign = 'right'; x.fillText((j.ovr ? j.ovr + ' ' : '') + j.pos, 230, 44);
     x.fillStyle = '#fff'; x.textAlign = 'center'; x.font = 'bold ' + (j.nome.length > 14 ? 24 : 30) + 'px system-ui, sans-serif';
     x.fillText(j.nome.slice(0, 22), 128, 304);
     if (j.criado) { x.fillStyle = '#fbbf24'; x.font = 'bold 20px system-ui, sans-serif'; x.fillText('★ DA TORCIDA', 128, 334); }
@@ -367,6 +367,7 @@
     app.acum = 0; app.vistos = 0; app.fila = []; app.placar = [0, 0]; app.golsLista = []; app.ultimoGol = null; app.fimAnunciado = false;
     app.rodando = false; app.comecou = false;
     app.eventosTodos = []; app.pausaAte = 0; app.minutoPatro = 0; app.proxNotas = 0;
+    fecharEntrevista(true); $('tv-sub').hidden = true; app.subAte = 0;
     app.intervaloSeg = parseInt(op.intervalo || ($('sel-intervalo') ? $('sel-intervalo').value : 300), 10) || 0;
     $('tv-intervalo').hidden = true;
     $('lances').innerHTML = '';
@@ -429,6 +430,11 @@
     }
     if (ev.tipo === 'intervalo' && app.modo === 'local' && !silencioso && app.intervaloSeg > 0) {
       app.pausaAte = agora() + app.intervaloSeg * 1000; $('tv-intervalo').hidden = false;
+    }
+    if ((ev.tipo === 'aviso_troca' || ev.tipo === 'substituicao') && !silencioso && app.info) mostrarTroca(ev);
+    if ((ev.tipo === 'intervalo' || ev.tipo === 'fim') && !silencioso && app.modo === 'local') {
+      var momento = ev.tipo === 'fim' ? 'fim' : 'intervalo';
+      setTimeout(function () { abrirEntrevista(momento); }, ev.tipo === 'fim' ? 2500 : 1200);
     }
     if (ev.tipo === 'substituicao' || ev.tipo === 'mentalidade') {
       if (app.partida) app.info = app.partida.info();
@@ -546,7 +552,9 @@
       else { var mm = Math.floor(falta / 60), ss = falta % 60, txt = 'Volta em ' + mm + ':' + (ss < 10 ? '0' : '') + ss;
         if ($('tv-intervalo-conta').textContent !== txt) $('tv-intervalo-conta').textContent = txt; }
     }
-    if (app.modo === 'local' && app.rodando && app.partida && !(app.pausaAte > 0)) {
+    if (app.entrevista) tickEntrevista();
+    if (app.subAte && agora() > app.subAte) { app.subAte = 0; $('tv-sub').hidden = true; }
+    if (app.modo === 'local' && app.rodando && app.partida && !(app.pausaAte > 0) && !app.entrevista) {
       app.acum += dt * 10 * app.vel;
       var guarda = 0;
       while (app.acum >= 1 && guarda++ < 60) {
@@ -666,6 +674,16 @@
     $('sel-efeitos').addEventListener('change', function () { mudarPref('efeitos', this.value); });
     $('btn-pular-intervalo').addEventListener('click', function () { if (app.pausaAte) app.pausaAte = agora(); });
     $('btn-tela-cheia').addEventListener('click', alternarTelaCheia);
+    $('ent-enviar').addEventListener('click', function () { responderEntrevista($('ent-texto').value, false); });
+    $('sel-formacao').addEventListener('change', function () {
+      var f = this.value; if (!Sim.FORMACOES[f]) return;
+      form.pos = Sim.FORMACOES[f].map(function (sl) { return [sl[1], sl[2]]; }); desenharCampoFormacao();
+    });
+    $('btn-aplicar-formacao').addEventListener('click', aplicarFormacao);
+    $('btn-restaurar-formacao').addEventListener('click', function () {
+      var f = Sim.FORMACOES[$('sel-formacao').value] ? $('sel-formacao').value : Object.keys(Sim.FORMACOES).filter(function (k) { return Sim.FORMACOES[k].length === app.info.n; })[0];
+      $('sel-formacao').value = f; form.pos = Sim.FORMACOES[f].map(function (sl) { return [sl[1], sl[2]]; }); desenharCampoFormacao();
+    });
     document.addEventListener('fullscreenchange', function () {
       var cheio = document.fullscreenElement === $('palco');
       $('btn-tela-cheia').setAttribute('aria-pressed', String(cheio || document.body.classList.contains('tela-grande')));
@@ -711,6 +729,124 @@
     window.addEventListener('resize', function () { if (app.v2d) app.v2d.redimensionar(); if (app.v3d) app.v3d.redimensionar(); });
     if (window.ResizeObserver) new ResizeObserver(function () { if (app.v2d) app.v2d.redimensionar(); if (app.v3d) app.v3d.redimensionar(); }).observe($('palco'));
   }
+  // ===================== substituição na tela (placa do quarto árbitro) =====================
+  function jogadorPorNome(t, nome) {
+    var T = app.info.times[t], r = null;
+    T.escalacao.concat(T.reservas).forEach(function (j) { if (!r && j.nome === nome) r = j; });
+    return r;
+  }
+  function mostrarTroca(ev) {
+    var T = app.info.times[ev.time]; if (!T) return;
+    var saiNome = ev.tipo === 'aviso_troca' ? ev.nome : ev.outro, entraNome = ev.tipo === 'aviso_troca' ? ev.outro : ev.nome;
+    var jS = jogadorPorNome(ev.time, saiNome) || (app.partida ? null : null), jE = jogadorPorNome(ev.time, entraNome);
+    $('tv-sub-time').textContent = 'SUBSTITUIÇÃO • ' + (T.sigla || T.nome);
+    $('tv-sub-sai').textContent = '▼ ' + (jS && jS.numero ? jS.numero + ' ' : '') + saiNome;
+    $('tv-sub-entra').textContent = '▲ ' + (jE && jE.numero ? jE.numero + ' ' : '') + entraNome + (jE && jE.ovr ? ' • ' + jE.ovr : '');
+    $('tv-sub').hidden = false; app.subAte = agora() + (ev.tipo === 'aviso_troca' ? 15000 : 5000);
+  }
+
+  // ===================== entrevista no intervalo e no fim =====================
+  var PRAZO_ENTREVISTA = 30;
+  function abrirEntrevista(momento) {
+    if (!window.LigaEntrevista || !app.info || app.modo !== 'local') return;
+    var notas = null;
+    try { notas = window.LigaPainel ? window.LigaPainel.calcular(app.eventosTodos, app.info) : null; } catch (e) { notas = null; }
+    var E = window.LigaEntrevista.montar(momento, app.eventosTodos, app.info, notas);
+    app.entrevista = { dados: E, ate: agora() + PRAZO_ENTREVISTA * 1000 };
+    $('ent-titulo').textContent = (momento === 'fim' ? 'Entrevista no fim de jogo' : 'Entrevista no intervalo') + ' • ' + E.reporter;
+    $('ent-pergunta').textContent = E.pergunta;
+    var jg = E.jogador;
+    $('ent-quem').textContent = 'Se você é ' + E.nome + (jg && jg.criado ? ' (jogador da torcida)' : '') + ', responda. Em ' + PRAZO_ENTREVISTA + ' segundos vai a resposta automática.';
+    var box = $('ent-opcoes'); box.innerHTML = '';
+    E.opcoes.forEach(function (txt, k) {
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'op'; b.textContent = txt;
+      b.addEventListener('click', function () { responderEntrevista(txt, false); }); box.appendChild(b);
+    });
+    $('ent-texto').value = '';
+    $('tv-entrevista').hidden = false;
+    anunciar('Entrevista. ' + E.pergunta + ' Escolha uma resposta ou escreva a sua.', true);
+    Voz.falar(E.pergunta, 3);
+  }
+  function tickEntrevista() {
+    var e = app.entrevista, falta = Math.ceil((e.ate - agora()) / 1000);
+    var txt = falta > 0 ? 'Resposta automática em ' + falta + ' s' : '';
+    if ($('ent-conta').textContent !== txt) $('ent-conta').textContent = txt;
+    if (falta <= 0) responderEntrevista(e.dados.opcoes[e.dados.automatica], true);
+  }
+  function responderEntrevista(texto, automatica) {
+    var e = app.entrevista; if (!e) return;
+    var r = window.LigaEntrevista.limparResposta(texto);
+    if (!r) return;
+    var linha = e.dados.nome + ': "' + r + '"' + (automatica ? ' (resposta automática)' : '');
+    linhaLance(e.dados.momento === 'fim' ? 90 : 45, 'Entrevista. ' + linha, 'p2');
+    app.legenda = linha; app.legendaAte = agora() + 7000;
+    anunciar(linha, false); Voz.falar(e.dados.nome + ' responde: ' + r, 2);
+    fecharEntrevista(false);
+  }
+  function fecharEntrevista(silencioso) { app.entrevista = null; $('tv-entrevista').hidden = true; $('ent-conta').textContent = ''; }
+
+  // ===================== formação: escolher e arrastar cada jogador =====================
+  var form = { t: 0, pos: [] };
+  function montarCampoFormacao(t) {
+    if (!app.info) return;
+    var T = app.info.times[t], sel = $('sel-formacao'), n = app.info.n;
+    form.t = t; form.pos = (T.slots || []).map(function (sl) { return [sl[1], sl[2]]; });
+    sel.innerHTML = '';
+    Object.keys(Sim.FORMACOES).forEach(function (k) { if (Sim.FORMACOES[k].length !== n) return; var o = document.createElement('option'); o.value = k; o.textContent = k; sel.appendChild(o); });
+    var op = document.createElement('option'); op.value = 'personalizada'; op.textContent = 'Personalizada (do seu jeito)'; sel.appendChild(op);
+    sel.value = T.formacao in Sim.FORMACOES || T.formacao === 'personalizada' ? T.formacao : sel.options[0].value;
+    desenharCampoFormacao();
+  }
+  function desenharCampoFormacao() {
+    var campo = $('campo-formacao'), T = app.info.times[form.t];
+    campo.innerHTML = '';
+    T.escalacao.forEach(function (j, k) {
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'peca';
+      b.style.background = T.cores.primaria; b.style.color = corTexto(T.cores.primaria);
+      b.textContent = j.numero + ' ' + j.ovr;
+      b.setAttribute('aria-label', j.nome + ', ' + Sim.NOME_POSICAO[j.pos] + ', overall ' + j.ovr + '. ' + descreverPos(form.pos[k]));
+      posicionarPeca(b, k);
+      ligarArraste(b, k);
+      campo.appendChild(b);
+    });
+  }
+  function descreverPos(p) {
+    if (!p) return '';
+    var fundo = p[0] < 0.3 ? 'na defesa' : p[0] < 0.55 ? 'no meio' : 'no ataque';
+    var lado = p[1] < 0.33 ? 'pela esquerda' : p[1] > 0.67 ? 'pela direita' : 'pelo centro';
+    return fundo + ', ' + lado + '.';
+  }
+  function limitarPos(k, x, y) { return k === 0 ? [clamp(x, 0.02, 0.12), clamp(y, 0.35, 0.65)] : [clamp(x, 0.08, 0.85), clamp(y, 0.04, 0.96)]; }
+  function posicionarPeca(b, k) { b.style.left = (form.pos[k][0] * 100) + '%'; b.style.top = (form.pos[k][1] * 100) + '%'; }
+  function ligarArraste(b, k) {
+    var campo = $('campo-formacao');
+    b.addEventListener('pointerdown', function (e) {
+      b.setPointerCapture && b.setPointerCapture(e.pointerId); b.focus();
+      var mover = function (ev) {
+        var r = campo.getBoundingClientRect(); if (r.width < 2) return;
+        form.pos[k] = limitarPos(k, (ev.clientX - r.left) / r.width, (ev.clientY - r.top) / r.height);
+        posicionarPeca(b, k); $('sel-formacao').value = 'personalizada';
+      };
+      var soltar = function () { b.removeEventListener('pointermove', mover); b.removeEventListener('pointerup', soltar);
+        b.setAttribute('aria-label', b.getAttribute('aria-label').replace(/\. [^.]*, [^.]*\.$/, '. ') + descreverPos(form.pos[k])); };
+      b.addEventListener('pointermove', mover); b.addEventListener('pointerup', soltar);
+    });
+    b.addEventListener('keydown', function (e) {
+      var d = { ArrowRight: [0.03, 0], ArrowLeft: [-0.03, 0], ArrowUp: [0, -0.04], ArrowDown: [0, 0.04] }[e.key];
+      if (!d) return;
+      e.preventDefault(); e.stopPropagation();
+      form.pos[k] = limitarPos(k, form.pos[k][0] + d[0], form.pos[k][1] + d[1]);
+      posicionarPeca(b, k); $('sel-formacao').value = 'personalizada';
+      anunciar(app.info.times[form.t].escalacao[k].nome + ' ' + descreverPos(form.pos[k]), false);
+    });
+  }
+  function aplicarFormacao() {
+    var t = form.t, f = $('sel-formacao').value;
+    if (f !== 'personalizada' && Sim.FORMACOES[f]) enviarComando({ time: t, formacao: f });
+    else enviarComando({ time: t, posicoes: form.pos.map(function (p) { return [Math.round(p[0] * 1000) / 1000, Math.round(p[1] * 1000) / 1000]; }) });
+    setTimeout(function () { if (app.partida) app.info = app.partida.info(); atualizarTreinador(); }, 300);
+  }
+
   function alternarTelaCheia() {
     var palco = $('palco'), b = $('btn-tela-cheia');
     if (document.fullscreenElement) { document.exitFullscreen(); return; }
@@ -771,8 +907,9 @@
     var T = app.info.times[t];
     document.querySelectorAll('input[name=ment]').forEach(function (r) { r.checked = r.value === T.mentalidade; });
     var sai = $('sel-sai'), entra = $('sel-entra'); sai.innerHTML = ''; entra.innerHTML = '';
-    T.escalacao.forEach(function (j, s) { var o = document.createElement('option'); o.value = s; o.textContent = j.numero + ' • ' + j.nome + ' (' + Sim.NOME_POSICAO[j.pos] + ')' + (j.criado ? ' ★' : ''); sai.appendChild(o); });
-    T.reservas.forEach(function (j, s) { var o = document.createElement('option'); o.value = s; o.textContent = j.numero + ' • ' + j.nome + ' (' + Sim.NOME_POSICAO[j.pos] + ')' + (j.criado ? ' ★' : ''); entra.appendChild(o); });
+    T.escalacao.forEach(function (j, s) { var o = document.createElement('option'); o.value = s; o.textContent = j.numero + ' • ' + j.nome + ' (' + Sim.NOME_POSICAO[j.pos] + ', overall ' + j.ovr + ')' + (j.criado ? ' ★' : ''); sai.appendChild(o); });
+    T.reservas.forEach(function (j, s) { var o = document.createElement('option'); o.value = s; o.textContent = j.numero + ' • ' + j.nome + ' (' + Sim.NOME_POSICAO[j.pos] + ', overall ' + j.ovr + ')' + (j.criado ? ' ★' : ''); entra.appendChild(o); });
+    montarCampoFormacao(t);
     $('btn-sub').disabled = !T.reservas.length || T.subs >= 5;
     $('campo-token').hidden = app.modo !== 'aovivo';
   }

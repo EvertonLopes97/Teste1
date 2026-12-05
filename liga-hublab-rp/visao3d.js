@@ -431,8 +431,21 @@
     this.jog = [];
     for (var i = 0; i < info.n * 2; i++) {
       var t = i < info.n ? 0 : 1, s = i % info.n, Tm = info.times[t], j = Tm.escalacao[s];
-      this.jog.push(this.montarBoneco(g, Tm, t, j, s === 0, V, hc));
+      var B = this.montarBoneco(g, Tm, t, j, s === 0, V, hc); B.idJog = j.id;
+      this.jog.push(B);
     }
+  };
+  // substituição: quem entrou ganha o corpo dele (cabelo, número, chuteira), no lugar de onde o outro saiu
+  Visao3D.prototype.trocarBoneco = function (i) {
+    var info = this.info, t = i < info.n ? 0 : 1, s = i % info.n, Tm = info.times[t], j = Tm.escalacao[s], velho = this.jog[i];
+    var novo = this.montarBoneco(this.grupo, Tm, t, j, s === 0, raiz.LigaVisual, this.hc);
+    novo.idJog = j.id; novo.dir = velho.dir; novo.g.position.copy(velho.g.position);
+    this.grupo.remove(velho.g);
+    velho.g.traverse(function (o) {
+      var ms = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
+      ms.forEach(function (m) { if (m.map) m.map.dispose(); m.dispose(); });
+    });
+    this.jog[i] = novo;
   };
 
   Visao3D.prototype.montarBoneco = function (g, Tm, t, j, goleiro, V, hc) {
@@ -534,7 +547,9 @@
     var pref = this.ctx.pref(), V = raiz.LigaVisual;
     for (var i = 0; i < this.jog.length; i++) {
       var t = i < this.info.n ? 0 : 1, s = i % this.info.n, J = this.jog[i];
-      var j = this.info.times[t].escalacao[s], a = this.ctx.arteDe(t, s);
+      var j = this.info.times[t].escalacao[s];
+      if (J.idJog !== j.id) { this.trocarBoneco(i); J = this.jog[i]; }
+      var a = this.ctx.arteDe(t, s);
       if (!a) continue;
       var chave = j.id + '|' + a.versao;
       if (J.chave !== chave) {

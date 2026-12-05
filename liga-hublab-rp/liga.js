@@ -71,13 +71,7 @@
 
   // ===================== jogadores =====================
   function atributos(j) { return Sim.normalizarJogador(j).atr; }
-  function geral(j) { // nota geral de 1 a 99, pesando o que importa em cada posição
-    var a = atributos(j), p = Sim.normalizarPos(j.pos);
-    var pesos = { GOL: [0.1, 0.1, 0, 0, 0.1, 0.7], ZAG: [0.15, 0.15, 0.05, 0.05, 0.6, 0], LAT: [0.3, 0.2, 0.05, 0.15, 0.3, 0],
-                  VOL: [0.15, 0.3, 0.1, 0.1, 0.35, 0], MEI: [0.15, 0.35, 0.2, 0.3, 0, 0], ATA: [0.25, 0.1, 0.4, 0.25, 0, 0] }[p];
-    var g = 0; for (var i = 0; i < 6; i++) g += a[CHAVES[i]] * pesos[i];
-    return Math.round(g);
-  }
+  function geral(j) { var x = Sim.normalizarJogador(j); return Sim.overall(x.atr, x.pos); } // o mesmo overall do jogo
   function valor(j) { // valor de mercado
     var g = geral(j), idade = j.idade || 25;
     var fatorIdade = idade <= 21 ? 1.35 : idade <= 26 ? 1.15 : idade <= 30 ? 1 : idade <= 33 ? 0.7 : 0.45;
@@ -99,7 +93,7 @@
     intervaloTempoSeg: 300,    // pausa do intervalo (5 min)
     intervaloJogosSeg: 360,    // pausa entre um jogo e o próximo (6 min), pra comentar na live
     modoRodada: 'sequencial',  // 'sequencial' (um jogo depois do outro) ou 'simultaneo'
-    inicio: '2026-12-12', hora: '20:00', dias: [6], fuso: '-03:00', // sábados às 20h, horário de Brasília
+    inicio: '2026-12-19', hora: '20:00', dias: [3, 6], fuso: '-03:00', // proposta: quartas e sábados às 20h (Brasília), começando 19/12
     precoIngresso: 30, premioVitoria: 120000, premioEmpate: 50000, patrocinioBase: 80000,
     cadastroAberto: false,     // inscrição de clubes pelo site: desligada até ele liberar
     fichasDiarias: 1000, precoPacote: 500, cartasPorPacote: 5
@@ -111,7 +105,7 @@
       versao: 1, nome: op.nome || 'Liga HubLab RP', temporada: 1, moeda: MOEDA,
       sorteio: (Number(op.semente) | 0) || 20261212,
       config: Object.assign({}, CONFIG_PADRAO, op.config || {}),
-      clubes: {}, ordem: [], livres: [], anuncios: [], jogos: [], amistosos: [], fantasia: {}, convites: {},
+      clubes: {}, ordem: [], livres: [], anuncios: [], jogos: [], amistosos: [], fantasia: {}, convites: {}, inscritos: [],
       noticias: [], rodadaAtual: 0
     };
     var times = op.times || LT.TIMES;
@@ -472,6 +466,64 @@
     liga.convites[codigo] = sigla;
     return { ok: true, sigla: sigla, convite: codigo, faltam: 11 };
   }
+  // ===================== a 1ª liga começa gerada; depois gente de verdade entra no lugar =====================
+  function nomeLimpo(x, max) { return String(x || '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max || 30); }
+  // um amigo cria o time dele e ele entra no lugar de um time gerado (a tabela e o calendário continuam iguais)
+  function substituirTime(liga, siglaGerada, p) {
+    var c = liga.clubes[siglaGerada]; if (!c) return erro('Time não encontrado.');
+    if (c.dono) return erro('Esse time já tem dono.');
+    var insta = handleInsta(p.insta); if (!insta) return erro('Pra criar time precisa do @ do Instagram do time.');
+    var nome = nomeLimpo(p.nome, 40); if (nome.length < 3) return erro('Põe o nome do time.');
+    c.nome = nome; c.insta = insta; c.dono = String(p.dono || ''); c.gerado = false;
+    if (p.cidade) c.cidade = nomeLimpo(p.cidade, 40);
+    if (p.cores && /^#[0-9a-fA-F]{6}$/.test(p.cores.primaria || '') && /^#[0-9a-fA-F]{6}$/.test(p.cores.secundaria || '')) c.cores = { primaria: p.cores.primaria, secundaria: p.cores.secundaria };
+    if (p.estadio) c.estadio.nome = nomeLimpo(p.estadio, 40);
+    var codigo = 'HL-' + siglaGerada + '-' + Math.floor(rng(liga) * 1e8).toString(36).toUpperCase();
+    liga.convites[codigo] = siglaGerada;
+    noticia(liga, 'O ' + nome + ' chega à liga no lugar do time gerado.');
+    return { ok: true, sigla: siglaGerada, convite: codigo };
+  }
+  // jogador de verdade (criado pela pessoa) entra no lugar de um jogador gerado da mesma posição
+  function substituirJogador(liga, sigla, idGerado, p) {
+    var c = liga.clubes[sigla]; if (!c) return erro('Time não encontrado.');
+    if (p.consentimento !== true) return erro('Só entra quem autorizou usar o nome (e a foto, se mandar).');
+    var k = -1; c.elenco.forEach(function (j, q) { if (j.id === idGerado) k = q; });
+    if (k < 0) return erro('Jogador não encontrado.');
+    var velho = c.elenco[k]; if (velho.criado) return erro('Esse jogador já é de uma pessoa de verdade.');
+    var nome = nomeLimpo(p.nome); if (nome.length < 2) return erro('Põe o nome de jogador.');
+    var insta = handleInsta(p.insta); if (insta === null) return erro('@ do Instagram inválido.');
+    var j = prepararJogador({ id: sigla.toLowerCase() + '-p' + Math.floor(rng(liga) * 1e9).toString(36), nome: nome, pos: velho.pos, numero: velho.numero,
+                              idade: clamp(p.idade | 0, 16, 45) || velho.idade, criado: true, insta: insta, img: /^https:\/\//.test(p.img || '') ? String(p.img).slice(0, 500) : '',
+                              atributos: velho.atributos, visual: V ? V.normalizarVisual(p.visual || {}, nome, velho.pos) : undefined });
+    c.elenco[k] = j;
+    return { ok: true, jogador: j, saiu: velho.nome };
+  }
+  // seguidor que topou entrar (comentou ou mandou o nome autorizando): vai pra fila
+  function inscreverSeguidor(liga, p) {
+    if (p.consentimento !== true) return erro('Precisa da autorização da pessoa pra usar o nome.');
+    var nome = nomeLimpo(p.nome); if (nome.length < 2) return erro('Põe o nome de jogador.');
+    var insta = handleInsta(p.insta); if (!insta) return erro('Precisa do @ do Instagram da pessoa.');
+    if (liga.inscritos.some(function (x) { return x.insta === insta; })) return erro('Esse @ já está na fila.');
+    liga.inscritos.push({ nome: nome, insta: insta, pos: Sim.normalizarPos(p.pos || 'MEI'), visual: p.visual || null, img: p.img || '', consentimento: true });
+    return { ok: true, posicaoNaFila: liga.inscritos.length };
+  }
+  // distribui a fila pelos times, sempre no lugar de um gerado da mesma posição, equilibrando entre os clubes
+  function usarInscritos(liga) {
+    var feitos = [];
+    while (liga.inscritos.length) {
+      var p = liga.inscritos[0], alvo = null;
+      liga.ordem.forEach(function (sg) {
+        var c = liga.clubes[sg], ger = c.elenco.filter(function (j) { return !j.criado && Sim.normalizarPos(j.pos) === p.pos; });
+        var reais = c.elenco.filter(function (j) { return j.criado; }).length;
+        if (ger.length && (!alvo || reais < alvo.reais)) alvo = { sg: sg, id: ger[ger.length - 1].id, reais: reais };
+      });
+      if (!alvo) break;
+      var r = substituirJogador(liga, alvo.sg, alvo.id, p);
+      liga.inscritos.shift();
+      if (r.ok) feitos.push({ nome: r.jogador.nome, time: alvo.sg, saiu: r.saiu });
+    }
+    return { ok: true, feitos: feitos, naFila: liga.inscritos.length };
+  }
   function entrarNoTime(liga, codigo, p) {
     var sigla = liga.convites[codigo]; if (!sigla) return erro('Código de convite inválido.');
     var c = liga.clubes[sigla]; if (c.elenco.length >= 28) return erro('Time cheio.');
@@ -558,7 +610,8 @@
     anunciar: anunciar, comprarAnunciado: comprarAnunciado, darVitamina: darVitamina, escalar: escalar, mudarTatica: mudarTatica,
     editarClube: editarClube, handleInsta: handleInsta,
     proporAmistoso: proporAmistoso, responderAmistoso: responderAmistoso,
-    pedirClube: pedirClube, entrarNoTime: entrarNoTime,
+    pedirClube: pedirClube, entrarNoTime: entrarNoTime, substituirTime: substituirTime, substituirJogador: substituirJogador,
+    inscreverSeguidor: inscreverSeguidor, usarInscritos: usarInscritos,
     fantasiaDe: fantasiaDe, abrirPacote: abrirPacote, montarFantasia: montarFantasia, jogoNaoOficial: jogoNaoOficial
   };
 });
