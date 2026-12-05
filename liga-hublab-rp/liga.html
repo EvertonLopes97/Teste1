@@ -136,6 +136,20 @@
   .ladrilhos { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: .6rem; margin: .9rem 0; }
   .ladrilhos button { min-height: 4.6rem; flex-direction: column; justify-content: center; font-size: 1.05em; font-weight: 700; }
   .ladrilhos button .ic { font-size: 1.5em; line-height: 1; }
+  .pontos-treino { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; font-size: 1.2em; margin: .6rem 0 1rem; }
+  .pontos-treino .bolas { display: inline-flex; gap: .4rem; }
+  .pontos-treino .bola { width: 1.5rem; height: 1.5rem; border-radius: 50%; border: 3px solid var(--destaque); }
+  .pontos-treino .bola.cheia { background: var(--destaque); }
+  .ladrilhos.treinos { grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); }
+  .treino-tile { flex-direction: row !important; align-items: center; justify-content: flex-start !important; text-align: left; gap: .8rem; padding: .8rem; border-width: 2px; font-weight: 400 !important; font-size: 1.05rem !important; }
+  .treino-tile .txt-treino { display: flex; flex-direction: column; gap: .15rem; color: var(--texto); }
+  .treino-tile strong { font-size: 1.3em; color: var(--destaque); }
+  .treino-tile canvas { flex: none; width: 56px; height: 56px; }
+  .treino-tile[aria-disabled="true"] { border-style: dashed; }
+  .chip-cansa { align-self: flex-start; padding: .05rem .55rem; border-radius: 1rem; font-weight: 700; color: #000; }
+  .chip-cansa.baixo { background: var(--ok); } .chip-cansa.medio { background: var(--meio); } .chip-cansa.alto { background: var(--erro); }
+  .resultado-treino { border: 2px solid var(--ok); margin-bottom: .8rem; }
+  .tabela-treino td { font-size: 1.05em; } .tabela-treino tr.cansado td { color: var(--erro); font-weight: 700; }
   /* escalação estilo futebol de botão */
   .escalacao { display: grid; grid-template-columns: minmax(0, 1fr) minmax(13rem, 17rem); gap: 1rem; align-items: start; }
   @media (max-width: 760px) { .escalacao { grid-template-columns: 1fr; } }

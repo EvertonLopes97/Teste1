@@ -16,3 +16,5 @@ Tudo aqui pode ser usado em projeto comercial. Nada foi pago.
 
 Projetos olhados e NÃO usados: repositórios "soccer-unity" (sem licença, não pode usar), FootballEngine (GPL, só referência),
 open-soccer, NeoStriker, ProEvoSoccerUnity (sem licença).
+| Tirar o fundo da foto nas artes pra postar | MediaPipe Image Segmenter (`@mediapipe/tasks-vision` 0.10.14) e o modelo "selfie_segmenter", do Google | Apache-2.0 | Não vem no projeto: o navegador da pessoa baixa na hora, de cdn.jsdelivr.net e storage.googleapis.com, só quando ela aperta "Tirar o fundo da foto". A foto não sai do aparelho. Se não der pra baixar, usamos o recorte simples nosso (`artes-time.js`). Licença: apache.org/licenses/LICENSE-2.0. |
+| Motor 3D da vitrine do jogador e do estádio | three.js 0.170.0 | MIT | Carregado do CDN (cdn.jsdelivr.net), não vem no projeto. |

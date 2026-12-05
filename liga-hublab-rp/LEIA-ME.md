@@ -405,3 +405,11 @@ Fica pra depois: tabela de notas médias por jogador, seleção da rodada, artil
 
 ## Entrar com outra conta, pra testar (05/12)
 No menu do painel, "Entrar com outra conta": cria uma conta nova (nome, @ e como entra) ou volta pra uma que já existe. Todas usam a mesma liga deste aparelho, e nada de uma conta se perde. Serve pra testar como dono de time, como jogador e como quem só assiste. Na liga do servidor, cada conta é um código.
+
+## Uniforme, estádio, jogador, artes e treino (05/12, noite)
+
+1. **Uniforme**: 20 desenhos de camisa e 24 cores prontas (ou qualquer cor), tudo escolhido pela imagem. O escudo do time aparece na camisa, na bandeira e na camisa da torcida.
+2. **Estádio**: editor de peças. Cada lado (norte, sul, leste, oeste) escolhe uma de 10 formas (reta, curva, dois andares, em degrau e outras) e cada canto um de 5 tipos; as peças se encaixam em qualquer nível. O mapa mostra de cima e o 3D monta igual.
+3. **Meu jogador**: tudo pela imagem. 7 tons de pele, 6 formatos de rosto, 4 olhos, 4 narizes, barba, 17 cabelos, cor do cabelo, 31 acessórios com o desenho de cada um (brinco de cruz, corrente, boné, óculos, colar só fora de campo e outros). Vagas: 3 grátis e mais 3 pagas; a cobrança está desligada no teste. Botão "Ver meu jogador em 3D" mostra o boneco girando, com a foto ou o rosto aplicado.
+4. **Artes pra postar** (no Escalação, pra quem é dono, e no Meu jogador, pra quem está num time): contratação, convocação e escalação, em 6 estilos (noite de luta, diagonal, neon, clássico, ouro, claro) e 3 tamanhos (feed, story, quadrado), nas cores do time, com escudo, nome e número certos. "Tirar o fundo da foto" recorta o jogador ali mesmo no aparelho, de graça. Nada é postado.
+5. **Treino**: bolinhas grandes com os treinos que sobram, cada treino com desenho, o que sobe, quem treina e quanto cansa, o resultado do último treino na tela e a tabela de energia e ritmo, com os cansados em destaque.

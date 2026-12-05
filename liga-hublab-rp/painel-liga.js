@@ -810,19 +810,66 @@
   }
 
   // =================== TREINO ===================
+  var ultimoTreino = {};
+  // desenho simples de cada treino (pra achar pelo olho, não só pelo nome)
+  function iconeTreino(ctx, t, k, cor) {
+    ctx.clearRect(0, 0, t, t); ctx.lineWidth = t / 14; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = cor; ctx.fillStyle = cor;
+    function bola(x, y, r) { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.strokeStyle = '#111111'; ctx.lineWidth = t / 32; ctx.stroke(); ctx.fillStyle = '#111111'; ctx.beginPath(); ctx.arc(x, y, r * 0.35, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = cor; ctx.fillStyle = cor; ctx.lineWidth = t / 14; }
+    function pessoa(x, y, e) { ctx.beginPath(); ctx.arc(x, y - e * 0.55, e * 0.28, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.moveTo(x - e * 0.4, y + e * 0.5); ctx.quadraticCurveTo(x, y - e * 0.35, x + e * 0.4, y + e * 0.5); ctx.closePath(); ctx.fill(); }
+    if (k === 'coletivo') { pessoa(t * 0.25, t * 0.55, t * 0.36); pessoa(t * 0.75, t * 0.55, t * 0.36); pessoa(t * 0.5, t * 0.48, t * 0.44); }
+    else if (k === 'finalizacao') { ctx.strokeRect(t * 0.12, t * 0.18, t * 0.76, t * 0.5); ctx.beginPath(); ctx.moveTo(t * 0.12, t * 0.43); ctx.lineTo(t * 0.88, t * 0.43); ctx.moveTo(t * 0.5, t * 0.18); ctx.lineTo(t * 0.5, t * 0.68); ctx.globalAlpha = 0.4; ctx.stroke(); ctx.globalAlpha = 1; bola(t * 0.5, t * 0.82, t * 0.12); }
+    else if (k === 'drible') { ctx.beginPath(); ctx.moveTo(t * 0.12, t * 0.8); ctx.lineTo(t * 0.35, t * 0.5); ctx.lineTo(t * 0.55, t * 0.7); ctx.lineTo(t * 0.82, t * 0.28); ctx.stroke(); ctx.beginPath(); ctx.moveTo(t * 0.82, t * 0.28); ctx.lineTo(t * 0.62, t * 0.3); ctx.moveTo(t * 0.82, t * 0.28); ctx.lineTo(t * 0.8, t * 0.48); ctx.stroke(); bola(t * 0.2, t * 0.28, t * 0.11); }
+    else if (k === 'passe') { pessoa(t * 0.2, t * 0.6, t * 0.32); pessoa(t * 0.8, t * 0.6, t * 0.32); ctx.setLineDash([t / 12, t / 14]); ctx.beginPath(); ctx.moveTo(t * 0.32, t * 0.42); ctx.quadraticCurveTo(t * 0.5, t * 0.15, t * 0.68, t * 0.42); ctx.stroke(); ctx.setLineDash([]); bola(t * 0.5, t * 0.3, t * 0.1); }
+    else if (k === 'marcacao') { ctx.beginPath(); ctx.moveTo(t * 0.5, t * 0.1); ctx.lineTo(t * 0.85, t * 0.24); ctx.quadraticCurveTo(t * 0.85, t * 0.7, t * 0.5, t * 0.9); ctx.quadraticCurveTo(t * 0.15, t * 0.7, t * 0.15, t * 0.24); ctx.closePath(); ctx.fill(); ctx.strokeStyle = '#111111'; ctx.lineWidth = t / 16; ctx.beginPath(); ctx.moveTo(t * 0.34, t * 0.5); ctx.lineTo(t * 0.46, t * 0.62); ctx.lineTo(t * 0.68, t * 0.38); ctx.stroke(); }
+    else if (k === 'goleiros') { ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(t * 0.26, t * 0.36, t * 0.48, t * 0.5, t * 0.12); else ctx.rect(t * 0.26, t * 0.36, t * 0.48, t * 0.5); ctx.fill(); [0.3, 0.42, 0.54, 0.66].forEach(function (x) { ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(t * x - t * 0.045, t * 0.1, t * 0.09, t * 0.34, t * 0.045); else ctx.rect(t * x - t * 0.045, t * 0.1, t * 0.09, t * 0.34); ctx.fill(); }); }
+    else { ctx.beginPath(); ctx.moveTo(t * 0.58, t * 0.06); ctx.lineTo(t * 0.22, t * 0.56); ctx.lineTo(t * 0.48, t * 0.56); ctx.lineTo(t * 0.4, t * 0.94); ctx.lineTo(t * 0.8, t * 0.4); ctx.lineTo(t * 0.53, t * 0.4); ctx.closePath(); ctx.fill(); }
+  }
   function telaTreino(m) {
     var c = clube(), r = resumo(), pode = podeMexer(), pts = G.pontosTreino(liga, c);
     m.appendChild(h('h2', {}, 'Treino'));
     if (aviseSemPermissao(m)) return;
-    m.appendChild(h('p', { role: 'status' }, 'Treinos que sobram nesta rodada: ', h('strong', {}, String(pts)), '. Depois de cada jogo volta pra ' + (liga.config.treinoPontos || 3) + '.'));
-    var g = h('div', { class: 'ladrilhos' });
+    var maxPts = liga.config.treinoPontos || 3, bolas = h('span', { class: 'bolas', 'aria-hidden': 'true' });
+    for (var b = 0; b < maxPts; b++) bolas.appendChild(h('span', { class: 'bola' + (b < pts ? ' cheia' : '') }));
+    m.appendChild(h('div', { class: 'pontos-treino', role: 'status' }, bolas,
+      h('span', {}, h('strong', {}, pts + ' de ' + maxPts), pts === 1 ? ' treino sobrando nesta rodada' : ' treinos sobrando nesta rodada'),
+      h('span', { class: 'ajuda' }, pts > 0 ? 'Cada clique gasta 1.' : 'Acabou por agora: depois do próximo jogo volta pra ' + maxPts + '.')));
+    var ult = ultimoTreino[c.sigla];
+    if (ult) m.appendChild(h('section', { class: 'cartao resultado-treino', 'aria-live': 'polite' }, h('h3', {}, 'Último treino: ' + ult.nome),
+      h('p', {}, ult.subiram.length ? 'Subiu ' + ult.atr + ': ' + ult.subiram.join(', ') + '.' : 'Ninguém subiu atributo dessa vez, mas o ritmo de jogo melhorou.'),
+      h('p', { class: 'ajuda' }, 'Treinos que sobram: ' + ult.pontos + '.')));
+    var g = h('div', { class: 'ladrilhos treinos' }), nomesCansa = { baixo: 'Cansa pouco', medio: 'Cansa médio', alto: 'Cansa muito' };
     Object.keys(G.FOCOS).forEach(function (k) {
-      var F = G.FOCOS[k];
-      g.appendChild(h('button', { type: 'button', title: F.desc, disabled: pts <= 0 || !pode, onclick: function () {
-        acao(G.treinar(liga, c.sigla, k), function (x) { return x.melhoraram.length ? 'Melhoraram: ' + x.melhoraram.join(', ') + '.' : 'Treino feito. Ninguém subiu atributo dessa vez, mas a forma melhorou.'; });
-      } }, F.nome, h('small', { class: 'ajuda' }, F.desc)));
+      var F = G.FOCOS[k], qt = c.elenco.filter(function (j) { return !(j.lesao > 0) && (!F.pos || F.pos.indexOf(Sim.normalizarPos(j.pos)) >= 0); }).length;
+      var nivel = F.cansa >= 8 ? 'alto' : F.cansa >= 5 ? 'medio' : 'baixo', livre = pts > 0 && pode;
+      var ic = h('canvas', { width: 64, height: 64, class: 'ic-treino', 'aria-hidden': 'true' }), ictx = ic.getContext && ic.getContext('2d');
+      if (ictx) iconeTreino(ictx, 64, k, c.cores.secundaria === '#ffffff' ? '#fbbf24' : c.cores.secundaria);
+      var quem = F.pos ? F.pos.map(function (p) { return NOME_POS[p]; }).join(', ') : 'elenco todo';
+      g.appendChild(h('button', { type: 'button', class: 'treino-tile', 'aria-disabled': livre ? 'false' : 'true', onclick: function () {
+        if (!pode) return aviso('Só o dono do time treina o elenco.', true);
+        if (pts <= 0) return aviso('Acabaram os treinos desta rodada. Depois do próximo jogo tem mais.', true);
+        var rt = G.treinar(liga, c.sigla, k);
+        if (rt && rt.ok) ultimoTreino[c.sigla] = { nome: F.nome, atr: F.atr ? NOME_ATR[F.atr] || F.atr : 'ritmo', subiram: rt.melhoraram.slice(), pontos: rt.pontos };
+        acao(rt, function (x) {
+          return x.melhoraram.length ? 'Melhoraram: ' + x.melhoraram.join(', ') + '.' : 'Treino feito. Ninguém subiu atributo dessa vez, mas a forma melhorou.';
+        });
+      } }, ic, h('span', { class: 'txt-treino' },
+        h('strong', {}, F.nome),
+        h('span', {}, F.atr ? 'Sobe: ' + (NOME_ATR[F.atr] || F.atr) : 'Sobe: ritmo de jogo de todos'),
+        h('span', {}, 'Quem: ' + quem + ' (' + qt + ')'),
+        h('span', { class: 'chip-cansa ' + nivel }, nomesCansa[nivel]))));
     });
     m.appendChild(cartao('Treino do time todo', g));
+    // como o elenco está: energia e ritmo, letra grande, cansados primeiro
+    var lista = c.elenco.slice().sort(function (a, b) { return (a.energia || 0) - (b.energia || 0); });
+    var tb = h('tbody', {});
+    lista.forEach(function (j) {
+      var e = Math.round(j.energia == null ? 100 : j.energia), f = Math.round(j.forma == null ? 60 : j.forma);
+      tb.appendChild(h('tr', { class: e < 50 ? 'cansado' : '' }, h('td', {}, j.nome + (j.lesao > 0 ? ' (machucado)' : '')), h('td', {}, NOME_POS[Sim.normalizarPos(j.pos)] || j.pos),
+        h('td', {}, barra(e, 100), ' ' + e + (e < 50 ? ' cansado' : '')), h('td', {}, barra(f, 100), ' ' + f)));
+    });
+    m.appendChild(h('details', { class: 'cartao dobra', open: true }, h('summary', {}, 'Como o elenco está (energia e ritmo)'),
+      h('div', { class: 'dobra-corpo tabela-rolagem tabela-treino' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Jogador'), h('th', {}, 'Posição'), h('th', {}, 'Energia'), h('th', {}, 'Ritmo'))), tb),
+        h('p', { class: 'ajuda' }, 'Treino puxado cansa; jogador cansado rende menos no jogo. A energia volta com o tempo e com descanso.'))));
     // ficha de treino: pra um jogador só, o treinador passa a ficha e o jogador cumpre (ou não)
     var sj = selecao(r.elenco.map(function (j) { return [j.id, j.nome + ' (' + j.pos + ', ' + j.geral + ')' + (j.pessoa && j.dono !== c.dono ? ' • de ' + j.dono : '')]; }), r.elenco[0] && r.elenco[0].id);
     var sa = selecao(ATR.map(function (k) { return [k, NOME_ATR[k]]; }).concat(Sim.POSICOES.filter(function (p) { return p !== 'GOL'; }).map(function (p) { return ['pos:' + p, 'Aprender a jogar de ' + NOME_POS[p]]; })), 'vel');
