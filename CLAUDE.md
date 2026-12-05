@@ -3,6 +3,23 @@
 **VOZ, GESTO E FOTO DA THUMB (o que só ele pode fazer): `VOZ-E-GESTO.md`** · **SOCORRO: `SOCORRO.md`** · **MAPA DO PROJETO: `MAPA.md`** (áreas, onde mexer em cada uma, qual registro ler, quem depende de quem).
 Ele diz "mexe só nos REELS" e eu mexo só ali.
 
+## 05/dez — REELS DE LINK: LINK → VÍDEO EM CIMA + REAÇÃO DELE EMBAIXO → POSTA COMO REELS TESTE
+
+- Pedido (voz): "colocar o meu reels embaixo de alguns links que eu envio... e postar automático"; exemplo: reel do @heroireact
+  (lance em cima ~60%, ele reagindo embaixo). Decisão dele: "Pode postar sozinho como teste, e se não subir, ele deve ser enviado
+  para o Drive, me avisar". Direitos autorais: ele diz que posta assim sempre (no Instagram).
+- `tools/reels/reels_link.py` (pasta `<DETTO>\reels_link`): `links.txt` (+ `Meu Drive\DETTO\reels_link\links.txt`), `reacoes\`
+  (clipes curtos dele, o NOME diz a reação: surpreso/rindo/raiva/comemorando/triste; importa `Meu Drive\DETTO\Reações`), sem clipe
+  = foto (`DETTO_FOTO`/`marca\eu.jpg`) com zoom lento. Em cima `react_lote.faixa_util`; embaixo recorte no rosto (YuNet) em loop.
+  `confere`: 1080x1920, som, duração, topo mexe (não congelado/preto), baixo não preto → reprovado vai p/ `falhas\` + aviso.
+  Aprovado → `postar.enfileira` na fila `instagram:detto.galo` (Reels TESTE; sem vaga → `manda_para_celular`, que agora AVISA no
+  celular). `.txt` com `so_instagram` depois do `---` → `postar.so_instagram` NÃO repete na página do Facebook.
+- Painel: `auto.reels_link_meta` a cada 10 min, só com o PC livre, só abre processo se tiver link novo (`reels_link_auto: false` desliga).
+- Direct do Instagram (`ler_direct`, DESLIGADO): lê conversas pela API (me/conversations → mensagens), só aceita link da própria
+  conta ou de `direct_de`. Precisa da permissão de mensagens no app da Meta: SÓ COM O OK DELE. Não testado.
+- Testado aqui: montagem com clipe e com foto, vídeo parado reprovado, rodada com download falso → fila + legenda + so_instagram,
+  link repetido pulado. NÃO testado no PC dele, nem download real, nem postagem real.
+
 ## 01/dez — REACT EM LOTE: ELE GRAVA, COLA OS LINKS NA ORDEM, RECEBE OS REACTS EDITADOS NO DRIVE (painel 2026-12-01a)
 
 - Pedido: "vou entregar no painel o link do vídeo na ordem que gravei a reação e você deverá achar e encaixar certinho a reação a cada vídeo" — vídeo em cima, ele embaixo, às vezes zoom na câmera, entregue no Drive. Teste com a gravação OBS dele (`2026-12-01_17-59-23.mp4`, 1920x1080 60 fps, 90 s) + reel da CazéTV (Neymar sobre Mbappé).

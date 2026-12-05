@@ -666,6 +666,45 @@ def estudos_meta(CAN, SHP, EDI, cp, log=print):
     log("auto: áudio de estudo começou (registro em <DETTO>\\estudos\\estudos.log)")
 
 
+REELS_LINK = {"p": None, "depois": 0.0}
+
+
+def reels_link_meta(CAN, SHP, EDI, cp, log=print):
+    """REELS DE LINK (05/dez, pedido dele): link novo em <DETTO>\\reels_link\\links.txt (ou no Drive) → reel com o
+    vídeo em cima e a reação dele embaixo → fila do Instagram (Reels TESTE; sem vaga vai pro Drive com aviso).
+    A cada 10 min, só com o PC livre. `reels_link_auto: false` desliga."""
+    p = REELS_LINK["p"]
+    if p is not None and p.poll() is None:
+        return
+    if p is not None:
+        REELS_LINK["p"] = None
+        if p.returncode:
+            avisa_1x("reels-link-falha", "⚠ reels de link falharam (motivo em <DETTO>\\reels_link\\reels_link.log)", log, 180)
+    if not cp.get("reels_link_auto", True) or time.time() < REELS_LINK["depois"] or not tudo_parado(CAN, SHP, EDI):
+        return
+    REELS_LINK["depois"] = time.time() + 600
+    sys.path.insert(0, str(TOOLS / "reels"))
+    import reels_link as RL
+    base, cfg = RL.prepara()
+    if not cfg.get("ligado", True):
+        return
+    from reels import chave_link
+    feitos = RL.le_json(base / "feitos.json", {})
+    def falta(u):
+        f = feitos.get(chave_link(u)) or {}
+        return f.get("status") not in ("na_fila", "pronto", "reprovado") and int(f.get("tentativas") or 0) < 3
+    if not cfg.get("ler_direct") and not any(falta(u) for u in RL.links_dos_arquivos(base)):
+        return   # nada novo: nem abre o processo
+    exe, extra = CAN.py()
+    logf = open(base / "reels_link.saida.log", "a", encoding="utf-8")
+    proc = subprocess.Popen([exe, "-u", str(TOOLS / "reels" / "reels_link.py")], stdout=logf, stderr=subprocess.STDOUT,
+                            cwd=str(PONTE), env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"},
+                            **extra)
+    REELS_LINK["p"] = proc
+    CAN.PESADO.update(id=None, p=proc, o_que="reels de link")
+    log("auto: reels de link começaram (registro em <DETTO>\\reels_link\\reels_link.log)")
+
+
 def laco(CAN, SHP, EDI, versao, drive_raiz, detto, cfg_painel, reinicia, log=print):
     """roda para sempre na thread do painel; qualquer erro só vai para o registro"""
     ult_status = ult_upd = ult_shop = ult_gta = 0.0
@@ -689,6 +728,7 @@ def laco(CAN, SHP, EDI, versao, drive_raiz, detto, cfg_painel, reinicia, log=pri
                 narrados_meta(CAN, SHP, EDI, cp, drive_raiz, log)
                 reels_gta_meta(CAN, SHP, EDI, cp, log)
                 estudos_meta(CAN, SHP, EDI, cp, log)
+                reels_link_meta(CAN, SHP, EDI, cp, log)
             if cp.get("auto_atualizar", True) and t - ult_upd >= 1800:
                 ult_upd = t
                 if atualiza_se_preciso(CAN, SHP, EDI, log):

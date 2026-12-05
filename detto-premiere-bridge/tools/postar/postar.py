@@ -955,6 +955,17 @@ def tt_posta(cfg, base, conta, video, legenda):
 
 
 # ------------------------------------------------------------------ fila
+def so_instagram(video):
+    """o vídeo pediu para NÃO ir à página do Facebook: linha "so_instagram" na anotação do .txt (depois do ---).
+    Os reels de link (05/dez) usam isto: ele aprovou só reels TESTE no Instagram."""
+    txt = Path(video).with_suffix(".txt")
+    try:
+        nota = txt.read_text(encoding="utf-8").split("\n---", 1)
+    except OSError:
+        return False
+    return len(nota) > 1 and bool(re.search(r"^so_instagram\s*$", nota[1], re.M))
+
+
 def legenda_de(video):
     """o .txt com o mesmo nome: tudo antes de '---' (o resto é anotação: texto da tela, link do original)"""
     for txt in (Path(video).with_suffix(".txt"),):
@@ -1143,7 +1154,20 @@ def manda_para_celular(cfg, base, c, video, estado, motivo=""):
     estado.update(le_estado(base))
     log(f"{k}: {video.name} foi para a PASTA DO CELULAR ({pasta}) com a legenda — {motivo or 'a API não aceitou o Reels teste'}. "
         f"Baixe pelo app do Drive e poste como Reel de teste; depois marque \"Postei\" no painel.")
+    avisa_celular(f"📲 {k}: {video.stem[:70]} não subiu pela API ({motivo or 'sem vaga de teste'}). "
+                  f"Está no Drive em DETTO/reels_teste/{c['conta']} com a legenda: baixe e poste pelo app.")
     return alvo
+
+
+def avisa_celular(texto):
+    """aviso no celular (Telegram/Discord do painel). Pedido dele (05/dez): o que não subir vai pro Drive "e me avisar"."""
+    try:
+        sys.path.insert(0, str(AQUI.parent / "painel"))
+        import auto
+        return auto.avisa_celular(texto, log)
+    except Exception as e:  # noqa: BLE001
+        log(f"não consegui avisar no celular ({str(e)[:100]})")
+        return False
 
 
 def vai_para_celular(cfg, c):
@@ -1487,7 +1511,7 @@ def posta_da_fila(cfg, base, c, video, estado, forcar=False):
     for f in [video, video.with_suffix(".txt")]:
         if f.exists():
             shutil.move(str(f), str(destino / f.name))
-    if c["plataforma"] == "instagram" and c.get("facebook", True) is not False:
+    if c["plataforma"] == "instagram" and c.get("facebook", True) is not False and not so_instagram(destino / video.name):
         fb_depois(cfg, base, c, destino / video.name, estado, r)
     grava_json(destino / f"{video.stem}.json", {"quando": dt.datetime.now().isoformat(timespec="seconds"), "video": video.name, **r})
     e = estado.setdefault(k, {})
