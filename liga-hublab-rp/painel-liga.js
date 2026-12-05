@@ -701,6 +701,7 @@
       h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Nº'), h('th', {}, 'Jogador'), h('th', {}, 'Pos'), h('th', { class: 'num' }, 'Idade'), h('th', { class: 'num' }, 'Geral'), h('th', {}, 'Energia'), h('th', {}, ''))), tb))));
     var tat = blocoTatica(c, pode), t3 = tat.firstChild.textContent; tat.removeChild(tat.firstChild);
     m.appendChild(h('details', { class: 'cartao dobra' }, h('summary', {}, t3), h('div', { class: 'dobra-corpo' }, [].slice.call(tat.childNodes))));
+    var artes = cartaoArtesTime(c, null); if (artes) m.appendChild(artes);
   }
   function blocoTatica(c, pode) {
     var t = c.tatica, dis = { disabled: !pode };
@@ -1223,6 +1224,7 @@
     function aoMexer() { if (!j.img && V) desenharRostoEm(cv, { id: j.id, nome: j.nome, pos: j.pos, visual: vis.valor() }, c ? c.cores.primaria : '#334155'); vit3d.atualizar(); }
     vis.el.addEventListener('change', aoMexer); vis.el.addEventListener('click', function () { setTimeout(aoMexer, 0); });
     var posts = cartaoPostsRP(j, c); if (posts) m.appendChild(posts);
+    var artes = c ? cartaoArtesTime(c, j) : null; if (artes) m.appendChild(artes);
   }
   // treino do próprio jogador (vale pra quem está num time e pra quem está livre)
   function cartaoTreinoProprio(j) {
@@ -1249,6 +1251,101 @@
     return c;
   }
   function nomeCarta(id) { var H = window.LigaHabilidades; if (!H) return id; var n = H.nomeHabilidade(id); return n !== id ? n : H.nomeCom(id); }
+  // artes prontas pra postar: contratação, convocação e escalação, nas cores do time (artes-time.js). Nada é postado.
+  function cartaoArtesTime(c, jFixo) {
+    var AT = window.LigaArtes; if (!AT || !c) return null;
+    var tipos = jFixo ? ['contratacao', 'convocacao'] : AT.TIPOS;
+    var tipo = selecao(tipos.map(function (t) { return [t, AT.NOMES_TIPO[t]]; }), tipos[0]);
+    var estilo = selecao(AT.ESTILOS.map(function (e) { return [e, AT.NOMES_ESTILO[e]]; }), 'luta');
+    var formato = selecao(Object.keys(AT.FORMATOS).map(function (f) { return [f, AT.NOMES_FORMATO[f]]; }), 'feed');
+    var elenco = (c.elenco || []).slice().sort(function (a, b) { return (a.numero || 99) - (b.numero || 99); });
+    var selJ = jFixo ? null : selecao(elenco.map(function (j) { return [j.id, (j.numero != null ? j.numero + ' - ' : '') + j.nome]; }), elenco[0] && elenco[0].id);
+    var titulo = entrada('text', '', { maxlength: 24, placeholder: 'Ex.: REFORÇO, É DO TREM' });
+    var frase = entrada('text', '', { maxlength: 70, placeholder: 'Ex.: Chega do Galo pra vestir a nossa camisa' });
+    var adv = entrada('text', '', { maxlength: 40, placeholder: 'Adversário' }), data = entrada('text', '', { maxlength: 12, placeholder: '12/12' }), hora = entrada('text', '', { maxlength: 8, placeholder: '20h' });
+    var arqFoto = entrada('file', undefined, { accept: 'image/png,image/jpeg,image/webp' });
+    var cv = h('canvas', { width: 432, height: 540, class: 'post-rp', role: 'img', 'aria-label': 'Prévia da arte' });
+    var desc = h('p', { class: 'ajuda', 'aria-live': 'polite' }), estado = h('p', { class: 'dica', 'aria-live': 'polite' });
+    var fotos = {}; // id do jogador -> { img, recortada }
+    var escudo = function (ctx, t) { if (!(ESC && ESC.desenharDoTime(ctx, t, c.sigla)) && V) V.desenharEscudo(ctx, t, c.cores, c.sigla); };
+    function jogadorAtual() { if (jFixo) return jFixo; var id = selJ.value; return elenco.filter(function (x) { return x.id === id; })[0] || elenco[0] || {}; }
+    function rostoDe(j) {
+      var k = j.id || j.nome; if (fotos[k]) return fotos[k];
+      var r = { img: null, recortada: false }; fotos[k] = r;
+      if (j.img) { var im = new Image(); im.onload = function () { r.img = im; previa(); }; im.src = j.img; }
+      else if (V) { var rc = document.createElement('canvas'); rc.width = rc.height = 512; var x = rc.getContext && rc.getContext('2d');
+        if (x) { V.desenharRosto(x, 512, V.normalizarVisual(j.visual || V.gerarVisual(j.id || j.nome, j.pos), j.nome, j.pos), c.cores.primaria, c.cores.secundaria); r.img = rc; } }
+      return r;
+    }
+    function escalacao() {
+      var esc = G.escalacaoAtual(liga, c.sigla) || [], ids = esc.map(function (x) { return x.id; });
+      var tit = AT.titularesDaEscalacao(esc, Sim.FORMACOES, c.formacao, c.elenco);
+      var res = c.elenco.filter(function (j) { return ids.indexOf(j.id) < 0; }).sort(function (a, b) { return (b.ovr || 0) - (a.ovr || 0); }).slice(0, 9)
+        .map(function (j) { return { nome: j.nome, numero: j.numero }; });
+      return { titulares: tit, reservas: res, formacao: c.formacao };
+    }
+    function op() {
+      var j = jogadorAtual(), f = rostoDe(j), o = {
+        estilo: estilo.value, clube: { nome: c.nome, sigla: c.sigla, cores: c.cores, insta: c.insta, uniforme: c.uniforme }, escudo: escudo,
+        titulo: titulo.value.trim(), texto: frase.value.trim(), insta: c.insta || '',
+        jogador: { nome: j.nome, numero: j.numero, pos: Sim.normalizarPos(j.pos), img: f.img, recortada: f.recortada },
+        jogo: { adversario: adv.value.trim(), data: data.value.trim(), hora: hora.value.trim() },
+        treinador: (c.treinador && c.treinador.nome) || c.dono || '' };
+      if (tipo.value === 'escalacao') Object.assign(o, escalacao());
+      return o;
+    }
+    function mostrarCampos() {
+      var esc = tipo.value === 'escalacao';
+      if (selJ) selJ.parentNode.hidden = esc; botaoRec.hidden = esc; arqFoto.parentNode.hidden = esc;
+      frase.parentNode.hidden = tipo.value !== 'contratacao';
+      adv.parentNode.hidden = data.parentNode.hidden = hora.parentNode.hidden = tipo.value === 'contratacao';
+    }
+    function tamanho() { return AT.FORMATOS[formato.value] || AT.FORMATOS.feed; }
+    function previa() {
+      var t = tamanho(); cv.height = Math.round(cv.width * t[1] / t[0]);
+      var ctx = cv.getContext && cv.getContext('2d'); if (!ctx) return;
+      ctx.save(); ctx.clearRect(0, 0, cv.width, cv.height); ctx.scale(cv.width / t[0], cv.width / t[0]);
+      AT.desenhar(tipo.value, ctx, t[0], t[1], op()); ctx.restore();
+      desc.textContent = AT.descrever(tipo.value, op());
+    }
+    var botaoRec = botao('Tirar o fundo da foto', function () {
+      var j = jogadorAtual(), f = rostoDe(j);
+      if (!f.img) return aviso('Esse jogador ainda não tem foto nem rosto pronto.', true);
+      if (f.recortada) { f.recortada = false; f.img = f.original || f.img; botaoRec.textContent = 'Tirar o fundo da foto'; previa(); return; }
+      estado.textContent = 'Tirando o fundo aqui no seu aparelho... a primeira vez demora um pouco.';
+      AT.recortarIA(f.img).then(function (r) {
+        f.original = f.img; f.img = r.canvas; f.recortada = true; botaoRec.textContent = 'Voltar a foto com fundo';
+        estado.textContent = r.modo === 'ia' ? 'Fundo tirado.' : 'Fundo tirado no modo simples (funciona melhor com parede lisa atrás).';
+        previa();
+      }).catch(function () { estado.textContent = 'Não deu pra tirar o fundo dessa foto. A arte sai com a foto inteira.'; });
+    });
+    arqFoto.addEventListener('change', function () {
+      var a = arqFoto.files && arqFoto.files[0]; if (!a) return;
+      if (a.size > 8 * 1024 * 1024) return aviso('Foto grande demais (máximo 8 MB).', true);
+      var fr = new FileReader(); fr.onload = function () { var im = new Image(); im.onload = function () {
+        var j = jogadorAtual(); fotos[j.id || j.nome] = { img: im, recortada: false }; botaoRec.textContent = 'Tirar o fundo da foto'; previa();
+        estado.textContent = 'Foto trocada só pra essa arte (não muda a foto do jogador).'; }; im.src = fr.result; };
+      fr.readAsDataURL(a);
+    });
+    [tipo, estilo, formato, selJ].forEach(function (x) { if (x) x.addEventListener('change', function () { if (x === selJ) botaoRec.textContent = rostoDe(jogadorAtual()).recortada ? 'Voltar a foto com fundo' : 'Tirar o fundo da foto'; mostrarCampos(); previa(); }); });
+    [titulo, frase, adv, data, hora].forEach(function (x) { x.addEventListener('input', previa); });
+    var sec = cartao('Artes pra postar',
+      h('p', { class: 'ajuda' }, 'Contratação, convocação' + (jFixo ? '' : ' e escalação') + ' nas cores do ' + c.nome + ', com escudo, nome e número certos. A arte é feita aqui no seu aparelho; postar é com você.'),
+      h('div', { class: 'campos' }, campo('Arte', tipo), campo('Estilo', estilo), campo('Tamanho', formato), selJ ? campo('Jogador', selJ) : null),
+      h('div', { class: 'campos' }, campo('Título (opcional)', titulo), campo('Frase (opcional)', frase), campo('Adversário', adv), campo('Data', data), campo('Hora', hora)),
+      h('div', { class: 'campos' }, campo('Outra foto só pra arte', arqFoto)),
+      h('div', { class: 'botoes' }, botaoRec), estado,
+      h('div', { class: 'previa-fixa' }, cv), desc,
+      h('div', { class: 'botoes' }, botao('Baixar arte', function () {
+        var t = tamanho(), big = document.createElement('canvas'); big.width = t[0]; big.height = t[1];
+        var bctx = big.getContext && big.getContext('2d'); if (!bctx) return aviso('Esse navegador não deixa gerar a imagem.', true);
+        AT.desenhar(tipo.value, bctx, t[0], t[1], op());
+        A.baixarPNG(big, tipo.value + '-' + c.sigla + (tipo.value === 'escalacao' ? '' : '-' + jogadorAtual().nome) + '-' + formato.value);
+      }, 'principal')));
+    mostrarCampos(); previa();
+    if (ESC && ESC.preparar) ESC.preparar(previa);
+    return sec;
+  }
   // posts do RP: imagem 1080 x 1350 que a pessoa baixa e posta se quiser
   function cartaoPostsRP(j, c) {
     if (!A || !A.desenharPostRP) return null;
