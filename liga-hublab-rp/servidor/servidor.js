@@ -1,0 +1,363 @@
+#!/usr/bin/env node
+/*
+ * Liga HubLab RP — servidor de jogos ao vivo (esboço).
+ *
+ * Roda no seu servidor 24 horas, junto do bot. Não precisa instalar nada além do Node 18+.
+ *   node servidor/servidor.js
+ *
+ * O que ele faz:
+ *   - Serve a página do jogo (index.html, app.js, sim.js, dados/) em http://localhost:8787
+ *   - Roda uma partida atrás da outra, em tempo real, com todos os times da liga (ida e volta)
+ *   - Manda o jogo pra quem estiver assistindo por /ao-vivo (Server-Sent Events, funciona em qualquer navegador)
+ *   - Recebe comandos dos treinadores em POST /comando (precisa de código)
+ *   - Recebe jogadores novos da torcida em POST /jogador (precisa do código de administrador)
+ *   - Guarda cada partida em servidor/dados-servidor/historico, pra rever lance por lance com ?partida=
+ *
+ * Configuração por variáveis de ambiente (todas opcionais):
+ *   PORT=8787               porta
+ *   HOST=127.0.0.1          use 0.0.0.0 pra abrir pra internet (de preferência atrás de um proxy com https)
+ *   DURACAO_SEG=600         quanto dura cada partida, em segundos reais
+ *   INTERVALO_SEG=120       pausa entre uma partida e outra
+ *   JOGADORES=11            11, 7 ou 5 por time
+ *   TOKEN_TREINADOR=...     código mestre: comanda qualquer time
+ *   TOKEN_ADMIN=...         código pra cadastrar jogador da torcida por POST /jogador
+ *   PASTA_DADOS=...         onde guardar estado, histórico e jogadores (padrão: servidor/dados-servidor)
+ *
+ * Códigos por time: copie treinadores.exemplo.json pra dados-servidor/treinadores.json e troque os códigos.
+ * Jogadores da torcida: copie jogadores-extra.exemplo.json pra dados-servidor/jogadores-extra.json.
+ */
+'use strict';
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const Sim = require('../sim.js');
+const LT = require('../dados/times.js');
+
+// ---------------- configuração ----------------
+function numEnv(nome, padrao, min, max) {
+  const v = parseInt(process.env[nome], 10);
+  return Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : padrao;
+}
+const CFG = {
+  porta: numEnv('PORT', 8787, 1, 65535),
+  host: process.env.HOST || '127.0.0.1',
+  duracaoSeg: numEnv('DURACAO_SEG', 600, 60, 5400),
+  intervaloSeg: numEnv('INTERVALO_SEG', 120, 5, 3600),
+  jogadores: [11, 7, 5].indexOf(numEnv('JOGADORES', 11, 5, 11)) >= 0 ? numEnv('JOGADORES', 11, 5, 11) : 11,
+  tokenTreinador: process.env.TOKEN_TREINADOR || '',
+  tokenAdmin: process.env.TOKEN_ADMIN || '',
+  pastaDados: path.resolve(process.env.PASTA_DADOS || path.join(__dirname, 'dados-servidor')),
+};
+const RAIZ = path.resolve(__dirname, '..');
+const PASTA_HIST = path.join(CFG.pastaDados, 'historico');
+const ARQ_ESTADO = path.join(CFG.pastaDados, 'estado.json');
+const ARQ_TREINADORES = path.join(CFG.pastaDados, 'treinadores.json');
+const ARQ_JOGADORES = path.join(CFG.pastaDados, 'jogadores-extra.json');
+fs.mkdirSync(PASTA_HIST, { recursive: true });
+
+function log() { console.log(new Date().toISOString(), '-', Array.prototype.join.call(arguments, ' ')); }
+function lerJson(arq, padrao) {
+  try { return JSON.parse(fs.readFileSync(arq, 'utf8')); } catch (e) { return padrao; }
+}
+function gravarJson(arq, obj) {
+  const tmp = arq + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(obj, null, 1));
+  fs.renameSync(tmp, arq);
+}
+
+// ---------------- tabela de jogos (todos contra todos, ida e volta) ----------------
+function montarTabela() {
+  const siglas = LT.TIMES.map(t => t.sigla);
+  const n = siglas.length, lista = siglas.slice();
+  if (n % 2) lista.push(null);
+  const rodadas = [];
+  for (let r = 0; r < lista.length - 1; r++) {
+    for (let i = 0; i < lista.length / 2; i++) {
+      const a = lista[i], b = lista[lista.length - 1 - i];
+      if (a && b) rodadas.push(r % 2 ? [b, a] : [a, b]);
+    }
+    lista.splice(1, 0, lista.pop()); // gira mantendo o primeiro fixo
+  }
+  return rodadas.concat(rodadas.map(p => [p[1], p[0]]));
+}
+const TABELA = montarTabela();
+
+// ---------------- jogadores da torcida ----------------
+const POS_OK = ['GOL', 'ZAG', 'LAT', 'VOL', 'MEI', 'ATA'];
+function imagemOk(u) {
+  if (!u) return '';
+  try { const x = new URL(String(u)); return x.protocol === 'https:' && String(u).length <= 600 ? x.toString() : ''; } catch (e) { return ''; }
+}
+function normalizarExtra(j) {
+  if (!j || typeof j !== 'object') return null;
+  const nome = String(j.nome || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 40);
+  if (!nome) return null;
+  const pos = Sim.normalizarPos ? Sim.normalizarPos(j.pos) : String(j.pos || 'MEI').toUpperCase();
+  const sigla = String(j.time || '').toUpperCase().slice(0, 4);
+  if (!LT.porSigla(sigla)) return null;
+  const numero = parseInt(j.numero, 10);
+  return {
+    nome, pos: POS_OK.indexOf(pos) >= 0 ? pos : 'MEI', time: sigla,
+    numero: numero > 0 && numero < 100 ? numero : 0,
+    img: imagemOk(j.img), alt: String(j.alt || '').replace(/[\u0000-\u001f]/g, ' ').slice(0, 300),
+  };
+}
+function lerExtras() {
+  const x = lerJson(ARQ_JOGADORES, []);
+  return (Array.isArray(x) ? x : (x && x.jogadores) || []).map(normalizarExtra).filter(Boolean).slice(0, 500);
+}
+function timeComExtras(sigla, extras) {
+  const t = JSON.parse(JSON.stringify(LT.porSigla(sigla)));
+  extras.filter(e => e.time === sigla).forEach(e => {
+    const usados = t.jogadores.map(j => j.numero);
+    let num = e.numero;
+    if (num && usados.indexOf(num) >= 0) { // quem criou fica com o número que pediu
+      const dono = t.jogadores[usados.indexOf(num)];
+      for (let m = 99; m > 0; m--) if (usados.indexOf(m) < 0) { dono.numero = m; usados.push(m); break; }
+    }
+    if (!num) for (let k = 99; k > 0; k--) if (usados.indexOf(k) < 0) { num = k; break; }
+    t.jogadores.push({ nome: e.nome, pos: e.pos, img: e.img, alt: e.alt, numero: num, criado: true,
+                       id: 'torcida-' + Sim.hashTexto(e.nome + e.pos + e.img).toString(36) });
+  });
+  return t;
+}
+
+// ---------------- códigos dos treinadores ----------------
+function hash(s) { return crypto.createHash('sha256').update(String(s)).digest(); }
+function igual(a, b) { return !!a && !!b && crypto.timingSafeEqual(hash(a), hash(b)); }
+function quemE(token) {
+  if (!token) return null;
+  if (CFG.tokenTreinador && igual(token, CFG.tokenTreinador)) return { mestre: true };
+  const mapa = lerJson(ARQ_TREINADORES, {});
+  for (const sigla of Object.keys(mapa)) {
+    if (sigla.startsWith('_')) continue;
+    if (igual(token, mapa[sigla])) return { sigla: sigla.toUpperCase() };
+  }
+  return null;
+}
+
+// ---------------- partida rodando ----------------
+const est = lerJson(ARQ_ESTADO, { proximo: 0, jogos: 0 });
+let partida = null, info = null, ultimoQuadro = null, eventosEnviados = 0, relogio = null;
+let emIntervalo = false, intervaloAte = 0, ultimoArquivo = '';
+const clientes = new Set();
+
+function enviar(res, tipo, dados) {
+  try { res.write('event: ' + tipo + '\ndata: ' + JSON.stringify(dados) + '\n\n'); } catch (e) { clientes.delete(res); }
+}
+function espalhar(tipo, dados) {
+  const msg = 'event: ' + tipo + '\ndata: ' + JSON.stringify(dados) + '\n\n';
+  for (const res of clientes) { try { res.write(msg); } catch (e) { clientes.delete(res); } }
+}
+function pacoteInit() {
+  return { info, placar: partida.estado().placar, quadro: ultimoQuadro, eventos: partida.eventos.slice(0, eventosEnviados) };
+}
+
+function comecarPartida() {
+  const par = TABELA[est.proximo % TABELA.length];
+  const extras = lerExtras();
+  const semente = crypto.randomBytes(4).readUInt32LE(0) || 1;
+  const casa = timeComExtras(par[0], extras), fora = timeComExtras(par[1], extras);
+  partida = Sim.criarPartida({
+    casa: JSON.parse(JSON.stringify(casa)), fora: JSON.parse(JSON.stringify(fora)),
+    semente, jogadoresPorTime: CFG.jogadores, duracaoSeg: CFG.duracaoSeg, guardarFrames: false,
+  });
+  partida._entrada = { casa, fora };
+  info = partida.info();
+  eventosEnviados = 0; emIntervalo = false;
+  ultimoQuadro = partida.passo();
+  log('Começou', par[0], 'x', par[1], 'semente', semente);
+  espalhar('init', pacoteInit());
+  relogio = setInterval(tique, Sim.DT * 1000);
+}
+
+function tique() {
+  ultimoQuadro = partida.passo();
+  espalhar('quadro', ultimoQuadro);
+  while (eventosEnviados < partida.eventos.length) {
+    const ev = partida.eventos[eventosEnviados++];
+    espalhar('evento', ev);
+    if (ev.tipo === 'substituicao' || ev.tipo === 'mentalidade') {
+      info = partida.info();
+      if (ev.tipo === 'substituicao') espalhar('escalacao', { times: info.times });
+    }
+  }
+  if (partida.estado().fim) terminarPartida();
+}
+
+function terminarPartida() {
+  clearInterval(relogio); relogio = null;
+  const e = partida.estado();
+  const registro = {
+    versao: Sim.VERSAO, quando: new Date().toISOString(),
+    casa: partida._entrada.casa, fora: partida._entrada.fora,
+    semente: partida.semente, jogadoresPorTime: CFG.jogadores, duracaoSeg: CFG.duracaoSeg,
+    comandos: partida.comandosAplicados.slice(), placar: e.placar,
+  };
+  const nome = registro.quando.replace(/[:.]/g, '-') + '_' + info.times[0].sigla + '-' + info.times[1].sigla + '.json';
+  try { gravarJson(path.join(PASTA_HIST, nome), registro); ultimoArquivo = nome; } catch (err) { log('Não gravei o histórico:', err.message); }
+  est.proximo = (est.proximo + 1) % TABELA.length; est.jogos = (est.jogos || 0) + 1;
+  try { gravarJson(ARQ_ESTADO, est); } catch (err) { log('Não gravei o estado:', err.message); }
+  log('Fim', info.times[0].sigla, e.placar[0], 'x', e.placar[1], info.times[1].sigla, '->', nome);
+  emIntervalo = true; intervaloAte = Date.now() + CFG.intervaloSeg * 1000;
+  espalhar('intervalo-entre-jogos', infoIntervalo());
+  setTimeout(comecarPartida, CFG.intervaloSeg * 1000);
+}
+function infoIntervalo() {
+  const p = TABELA[est.proximo % TABELA.length];
+  return { segundos: Math.max(0, Math.round((intervaloAte - Date.now()) / 1000)),
+           proximo: { casa: LT.porSigla(p[0]).nome, fora: LT.porSigla(p[1]).nome },
+           replay: ultimoArquivo ? 'historico/' + ultimoArquivo : '' };
+}
+
+// ---------------- limites contra abuso ----------------
+const batidas = new Map();
+function podeIP(ip, limite, janelaMs) {
+  const agora = Date.now(), lista = (batidas.get(ip) || []).filter(t => agora - t < janelaMs);
+  lista.push(agora); batidas.set(ip, lista);
+  return lista.length <= limite;
+}
+setInterval(() => { const a = Date.now(); for (const [k, v] of batidas) if (!v.some(t => a - t < 60000)) batidas.delete(k); }, 60000).unref();
+
+function lerCorpo(req, max) {
+  return new Promise((ok, falha) => {
+    let tam = 0; const partes = [];
+    req.on('data', c => { tam += c.length; if (tam > max) { falha(new Error('grande demais')); req.destroy(); } else partes.push(c); });
+    req.on('end', () => { try { ok(JSON.parse(Buffer.concat(partes).toString('utf8') || '{}')); } catch (e) { falha(new Error('JSON inválido')); } });
+    req.on('error', falha);
+  });
+}
+
+// ---------------- HTTP ----------------
+const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+                '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+                '.webp': 'image/webp', '.svg': 'image/svg+xml', '.glb': 'model/gltf-binary', '.mp3': 'audio/mpeg' };
+const BLOQUEADOS = ['servidor', 'teste', 'node_modules'];
+
+function responder(res, status, corpo, extra) {
+  const h = Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',
+                            'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' }, extra || {});
+  res.writeHead(status, h); res.end(typeof corpo === 'string' ? corpo : JSON.stringify(corpo));
+}
+const CORS = { 'Access-Control-Allow-Origin': '*' };
+
+function servirArquivo(req, res, caminho) {
+  let rel;
+  try { rel = decodeURIComponent(caminho).replace(/^\/+/, '') || 'index.html'; } catch (e) { return responder(res, 400, { erro: 'endereço inválido' }); }
+  const partes = rel.split(/[\\/]+/);
+  if (partes.some(p => p.startsWith('.')) || BLOQUEADOS.indexOf(partes[0]) >= 0) return responder(res, 404, { erro: 'não encontrado' });
+  const arq = path.resolve(RAIZ, rel);
+  if (!arq.startsWith(RAIZ + path.sep)) return responder(res, 404, { erro: 'não encontrado' });
+  const tipo = TIPOS[path.extname(arq).toLowerCase()];
+  if (!tipo) return responder(res, 404, { erro: 'não encontrado' });
+  fs.stat(arq, (err, st) => {
+    if (err || !st.isFile()) return responder(res, 404, { erro: 'não encontrado' });
+    res.writeHead(200, { 'Content-Type': tipo, 'Content-Length': st.size, 'Cache-Control': 'no-cache',
+                         'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
+    if (req.method === 'HEAD') return res.end();
+    fs.createReadStream(arq).pipe(res);
+  });
+}
+
+function aoVivo(req, res) {
+  if (clientes.size >= 1000) return responder(res, 503, { erro: 'lotado, tente daqui a pouco' }, CORS);
+  res.writeHead(200, Object.assign({ 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache',
+                                     'Connection': 'keep-alive', 'X-Accel-Buffering': 'no' }, CORS));
+  res.write('retry: 5000\n\n');
+  clientes.add(res);
+  if (partida) enviar(res, 'init', pacoteInit());
+  if (emIntervalo) enviar(res, 'intervalo-entre-jogos', infoIntervalo());
+  req.on('close', () => clientes.delete(res));
+}
+setInterval(() => { for (const res of clientes) { try { res.write(': ping\n\n'); } catch (e) { clientes.delete(res); } } }, 15000).unref();
+
+async function comando(req, res, ip) {
+  if (!podeIP(ip, 10, 10000)) return responder(res, 429, { erro: 'muitos comandos, espera um pouquinho' }, CORS);
+  const auth = String(req.headers.authorization || '');
+  const quem = quemE(auth.startsWith('Bearer ') ? auth.slice(7).trim() : '');
+  if (!quem) return responder(res, 401, { erro: 'código do treinador inválido' }, CORS);
+  let cmd;
+  try { cmd = await lerCorpo(req, 2048); } catch (e) { return responder(res, 400, { erro: e.message }, CORS); }
+  if (!partida || emIntervalo) return responder(res, 409, { erro: 'não tem jogo rolando agora' }, CORS);
+  const time = cmd.time === 1 ? 1 : cmd.time === 0 ? 0 : -1;
+  if (time < 0) return responder(res, 400, { erro: 'time precisa ser 0 (mandante) ou 1 (visitante)' }, CORS);
+  if (!quem.mestre && info.times[time].sigla !== quem.sigla) return responder(res, 403, { erro: 'esse código não é desse time' }, CORS);
+  const limpo = { time }, T = info.times[time];
+  if (typeof cmd.mentalidade === 'string') {
+    if (Sim.MENTALIDADES.indexOf(cmd.mentalidade) < 0) return responder(res, 400, { erro: 'mentalidade precisa ser ' + Sim.MENTALIDADES.join(', ') }, CORS);
+    if (T.mentalidade === cmd.mentalidade) return responder(res, 422, { erro: 'o time já está assim' }, CORS);
+    limpo.mentalidade = cmd.mentalidade;
+  } else if (cmd.substituir && typeof cmd.substituir === 'object') {
+    const sai = parseInt(cmd.substituir.sai, 10), entra = parseInt(cmd.substituir.entra, 10);
+    if (T.subs >= 5) return responder(res, 422, { erro: 'já fez as 5 trocas' }, CORS);
+    if (!(sai >= 0 && sai < T.escalacao.length) || !(entra >= 0 && entra < T.reservas.length)) return responder(res, 400, { erro: 'jogador não encontrado' }, CORS);
+    limpo.substituir = { sai, entra };
+  } else return responder(res, 400, { erro: 'comando desconhecido' }, CORS);
+  partida.comando(limpo); // entra na fila e vale no próximo lance
+  log('Comando', quem.mestre ? 'mestre' : quem.sigla, JSON.stringify(limpo));
+  responder(res, 202, { ok: true, aviso: 'vale a partir do próximo lance' }, CORS);
+}
+
+async function novoJogador(req, res, ip) {
+  if (!podeIP(ip, 20, 60000)) return responder(res, 429, { erro: 'muitos pedidos' });
+  const auth = String(req.headers.authorization || '');
+  if (!CFG.tokenAdmin || !igual(auth.startsWith('Bearer ') ? auth.slice(7).trim() : '', CFG.tokenAdmin)) return responder(res, 401, { erro: 'código de administrador inválido' });
+  let j;
+  try { j = await lerCorpo(req, 8192); } catch (e) { return responder(res, 400, { erro: e.message }); }
+  const e = normalizarExtra(j);
+  if (!e) return responder(res, 400, { erro: 'precisa de nome e de um time da liga (sigla)' });
+  if (j.img && !e.img) return responder(res, 400, { erro: 'a imagem precisa ser um link https' });
+  const lista = lerExtras();
+  if (lista.length >= 500) return responder(res, 409, { erro: 'lista cheia (500)' });
+  lista.push(e); gravarJson(ARQ_JOGADORES, lista);
+  log('Jogador da torcida:', e.nome, e.pos, e.time);
+  responder(res, 201, { ok: true, jogador: e, entraEm: 'na próxima partida do ' + LT.porSigla(e.time).nome });
+}
+
+function historico(res, nome) {
+  if (!nome) {
+    let arqs = [];
+    try { arqs = fs.readdirSync(PASTA_HIST).filter(f => f.endsWith('.json')).sort().reverse().slice(0, 50); } catch (e) { /* vazio */ }
+    return responder(res, 200, arqs.map(f => 'historico/' + f), CORS);
+  }
+  if (!/^[\w-]+\.json$/.test(nome)) return responder(res, 404, { erro: 'não encontrado' }, CORS);
+  fs.readFile(path.join(PASTA_HIST, nome), 'utf8', (err, txt) => err ? responder(res, 404, { erro: 'não encontrado' }, CORS) : responder(res, 200, txt, CORS));
+}
+
+const servidor = http.createServer((req, res) => {
+  const ip = req.socket.remoteAddress || '?';
+  let url;
+  try { url = new URL(req.url, 'http://localhost'); } catch (e) { return responder(res, 400, { erro: 'endereço inválido' }); }
+  const p = url.pathname;
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, Object.assign({ 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Max-Age': '600' }, CORS));
+    return res.end();
+  }
+  if (req.method === 'GET' && p === '/ao-vivo') return aoVivo(req, res);
+  if (req.method === 'GET' && p === '/estado') {
+    const e = partida && partida.estado();
+    return responder(res, 200, {
+      versao: Sim.VERSAO, assistindo: clientes.size, jogosRodados: est.jogos || 0, emIntervalo,
+      agora: partida ? { casa: info.times[0].nome, fora: info.times[1].nome, placar: e.placar, relogio: e.relogio, fim: e.fim } : null,
+      intervalo: emIntervalo ? infoIntervalo() : null,
+    }, CORS);
+  }
+  if (req.method === 'GET' && (p === '/historico' || p === '/historico/')) return historico(res, '');
+  if (req.method === 'GET' && p.startsWith('/historico/')) return historico(res, p.slice('/historico/'.length));
+  if (req.method === 'POST' && p === '/comando') return comando(req, res, ip).catch(e => responder(res, 500, { erro: 'falhou' }, CORS));
+  if (req.method === 'POST' && p === '/jogador') return novoJogador(req, res, ip).catch(e => responder(res, 500, { erro: 'falhou' }));
+  if (req.method === 'GET' || req.method === 'HEAD') return servirArquivo(req, res, p);
+  responder(res, 405, { erro: 'método não aceito' });
+});
+
+servidor.listen(CFG.porta, CFG.host, () => {
+  log('Liga HubLab RP no ar em http://' + (CFG.host === '0.0.0.0' ? 'localhost' : CFG.host) + ':' + CFG.porta);
+  log('Partidas de', CFG.duracaoSeg, 's,', CFG.jogadores, 'por time, intervalo de', CFG.intervaloSeg, 's.');
+  if (!CFG.tokenTreinador && !fs.existsSync(ARQ_TREINADORES)) log('Aviso: sem TOKEN_TREINADOR nem treinadores.json, ninguém consegue comandar time.');
+  comecarPartida();
+});
+function desligar() { log('Desligando…'); if (relogio) clearInterval(relogio); for (const r of clientes) { try { r.end(); } catch (e) { /* ok */ } } servidor.close(() => process.exit(0)); setTimeout(() => process.exit(0), 2000).unref(); }
+process.on('SIGINT', desligar); process.on('SIGTERM', desligar);

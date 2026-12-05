@@ -11,3 +11,6 @@ detto-premiere-bridge/chrome_flow_profile/
 **/flow_saida/
 **/flow_downloads/
 **/flow_tmp/
+
+# LIGA HUBLAB RP (05/dez): códigos dos treinadores, histórico e jogadores do servidor ao vivo nunca vão para o Git
+liga-hublab-rp/servidor/dados-servidor/
