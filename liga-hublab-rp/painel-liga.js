@@ -306,6 +306,41 @@
     caixa.appendChild(box);
     caixa.appendChild(botao('Voltar', function () { ir(2); }));
   }
+  // ---------- várias contas no mesmo aparelho (pra testar: dono, amigo, quem só assiste) ----------
+  var CHAVE_CONTAS = 'ligaHubLab.contas';
+  function lerContas() { try { var c = JSON.parse(localStorage.getItem(CHAVE_CONTAS) || '{}'); return c && typeof c === 'object' ? c : {}; } catch (e) { return {}; } }
+  function guardarContas(c) { try { localStorage.setItem(CHAVE_CONTAS, JSON.stringify(c)); } catch (e) { /* sem acesso */ } }
+  function entrarNaConta(nome) {
+    var contas = lerContas(), atual = pessoa();
+    if (atual) contas[atual] = JSON.parse(JSON.stringify(pref));
+    if (nome && contas[nome]) { pref = JSON.parse(JSON.stringify(contas[nome])); }
+    else { pref = { contraste: pref.contraste, textoGrande: pref.textoGrande, passoEntrada: 1 }; }
+    if (!pref.sigla || !liga.clubes[pref.sigla]) pref.sigla = liga.ordem[0];
+    guardarContas(contas); salvarPref(); lugarEscolhido = -1;
+    var dlg = $('dlg-jogador'); if (dlg.open) { if (dlg.close) dlg.close(); else dlg.removeAttribute('open'); }
+    $('menu').open = false; abaAtual = 'inicio'; render();
+    aviso(nome && pessoa() ? 'Agora você está na conta de ' + pessoa() + '.' : 'Conta nova: diga o nome dela.');
+  }
+  function telaContas() {
+    $('menu').open = false;
+    if (servidor) return aviso('Na liga do servidor, cada conta é um código. Pra entrar com outra, use o código dela.', true);
+    var contas = lerContas(), atual = pessoa(), dlg = $('dlg-jogador'), corpo = $('dlg-corpo');
+    if (atual) contas[atual] = pref;
+    corpo.textContent = '';
+    corpo.appendChild(h('h2', { id: 'dlg-titulo' }, 'Entrar com outra conta'));
+    corpo.appendChild(h('p', { class: 'ajuda' }, 'Pra testar: cada conta tem o seu nome e o seu jeito de entrar (dono de time, jogador ou só assistindo), na mesma liga deste aparelho. Você troca quando quiser, e nada de uma conta se perde.'));
+    var lista = h('div', { class: 'pilha' }), nomes = Object.keys(contas);
+    nomes.forEach(function (n) {
+      var c = contas[n] || {}, modo = { time: 'dono de time', sozinho: 'jogador', assistir: 'só assistindo' }[c.modo] || 'ainda não escolheu';
+      lista.appendChild(h('div', { class: 'botoes' }, h('span', {}, h('strong', {}, n), ' • ' + modo + (n === atual ? ' (é esta)' : '')),
+        n === atual ? null : botao('Entrar', function () { entrarNaConta(n); }, 'principal')));
+    });
+    if (nomes.length) corpo.appendChild(lista);
+    corpo.appendChild(h('div', { class: 'botoes' },
+      botao('Criar conta nova', function () { entrarNaConta(''); }, nomes.length ? '' : 'principal'),
+      botao('Fechar', function () { if (dlg.close) dlg.close(); else dlg.removeAttribute('open'); })));
+    if (dlg.showModal) { if (!dlg.open) dlg.showModal(); } else dlg.setAttribute('open', '');
+  }
   function trocarPerfil() { pref.entrou = false; pref.passoEntrada = 3; salvarPref(); $('menu').open = false; render(); }
 
   // =================== INÍCIO (limpo, estilo telão) ===================
@@ -1359,6 +1394,7 @@
     $('btn-contraste').addEventListener('click', function () { var on = document.body.classList.toggle('alto-contraste'); pref.contraste = on; salvarPref(); this.setAttribute('aria-pressed', on ? 'true' : 'false'); });
     $('btn-texto').addEventListener('click', function () { var on = document.body.classList.toggle('texto-grande'); pref.textoGrande = on; salvarPref(); this.setAttribute('aria-pressed', on ? 'true' : 'false'); });
     $('btn-perfil').addEventListener('click', trocarPerfil);
+    $('btn-conta').addEventListener('click', telaContas);
     $('btn-ajuda').addEventListener('click', function () { $('menu').open = false; irPara('ajuda'); });
     document.addEventListener('click', function (e) { var mn = $('menu'); if (mn.open && !mn.contains(e.target)) mn.open = false; });
     $('abas').addEventListener('keydown', function (e) {

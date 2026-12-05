@@ -402,3 +402,6 @@ VAR, prorrogação e pênaltis em mata-mata, mão na bola, recuo pro goleiro, bo
 Os layouts finais podem vir de imagens que o Everton gerar com IA; é só mandar que a gente aplica.
 
 Fica pra depois: tabela de notas médias por jogador, seleção da rodada, artilharia do amistoso separada.
+
+## Entrar com outra conta, pra testar (05/12)
+No menu do painel, "Entrar com outra conta": cria uma conta nova (nome, @ e como entra) ou volta pra uma que já existe. Todas usam a mesma liga deste aparelho, e nada de uma conta se perde. Serve pra testar como dono de time, como jogador e como quem só assiste. Na liga do servidor, cada conta é um código.
