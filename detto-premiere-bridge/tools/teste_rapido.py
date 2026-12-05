@@ -36,6 +36,7 @@ CONTRATO = {
     "tools/estudos/podcast.py": ["pastas", "fila", "raiz_detto", "le_roteiro", "faz"],
     "tools/reels/reels_link.py": ["prepara", "le_json", "links_dos_arquivos", "rodada", "monta", "confere"],
     "tools/painel/meta_painel.py": ["estado", "acao"],
+    "tools/painel/central_painel.py": ["estado", "acao", "laco", "marcas", "pasta", "processa_pedidos", "PEDIDOS_PERMITIDOS"],
     "tools/canal/vinheta.py": ["abre", "emenda", "duracao", "formato"],
     "tools/postar/postar.py": ["ig_permissoes", "ig_numeros", "pasta_padrao", "le_estado", "grava_json", "muda_estado", "fila_de", "ig_e_teste",
                                "testes_ativos", "vaga_de_teste", "sem_vaga_de_teste", "vai_para_celular",

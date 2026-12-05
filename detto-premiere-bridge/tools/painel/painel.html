@@ -118,6 +118,15 @@ nav.abas button{border:none;background:none;border-bottom:3px solid transparent;
 nav.abas button.on{color:var(--txt);border-bottom-color:var(--lima)}
 nav.abas .bolha{display:inline-block;min-width:18px;padding:0 5px;margin-left:5px;border-radius:9px;background:var(--lima);color:#101400;font-size:11px;line-height:18px;text-align:center}
 section.aba{display:none}
+.cen-it{display:flex;gap:10px;justify-content:space-between;align-items:flex-start;background:var(--card2);border-radius:10px;padding:8px 10px}
+.cen-it .t{font-weight:600}
+.cen-it .p{font-size:13px;color:var(--mut);margin-top:2px}
+.cen-it .bt{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;flex:0 0 auto}
+.cen-it.marcado{opacity:.6}
+.cen-tag{display:inline-block;border-radius:999px;padding:1px 8px;font-size:12px;border:1px solid var(--line);margin-left:6px;color:var(--mut)}
+.cen-tag.urg{color:#101400;background:var(--amar);border-color:var(--amar)}
+.cen-tag.atr{color:#fff;background:var(--verm);border-color:var(--verm)}
+.cen-col{display:flex;flex-direction:column;gap:6px}
 section.aba.on{display:block}
 /* edição */
 .nova{display:grid;grid-template-columns:1fr 1fr;gap:14px}
@@ -184,6 +193,7 @@ section.aba.on{display:block}
   <button id="btRodada" title="Confere a fila agora e posta quem estiver na hora">Conferir fila agora</button>
   <span class="chip" id="chipDisco" title="Espaço livre no disco E:">💾 …</span>
   <nav class="abas" id="abas">
+    <button data-aba="central">Central<span class="bolha" id="bCen" style="display:none"></span></button>
     <button data-aba="postagem">Postagem</button>
     <button data-aba="edicao">Edição<span class="bolha" id="bEd" style="display:none"></span></button>
     <button data-aba="reels">Reels automáticos</button>
@@ -198,6 +208,11 @@ section.aba.on{display:block}
 
 <div class="wrap">
   <div id="avisos"></div>
+
+  <section class="aba" id="aba-central">
+  <h2>Central <small style="opacity:.6;font-weight:400">— tudo que está aberto: tarefas, prazos, agenda e projetos</small></h2>
+  <div id="centralCards"></div>
+  </section>
 
   <section class="aba" id="aba-postagem">
   <h2>Enviar vídeos</h2>
@@ -459,8 +474,8 @@ function aba(nome){
   localStorageSet("aba", nome); if(location.hash !== "#" + nome) history.replaceState(null, "", "#" + nome);
 }
 document.querySelectorAll("#abas button").forEach(b => b.onclick = () => aba(b.dataset.aba));
-aba((location.hash || "").slice(1) || localStorageGet("aba") || "postagem");
-if(!document.querySelector("section.aba.on")) aba("postagem");
+aba((location.hash || "").slice(1) || localStorageGet("aba") || "central");
+if(!document.querySelector("section.aba.on")) aba("central");
 window.addEventListener("hashchange", () => { const h = location.hash.slice(1); if(document.getElementById("aba-" + h)) aba(h); });
 const NOMES_PLAT = {instagram: "Instagram", tiktok: "TikTok", youtube: "YouTube", kwai: "Kwai"}, SIGLA = {instagram: "IG", tiktok: "TT", youtube: "YT", kwai: "KW"};
 const nomeConta = c => (NOMES_PLAT[c.plataforma] || c.plataforma) + " @" + c.conta;
@@ -504,7 +519,7 @@ function desenha(){
   const rascunho = {};
   document.querySelectorAll("section.aba textarea[id], section.aba input[type=text][id], section.aba input:not([type])[id]")
     .forEach(x => { if(x.value) rascunho[x.id] = x.value; });
-  avisos(); destinos(); contas(); reels(); configs(); iaCard(); edicao(); canais(); historias(); shop(); reagir(); clipes();
+  avisos(); destinos(); contas(); reels(); configs(); iaCard(); edicao(); canais(); historias(); shop(); reagir(); clipes(); central();
   Object.entries(rascunho).forEach(([id, v]) => { const x = document.getElementById(id);
     if(x && !x.value){ x.value = v; x.dispatchEvent(new Event("input", {bubbles: true})); } });
   document.querySelectorAll("details[data-d]").forEach(d => { if(d.dataset.d in abertos) d.open = abertos[d.dataset.d]; });
@@ -586,7 +601,87 @@ function iaCard(){
 }
 async function iaSalva(env){ const v = $("#ia_" + env).value.trim(); if(!v){ toast("cole a chave primeiro", true); return; }
   const r = await api("ia_chave", {nome: env, valor: v}); $("#ia_" + env).value = ""; editando = false; toast(r.msg, 5000); carrega(true); }
-const VERSAO_TELA = "2026-12-05a";
+const VERSAO_TELA = "2026-12-05b";
+// ---- CENTRAL (05/dez): o Claude escreve <Drive>\DETTO\central\central.json; aqui só mostra e guarda as suas marcas
+function cenDias(d){
+  if(!d) return null;
+  const x = new Date(d.length > 10 ? d : d + "T00:00"); if(isNaN(x)) return null;
+  const h = new Date(); h.setHours(0,0,0,0); const y = new Date(x); y.setHours(0,0,0,0);
+  return Math.round((y - h) / 86400000);
+}
+function cenPrazo(d){
+  const n = cenDias(d); if(n === null) return "";
+  const dt = d.slice(8,10) + "/" + d.slice(5,7) + (d.length > 10 ? " " + d.slice(11,16) : "");
+  const txt = n < 0 ? `atrasado ${-n} dia${n < -1 ? "s" : ""}` : n === 0 ? "hoje" : n === 1 ? "amanhã" : `em ${n} dias`;
+  return `<span class="cen-tag${n < 0 ? " atr" : n <= 2 ? " urg" : ""}">${esc(dt)} · ${txt}</span>`;
+}
+async function cenMarca(id, titulo, acao){
+  let texto = "";
+  if(acao === "nota"){ texto = prompt("Nota para o Claude sobre: " + titulo) || ""; if(!texto.trim()) return; }
+  const r = await api("central_marcar", {id, titulo, acao, texto}); toast(r.msg, 4000); carrega(true);
+}
+function cenItem(x, M){
+  const at = v => JSON.stringify(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  const m = M[x.id], id = at(x.id), ti = at(x.titulo);
+  const marc = m ? `<div class="p" style="color:var(--lima)">${m.acao === "feito" ? "✔ marcado como feito: o Claude confirma com você antes de fechar no app" : m.acao === "adiar" ? "⏭ adiado 1 dia" : "📝 nota: " + esc(m.texto)}</div>` : "";
+  const bts = m ? `<button class="mini" onclick="cenMarca(${id},${ti},'desfazer')">Desfazer</button>`
+    : `<button class="mini pri" title="Marcar como feito" onclick="cenMarca(${id},${ti},'feito')">✔ Feito</button>
+       <button class="mini" onclick="cenMarca(${id},${ti},'adiar')">Adiar</button>
+       <button class="mini" onclick="cenMarca(${id},${ti},'nota')">Nota</button>`;
+  return `<div class="cen-it${m ? " marcado" : ""}"><div style="min-width:0"><div class="t">${esc(x.titulo)}${x.projeto ? `<span class="cen-tag">${esc(x.projeto)}</span>` : ""}${cenPrazo(x.prazo)}</div>
+    ${x.proximo ? `<div class="p">${esc(x.proximo)}</div>` : ""}${marc}
+    ${x.link ? `<div class="p"><a href="${esc(x.link)}" target="_blank" rel="noopener">abrir ↗</a></div>` : ""}</div>
+    <div class="bt">${bts}</div></div>`;
+}
+function central(){
+  const C = E.central || {}, box = $("#centralCards"); if(!box) return;
+  const k = JSON.stringify([C, E.pausado, E.disco, E.postando, new Date().getDate()]); if(box.dataset.k === k) return; box.dataset.k = k;
+  const D = C.central || {}, M = C.marcas || {}, itens = D.itens || [];
+  const porPrazo = (a, b) => (a.prazo || "9999").localeCompare(b.prazo || "9999");
+  const voce = itens.filter(x => x.estado === "voce").sort(porPrazo), claude = itens.filter(x => x.estado === "claude").sort(porPrazo),
+        parado = itens.filter(x => x.estado === "parado").sort(porPrazo);
+  const urg = voce.filter(x => { const n = cenDias(x.prazo); return n !== null && n <= 2 && !M[x.id]; }).length;
+  const b = $("#bCen"); if(b){ b.textContent = urg; b.style.display = urg ? "" : "none"; }
+  let topo = "";
+  if(C.erro) topo += `<div class="aviso" style="background:#3a1410;border-color:#8c2f22">${esc(C.erro)}</div>`;
+  if(!C.drive) topo += `<div class="aviso">⚠ Não achei o Google Drive no PC: a Central lê e grava em <code>${esc(C.pasta || "")}</code> e o Claude não alcança essa pasta. Abra o Google Drive para computador.</div>`;
+  if(!C.tem) topo += `<div class="aviso">Ainda não chegou a lista do Claude (<code>${esc((C.pasta || "") + "\\central.json")}</code>). Ela vem pelo Drive 3 vezes por dia; para puxar agora, peça no chat.</div>`;
+  else if(C.velho) topo += `<div class="aviso" style="background:#3a1410;border-color:#8c2f22">⏰ Lista desatualizada: o Claude gravou há ${esc(C.idade_h)} h. Peça no chat para atualizar.</div>`;
+  (C.avisos || []).forEach(a => topo += `<div class="aviso" style="border-color:#335;background:#14182a;color:#cfd8ff">💬 ${esc(a.texto)}</div>`);
+  const lista = (L, vazio) => L.length ? `<div class="cen-col">${L.map(x => cenItem(x, M)).join("")}</div>` : `<div class="info">${vazio}</div>`;
+  const hoje = (D.hoje || []).map(x => `<div class="l"><span><b>${esc(x.hora || "dia")}</b> ${esc(x.o_que)}</span></div>`).join("");
+  const prazos = (D.prazos || []).filter(x => { const n = cenDias(x.data); return n !== null && n >= -3 && n <= 60; })
+    .map(x => `<div class="l"><span>${esc(x.o_que)}</span>${cenPrazo(x.data)}</div>`).join("");
+  const proj = (D.projetos || []).map(x => `<div class="card" style="padding:10px"><b>${esc(x.nome)}</b>${cenPrazo(x.prazo)}
+    <div class="info" style="margin:4px 0 0">${esc(x.situacao)}</div>${x.proximo ? `<div class="p" style="font-size:13px">➜ ${esc(x.proximo)}</div>` : ""}</div>`).join("");
+  const V = D.vendas || {};
+  const vendas = V.ligado ? `<div class="info">${esc(V.resumo)}</div><div class="lista">${(V.leads || []).map(x => `<div class="l"><span><b>${esc(x.nome)}</b> · ${esc(x.situacao)}${x.proximo ? " · ➜ " + esc(x.proximo) : ""}</span></div>`).join("") || "nenhum contato ainda"}</div>`
+    : `<div class="info">Ainda não ligado. Quando o bot de vendas estiver rodando, os contatos e vendas aparecem aqui.</div>`;
+  const ped = (C.pedidos || []).map(x => `<div class="l"><span>${x.ok ? "✔" : "✖"} ${esc(x.acao)}: ${esc(x.msg)}</span><small style="opacity:.6">${esc((x.feito_em || "").slice(5).replace("T", " "))}</small></div>`).join("");
+  box.innerHTML = topo + `
+    <div class="info">${C.tem ? `Lista do Claude de ${esc((D.gerado_em || "").replace("T", " ").slice(0,16))}` : ""}${C.n_marcas ? ` · ${C.n_marcas} marcação(ões) suas esperando o Claude` : ""}
+      <button class="mini" onclick="api('central_recarregar').then(r=>{toast(r.msg);carrega(true)})">Reler</button></div>
+    <div class="duas">
+      <div class="card"><b>📅 Hoje</b><div class="lista">${hoje || '<div class="info">nada na agenda</div>'}</div></div>
+      <div class="card"><b>⏳ Prazos (próximas semanas)</b><div class="lista">${prazos || '<div class="info">nenhum prazo</div>'}</div></div>
+    </div>
+    <h2>Esperando você (${voce.length})</h2>${lista(voce, "Nada esperando você. 🎉")}
+    <div class="duas" style="margin-top:14px">
+      <div><h2 style="margin-top:0">Com o Claude, andando (${claude.length})</h2>${lista(claude, "nada")}</div>
+      <div><h2 style="margin-top:0">Parado (${parado.length})</h2>${lista(parado, "nada parado")}</div>
+    </div>
+    <h2>Projetos</h2><div class="duas">${proj || '<div class="info">sem projetos na lista</div>'}</div>
+    <div class="duas" style="margin-top:14px">
+      <div class="card"><b>💰 Vendas e contatos</b>${vendas}</div>
+      <div class="card"><b>🖥 Saúde do PC</b><div class="lista">
+        <div class="l"><span>Postagem</span><span>${E.pausado ? "⏸ pausada" : "▶ ligada"}${E.postando ? " · postando " + esc(E.postando) : ""}</span></div>
+        <div class="l"><span>Disco</span><span style="${E.disco_pouco ? "color:var(--amar)" : ""}">${esc(E.disco)} livres</span></div>
+        <div class="l"><span>Código do painel</span><span>${esc(E.versao)}</span></div></div></div>
+    </div>
+    <h2>Pedidos que o Claude fez aqui pelo chat</h2>
+    <div class="card"><div class="info">O Claude só consegue: ${Object.values(C.permitidos || {}).map(esc).join(" · ")}. Nada de postar, apagar, pagar ou mandar mensagem.</div>
+      <div class="lista">${ped || '<div class="info">nenhum ainda</div>'}</div></div>`;
+}
 // ---- Google Flow (19/nov): status do Chrome na porta 9222, abrir, preset "TikTok Shop (Produto Real)", foto do produto
 function flowCard(S){
   const F = S.flow || {};

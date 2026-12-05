@@ -9,6 +9,24 @@ Ele diz "mexe só nos REELS" e eu mexo só ali.
 - painel: tools/painel/meta_painel.py + cartão "📲 Instagram pela API oficial" na aba Reels. Nada roda sozinho: cada botão é um clique. A chave "Ler os links do Direct" grava `ler_direct` no config.json do reels_link (desligada por padrão).
 - Para o Direct: no app da Meta (API do Instagram com login do Instagram) ligar instagram_business_manage_messages, gerar o token de novo e colar em Configurações; no app do Instagram: Configurações → Mensagens → Ferramentas conectadas → Permitir acesso às mensagens.
 
+## 05/dez — CENTRAL: ABA QUE JUNTA TAREFAS, PRAZOS, AGENDA E PROJETOS + CANAL DO CLAUDE PELO DRIVE (painel 2026-12-05b)
+
+- Pedido (voz): "planejar tudo... em um painel visível... para que eu não esqueça de nada, e dê para gerir tudo" + o painel
+  "com acesso meu também, pra você mandar o comando só aqui na conversa". Plano aprovado ("pode ser").
+- `tools/painel/central_painel.py`, pasta `<Meu Drive>\DETTO\central` (sem Drive: `<DETTO>\central`, com aviso na tela):
+  `central.json` (ESCRITO PELO CLAUDE na nuvem, 3x/dia: hoje, itens com estado voce|claude|parado, projetos, prazos,
+  vendas) → `limpa_central` (só campos conhecidos, link só https, texto curto; json quebrado = mostra o último bom + erro).
+  `marcas.json` (o painel grava Feito/Adiar/Nota/Desfazer; o Claude lê e PERGUNTA antes de fechar no app).
+  `pedidos.json` (o Claude grava comandos do chat) → `processa_pedidos` a cada 60 s faz SÓ `PEDIDOS_PERMITIDOS`
+  (aviso, pausar/retomar postagem, reels_link com link IG/TikTok/YouTube https), 1x por id, nada com mais de 24 h,
+  resultado em `pedidos_feitos.json`. `painel_agora.json` = resumo do PC para o Claude.
+- Tela: aba **Central** é a 1ª e a padrão; bolha = itens seus com prazo em ≤ 2 dias; cartão "Vendas e contatos" fica
+  "ainda não ligado" até o `central.json` trazer `vendas.ligado`.
+- Testado aqui: módulo com arquivos falsos (limpeza, marcas, pedidos permitidos/recusados/velhos, 1x só), painel rodando
+  com central.json de exemplo (/api/estado, /api/central_marcar, pedido de aviso feito pelo laço), render da aba em node
+  com o estado real, sintaxe do JS, teste_rapido, pyflakes, 3.11 ast, npm check 113/114 (o 1 que falha é o visual do
+  palco: aqui não há navegador do Playwright). NÃO testado: a tela num navegador, o Drive real do PC dele.
+
 ## 05/dez — REELS DE LINK: LINK → VÍDEO EM CIMA + REAÇÃO DELE EMBAIXO → POSTA COMO REELS TESTE
 
 - Pedido (voz): "colocar o meu reels embaixo de alguns links que eu envio... e postar automático"; exemplo: reel do @heroireact

@@ -25,6 +25,7 @@ O painel em memória é o programa **velho** até reiniciar: depois de atualizar
 | Área | O que é | Onde mexer | Registro (o que ler quando falha) |
 |---|---|---|---|
 | **PAINEL** | a tela em `localhost:8730`, as abas e as rodadas automáticas | `tools\painel\painel.py` + `painel.html` (**suba as duas versões juntas**) | `E:\DETTO\postar\painel.log` |
+| **CENTRAL** | aba que junta tarefas, prazos, agenda e projetos; o Claude escreve/lê pelo Drive | `tools\painel\central_painel.py` (+ painel) | `<Drive>\DETTO\central\pedidos_feitos.json`, `painel.log` |
 | **POSTAGEM** | fila, horários, Instagram/TikTok/YouTube/Kwai, Reels teste, pasta do Drive | `tools\postar\postar.py` | `E:\DETTO\postar\postar.log` |
 | **REELS** | meme = seu começo + viral; links, modo TROCA, importação do Drive | `tools\reels\reels.py` | `E:\DETTO\reels\painel_reels.log`, `links_falhos.txt` |
 | **EDIÇÃO COM ROTEIRO** | você grava lendo o roteiro → horizontal + verticais | `tools\editar.py`, `tools\roteiro\*`, `tools\motion\*` | `<job>\painel_log.txt`, `<job>\conferencia.txt` |

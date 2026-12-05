@@ -40,6 +40,7 @@ import narrado_painel as NAR  # noqa: E402
 import studio_painel as STU  # noqa: E402
 import react_painel as RCT  # noqa: E402
 import meta_painel as META  # noqa: E402
+import central_painel as CEN  # noqa: E402
 
 VIDEO_EXT = P.VIDEO_EXT
 REELS = None  # pasta dos reels (E:\DETTO\reels)
@@ -290,6 +291,7 @@ def estado_painel():
         "studio": STU.estado(),
         "react": RCT.estado(),
         "meta": META.estado(),
+        "central": central_estado(),
         "claude": claude_estado(), "ia": ia_estado(),
         "codigo_novo": codigo_novo(),
         "versao": PAINEL_VERSAO,
@@ -300,7 +302,7 @@ SUBIU_EM = time.time()
 # Versão do PYTHON que está rodando. O painel.html é lido do disco a cada acesso, então depois de um `git pull` o
 # navegador recebe a tela NOVA enquanto o Python continua o VELHO (foi o que aconteceu: a aba Histórias apareceu
 # vazia e o Instagram continuou no caminho antigo). A tela compara esta versão com a dela e avisa.
-PAINEL_VERSAO = "2026-12-05a"
+PAINEL_VERSAO = "2026-12-05b"
 
 
 def codigo_novo():
@@ -483,7 +485,29 @@ def rodada_ja():
     threading.Thread(target=vai, daemon=True).start()
 
 
+def central_estado():
+    try:
+        return CEN.estado()
+    except Exception as e:   # noqa: BLE001
+        return {"tem": False, "erro": f"Central: {str(e)[:150]}"}
+
+
+def central_resumo():
+    """o que vai no painel_agora.json (o Claude lê para saber como o PC está)"""
+    c_ = cfg()
+    return {"versao": PAINEL_VERSAO, "postagem_pausada": bool(c_.get("pausado")), "postando": TRABALHO["postando"] or "",
+            "disco_livre_gb": round(shutil.disk_usage(BASE).free / 1e9, 1) if BASE else -1,
+            "reels_rodando": reels_rodando(), "marcas_nao_lidas": len([x for x in CEN.marcas() if not x.get("lido")])}
+
+
+def central_links_reels():
+    raiz = EDI.drive_raiz()
+    return (Path(raiz) / "DETTO" / "reels_link" / "links.txt") if raiz else (CAN._raiz() / "reels_link" / "links.txt")
+
+
 def acao(nome, d):
+    if nome.startswith("central_"):
+        return CEN.acao(nome, d)
     if nome.startswith("canal_"):
         return CAN.acao(nome, d)
     if nome.startswith("hist_"):
@@ -1566,6 +1590,11 @@ def main():
     threading.Thread(target=CAN.laco, kwargs={"log": P.log, "edicao_ocupada": lambda: bool(EDI.PROC["p"] and EDI.PROC["p"].poll() is None) or SHP.rodando()},
                      daemon=True).start()
     AUTO.REELS_PASTA["p"] = REELS
+    CEN.pasta(EDI.drive_raiz, lambda: CAN._raiz())
+    # Central: pedidos do Claude pelo Drive (só os de CEN.PEDIDOS_PERMITIDOS) + resumo do PC a cada minuto
+    threading.Thread(target=CEN.laco, kwargs={
+        "executa": lambda n, d: acao(n, d), "resumo": central_resumo, "reels_links": central_links_reels,
+        "drive_raiz": EDI.drive_raiz, "detto": lambda: CAN._raiz(), "log": P.log}, daemon=True).start()
     threading.Thread(target=AUTO.laco, kwargs={
         "CAN": CAN, "SHP": SHP, "EDI": EDI, "versao": PAINEL_VERSAO, "drive_raiz": EDI.drive_raiz,
         "detto": lambda: CAN._raiz(), "cfg_painel": lambda: (P.le_json(BASE / "config.json", {}).get("painel") or {}),
