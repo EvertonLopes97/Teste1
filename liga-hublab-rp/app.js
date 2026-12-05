@@ -20,6 +20,10 @@
     try { return Object.assign({}, PREF_PADRAO, JSON.parse(localStorage.getItem('ligaHubLab.pref') || '{}')); }
     catch (e) { return Object.assign({}, PREF_PADRAO); }
   })();
+  (function () { // com a voz gravada pronta, a narração já começa ligada (até você desligar)
+    var salvo = {}; try { salvo = JSON.parse(localStorage.getItem('ligaHubLab.pref') || '{}'); } catch (e) { /* sem acesso */ }
+    if (window.LigaVozManifesto && !('voz' in salvo)) pref.voz = true;
+  })();
   function salvarPref() { try { localStorage.setItem('ligaHubLab.pref', JSON.stringify(pref)); } catch (e) { /* sem espaço */ } }
 
   var params = new URLSearchParams(location.search);
@@ -39,6 +43,8 @@
     eventosTodos: [], pausaAte: 0, entrevista: null, subAte: 0, intervaloSeg: 300, proxNotas: 0, proxPatro: 0, patroIdx: 0, ultimaVozPasse: 0, minutoPatro: 0
   };
   // patrocinadores DA LIGA (provisórios, trocar quando o Everton fechar): placas, faixa e narração
+  function patroConfig() { return window.LIGA_PATROCINIOS_CONFIG || []; }
+  function patroFaixa(nome) { var c = patroConfig().filter(function (x) { return x.nome === nome; })[0]; return c && c.faixa ? c.faixa : nome; }
   function patrocinios() { return window.LIGA_PATROCINIOS && window.LIGA_PATROCINIOS.length ? window.LIGA_PATROCINIOS : ['Seu anúncio aqui', 'Patrocinador oficial', 'HubLab Agency']; }
 
   // ===================== anúncios (leitor de tela) =====================
@@ -84,6 +90,11 @@
     }
   };
   if (window.speechSynthesis) { Voz.escolher(); speechSynthesis.onvoiceschanged = Voz.escolher; }
+  // voz GRAVADA (a sua, do VoiceStudio): cobre os lances principais; o resto segue na voz do aparelho
+  function vozGravada(grupos, semente, prio) {
+    if (!pref.voz || !window.LigaVozGravada || !window.LigaVozGravada.pronto() || !grupos.length) return false;
+    return window.LigaVozGravada.tocar(grupos, semente, prio);
+  }
 
   // ===================== sons (Web Audio, sem arquivos) =====================
   var Som = {
@@ -448,12 +459,14 @@
     if (deveAnunciar(ev.prio)) anunciar(fala, ev.prio >= 3);
     if (ev.tipo === 'passe') { // narração de passe só no modo "todos" e sem atropelar (1 a cada ~4 s)
       if (pref.anuncios === 'todos' && agora() - app.ultimaVozPasse > 4000) { app.ultimaVozPasse = agora(); Voz.falar(fala, 1); }
-    } else Voz.falar(fala, ev.prio);
+    } else if (!vozGravada(window.LigaVozGravada ? window.LigaVozGravada.grupos(ev, app.info && app.info.times) : [], ev.k, ev.tipo === 'gol' || ev.tipo === 'inicio' || ev.tipo === 'fim' ? 3 : ev.prio)) Voz.falar(fala, ev.prio);
     var marco = Math.floor(ev.min / 15) * 15;
     if (marco > 0 && marco !== 45 && marco < 90 && marco > app.minutoPatro && window.LigaNarrador) {
       app.minutoPatro = marco;
-      var cp = window.LigaNarrador.chamadaPatrocinio(marco, { patrocinios: patrocinios() });
-      linhaLance(ev.min, cp, 'p1 patro'); Voz.falar(cp, 1);
+      var ctxP = { patrocinios: patrocinios(), config: patroConfig() };
+      var cp = window.LigaNarrador.chamadaPatrocinio(marco, ctxP);
+      linhaLance(ev.min, cp, 'p1 patro');
+      if (!vozGravada(window.LigaVozGravada ? window.LigaVozGravada.gruposPatrocinio(ctxP.escolhido) : [], 'p' + marco, 1)) Voz.falar(cp, 1);
     }
     if (ev.tipo === 'gol') Som.gol();
     else if (ev.tipo === 'inicio' || ev.tipo === 'intervalo' || ev.tipo === 'fim') Som.apito();
@@ -583,7 +596,7 @@
     var leg = app.modo === 'replay' ? app.tituloExtra : (agora() < app.legendaAte ? app.legenda : '');
     if ($('legenda-tela').textContent !== leg) $('legenda-tela').textContent = leg;
     if (t - app.ultimaSituacao > 1000) { atualizarPlacar(); app.ultimaSituacao = t; }
-    if (t > app.proxPatro) { var ps = patrocinios(); $('tv-patrocinio').textContent = ps[app.patroIdx++ % ps.length]; app.proxPatro = t + 12000; }
+    if (t > app.proxPatro) { var ps = patrocinios(); $('tv-patrocinio').textContent = patroFaixa(ps[app.patroIdx++ % ps.length]); app.proxPatro = t + 12000; }
     if (t > app.proxNotas) { app.proxNotas = t + 2000; atualizarNotas(); }
     if (t - app.ultimoAria > 6000 && app.info) {
       app.ultimoAria = t; var s = situacao();
@@ -624,7 +637,7 @@
     if (app.modo === 'local' && app.fimAnunciado) return;
     app.rodando = !app.rodando;
     if (app.rodando && app.modo === 'aovivo') { app.bufferVivo.splice(0, Math.max(0, app.bufferVivo.length - 2)); }
-    if (app.rodando && !app.comecou) { app.comecou = true; Som.apito(); }
+    if (app.rodando && !app.comecou) { app.comecou = true; Som.apito(); vozGravada(['inicio'], $('in-semente').value, 3); }
     atualizarBotaoPlay(); atualizarPlacar();
     anunciar(app.rodando ? 'Jogo rolando.' : 'Jogo pausado.', false);
   }

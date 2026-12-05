@@ -120,6 +120,7 @@
       if (ev.contra) { d.time = (times[ev.time] || {}).nome; }
     }
     if (ev.tipo === 'passe') grupo = ev.cruzamento ? 'cruzamento' : ev.longo ? 'passe_longo' : 'passe';
+    ev.grupoFala = grupo;
     var lista = F[grupo];
     if (!lista || !lista.length) return ev.texto || '';
     return preencher(escolher(lista, hash(ev.k + '|' + ev.tipo + '|' + ev.idx)), d);
@@ -127,7 +128,11 @@
   // fala de patrocínio de tempos em tempos (a cada ~15 minutos de jogo)
   function chamadaPatrocinio(minuto, ctx) {
     var patros = ctx && ctx.patrocinios && ctx.patrocinios.length ? ctx.patrocinios : ['HubLab Agency'];
-    return preencher(escolher(F.patrocinio, minuto), { patro: patros[Math.floor(minuto / 15) % patros.length] });
+    var nome = patros[Math.floor(minuto / 15) % patros.length];
+    var cfg = (ctx && ctx.config || []).filter(function (c) { return c.nome === nome; })[0];
+    if (ctx) ctx.escolhido = nome;
+    if (cfg && cfg.chamada) return cfg.chamada;
+    return preencher(escolher(F.patrocinio, minuto), { patro: nome });
   }
   function todas() { // tudo que dá pra gravar com voz própria (as lacunas viram trechos separados)
     var out = [];

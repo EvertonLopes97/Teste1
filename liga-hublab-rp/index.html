@@ -270,7 +270,7 @@
         <option value="gols">Só gols, início e fim</option>
         <option value="nenhum">Nada, eu pergunto com Situação agora</option>
       </select>
-      <label class="inline"><input type="checkbox" id="chk-voz"> Narração por voz (usa a voz do aparelho)</label>
+      <label class="inline"><input type="checkbox" id="chk-voz"> Narração por voz (a sua voz gravada nos lances principais, quando houver; o resto na voz do aparelho)</label>
       <label for="rng-vozvel">Velocidade da voz</label>
       <input type="range" id="rng-vozvel" min="0.7" max="1.8" step="0.1" value="1.1" aria-valuetext="1,1">
       <label class="inline"><input type="checkbox" id="chk-sons"> Sons do jogo (apito, chute, gol)</label>
@@ -416,10 +416,13 @@
 <script src="dados/visual.js"></script>
 <script src="sim.js"></script>
 <script src="dados/times.js"></script>
+<script src="dados/patrocinios.js"></script>
 <script src="liga.js"></script>
 <script src="painel-jogo.js"></script>
 <script src="narrador.js"></script>
 <script src="entrevista.js"></script>
+<script src="vozgravada.js"></script>
+<script src="audio/narracao/manifesto.js" onerror="this.remove()"></script>
 <script src="visao3d.js"></script>
 <script src="app.js"></script>
 <script type="module">

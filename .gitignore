@@ -14,3 +14,6 @@ detto-premiere-bridge/chrome_flow_profile/
 
 # LIGA HUBLAB RP (05/dez): códigos dos treinadores, histórico e jogadores do servidor ao vivo nunca vão para o Git
 liga-hublab-rp/servidor/dados-servidor/
+
+# Liga HubLab RP: falas gravadas no VoiceStudio ficam só no PC
+liga-hublab-rp/audio/narracao/

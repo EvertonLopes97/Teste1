@@ -228,3 +228,24 @@ Zero. Node e three.js são gratuitos e de código aberto, e o servidor roda na m
 4. Deixar o servidor ligado no seu servidor do bot, com https.
 5. O bot ler o `/estado` e montar post. Só posta com o seu ok.
 6. Mais pra frente: a própria pessoa controlar o jogador dela, estilo Pro Clubs.
+
+## Narração com a sua voz (VoiceStudio) e patrocínio de teste (05/12)
+
+**Gravar as falas (uma vez, e de novo quando mudar a lista):**
+1. Rode o ATUALIZAR.ps1 como sempre.
+2. Abra o VoiceStudio no PC, com o seu perfil de voz (detto ou everton).
+3. Dois cliques em `C:\Users\guebe\Teste1\liga-hublab-rp\GERAR-NARRACAO.bat`. Ele grava 104 falas em `liga-hublab-rp\audio\narracao\`.
+   Se o perfil tiver outro nome: `GERAR-NARRACAO.bat --voz "NOME DO PERFIL"`.
+4. Abra `index.html`: a narração por voz já vem ligada e os lances principais saem com a sua voz.
+
+- O que tem voz gravada: início, grito de gol, "gol do <time>" pros 8 times, empate, virada, goleada, gol no fim, gol contra,
+  defesa, espalmada, trave, chute pra fora, bloqueio, desarme, falta, pênalti, escanteio por time, substituição, intervalo,
+  fim de jogo com vitória de cada time ou empate, e as chamadas de patrocínio (Detto.Galo, Detto TV, HubLab Agency, Seu anúncio aqui).
+- Nome de jogador e passe ainda não têm voz gravada (seriam centenas de falas); esses seguem na voz do aparelho se ela estiver ligada.
+- O gravador só conversa com o VoiceStudio pela API local dele (127.0.0.1:3900). Não mexe em config nem perfil do Studio,
+  não instala nada, não usa internet. Fala já gravada com o mesmo texto e a mesma voz não é gravada de novo.
+- As falas ficam em `ferramentas/narracao/falas.json`. Os áudios ficam só no seu PC (fora do Git).
+
+**Patrocinadores:** a lista fica em `dados/patrocinios.js` (nome, texto da faixa, texto da placa de LED e chamada do narrador).
+Teste atual: "Oferecimento: Detto.Galo · siga @detto.galo no Instagram" e "Transmissão Detto TV · kick.com/dettotv",
+rodando na faixa do canto, nas placas de LED e na chamada a cada 15 minutos. Patrocinador de verdade entra do mesmo jeito.

@@ -1,0 +1,630 @@
+{
+ "versao": 1,
+ "observacao": "Falas do narrador da Liga HubLab RP pra gravar no VoiceStudio. 'texto' é como deve ser falado. 'grupo' liga a fala ao lance no jogo.",
+ "falas": [
+  {
+   "id": "inicio-01",
+   "grupo": "inicio",
+   "clima": "comemorando",
+   "texto": "Bola rolando! Começa mais um jogo da Liga HubLab, érre pê!"
+  },
+  {
+   "id": "inicio-02",
+   "grupo": "inicio",
+   "clima": "comemorando",
+   "texto": "Apita o árbitro e a bola tá rolando. Que vença o melhor, uai!"
+  },
+  {
+   "id": "inicio-03",
+   "grupo": "inicio",
+   "clima": "comemorando",
+   "texto": "Vai começar! Tá valendo pela Liga HubLab, érre pê!"
+  },
+  {
+   "id": "grito_gol-01",
+   "grupo": "grito_gol",
+   "clima": "comemorando",
+   "texto": "GOOOOOOOL!"
+  },
+  {
+   "id": "grito_gol-02",
+   "grupo": "grito_gol",
+   "clima": "comemorando",
+   "texto": "É GOOOOL!"
+  },
+  {
+   "id": "grito_gol-03",
+   "grupo": "grito_gol",
+   "clima": "comemorando",
+   "texto": "GOL! GOL! GOL!"
+  },
+  {
+   "id": "grito_gol-04",
+   "grupo": "grito_gol",
+   "clima": "comemorando",
+   "texto": "Que golaço!"
+  },
+  {
+   "id": "gol_abre-01",
+   "grupo": "gol_abre",
+   "clima": "comemorando",
+   "texto": "Saiu o primeiro!"
+  },
+  {
+   "id": "gol_abre-02",
+   "grupo": "gol_abre",
+   "clima": "comemorando",
+   "texto": "Abriu o placar!"
+  },
+  {
+   "id": "gol_empata-01",
+   "grupo": "gol_empata",
+   "clima": "comemorando",
+   "texto": "Tá empatado! Tudo igual!"
+  },
+  {
+   "id": "gol_empata-02",
+   "grupo": "gol_empata",
+   "clima": "comemorando",
+   "texto": "Deixou tudo igual, e o jogo pega fogo!"
+  },
+  {
+   "id": "gol_vira-01",
+   "grupo": "gol_vira",
+   "clima": "comemorando",
+   "texto": "VIROU! Virou o jogo!"
+  },
+  {
+   "id": "gol_vira-02",
+   "grupo": "gol_vira",
+   "clima": "comemorando",
+   "texto": "É de virada!"
+  },
+  {
+   "id": "gol_amplia-01",
+   "grupo": "gol_amplia",
+   "clima": "comemorando",
+   "texto": "Amplia a vantagem!"
+  },
+  {
+   "id": "gol_amplia-02",
+   "grupo": "gol_amplia",
+   "clima": "comemorando",
+   "texto": "Mais um! Aumentou!"
+  },
+  {
+   "id": "gol_diminui-01",
+   "grupo": "gol_diminui",
+   "clima": "comemorando",
+   "texto": "Diminuiu! Ainda tem jogo!"
+  },
+  {
+   "id": "gol_diminui-02",
+   "grupo": "gol_diminui",
+   "clima": "comemorando",
+   "texto": "Descontou! Põe fogo na partida!"
+  },
+  {
+   "id": "gol_goleada-01",
+   "grupo": "gol_goleada",
+   "clima": "comemorando",
+   "texto": "É goleada!"
+  },
+  {
+   "id": "gol_goleada-02",
+   "grupo": "gol_goleada",
+   "clima": "comemorando",
+   "texto": "Tá passeando! Goleada!"
+  },
+  {
+   "id": "gol_final-01",
+   "grupo": "gol_final",
+   "clima": "comemorando",
+   "texto": "No finalzinho! Que drama!"
+  },
+  {
+   "id": "gol_final-02",
+   "grupo": "gol_final",
+   "clima": "comemorando",
+   "texto": "Nos acréscimos! Inacreditável!"
+  },
+  {
+   "id": "gol_contra-01",
+   "grupo": "gol_contra",
+   "clima": "surpreso",
+   "texto": "Gol contra! Que azar!"
+  },
+  {
+   "id": "gol_contra-02",
+   "grupo": "gol_contra",
+   "clima": "surpreso",
+   "texto": "Mandou contra o próprio gol!"
+  },
+  {
+   "id": "gol_criado-01",
+   "grupo": "gol_criado",
+   "clima": "comemorando",
+   "texto": "É o jogador da torcida! Deixou o dele!"
+  },
+  {
+   "id": "defesa-01",
+   "grupo": "defesa",
+   "clima": "surpreso",
+   "texto": "Que defesa!"
+  },
+  {
+   "id": "defesa-02",
+   "grupo": "defesa",
+   "clima": "surpreso",
+   "texto": "Defendeu o goleiro!"
+  },
+  {
+   "id": "defesa-03",
+   "grupo": "defesa",
+   "clima": "surpreso",
+   "texto": "Segurou firme!"
+  },
+  {
+   "id": "defesa-04",
+   "grupo": "defesa",
+   "clima": "surpreso",
+   "texto": "Encaixou!"
+  },
+  {
+   "id": "espalmada-01",
+   "grupo": "espalmada",
+   "clima": "surpreso",
+   "texto": "Espalmou pra escanteio!"
+  },
+  {
+   "id": "espalmada-02",
+   "grupo": "espalmada",
+   "clima": "surpreso",
+   "texto": "Voou o goleiro! Mandou pra fora!"
+  },
+  {
+   "id": "trave-01",
+   "grupo": "trave",
+   "clima": "surpreso",
+   "texto": "Na trave!"
+  },
+  {
+   "id": "trave-02",
+   "grupo": "trave",
+   "clima": "surpreso",
+   "texto": "Uh! Carimbou o poste!"
+  },
+  {
+   "id": "trave-03",
+   "grupo": "trave",
+   "clima": "surpreso",
+   "texto": "Bateu na trave! Por pouco!"
+  },
+  {
+   "id": "chute_fora-01",
+   "grupo": "chute_fora",
+   "clima": "falando",
+   "texto": "Pra fora."
+  },
+  {
+   "id": "chute_fora-02",
+   "grupo": "chute_fora",
+   "clima": "falando",
+   "texto": "Isolou!"
+  },
+  {
+   "id": "chute_fora-03",
+   "grupo": "chute_fora",
+   "clima": "falando",
+   "texto": "Passou longe."
+  },
+  {
+   "id": "chute_fora-04",
+   "grupo": "chute_fora",
+   "clima": "falando",
+   "texto": "Arriscou, mas não acertou o gol."
+  },
+  {
+   "id": "bloqueio-01",
+   "grupo": "bloqueio",
+   "clima": "surpreso",
+   "texto": "Bloqueado!"
+  },
+  {
+   "id": "bloqueio-02",
+   "grupo": "bloqueio",
+   "clima": "surpreso",
+   "texto": "Se jogou na frente e bloqueou!"
+  },
+  {
+   "id": "desarme-01",
+   "grupo": "desarme",
+   "clima": "falando",
+   "texto": "Desarmou!"
+  },
+  {
+   "id": "desarme-02",
+   "grupo": "desarme",
+   "clima": "falando",
+   "texto": "Chegou junto e tomou a bola!"
+  },
+  {
+   "id": "desarme-03",
+   "grupo": "desarme",
+   "clima": "falando",
+   "texto": "Desarme limpo!"
+  },
+  {
+   "id": "falta-01",
+   "grupo": "falta",
+   "clima": "falando",
+   "texto": "Falta."
+  },
+  {
+   "id": "falta-02",
+   "grupo": "falta",
+   "clima": "falando",
+   "texto": "Chegou atrasado. Falta."
+  },
+  {
+   "id": "falta-03",
+   "grupo": "falta",
+   "clima": "falando",
+   "texto": "O juiz marca falta."
+  },
+  {
+   "id": "penalti-01",
+   "grupo": "penalti",
+   "clima": "atencao",
+   "texto": "PÊNALTI! Marcou pênalti!"
+  },
+  {
+   "id": "penalti-02",
+   "grupo": "penalti",
+   "clima": "atencao",
+   "texto": "É pênalti! Chance de ouro!"
+  },
+  {
+   "id": "aviso_troca-01",
+   "grupo": "aviso_troca",
+   "clima": "falando",
+   "texto": "O árbitro para o jogo: vai ter substituição."
+  },
+  {
+   "id": "aviso_troca-02",
+   "grupo": "aviso_troca",
+   "clima": "falando",
+   "texto": "Bola parada, o treinador vai mexer no time."
+  },
+  {
+   "id": "substituicao-01",
+   "grupo": "substituicao",
+   "clima": "falando",
+   "texto": "Substituição feita. O jogo segue."
+  },
+  {
+   "id": "substituicao-02",
+   "grupo": "substituicao",
+   "clima": "falando",
+   "texto": "Entrou, e tá valendo. Bola rolando de novo."
+  },
+  {
+   "id": "intervalo-01",
+   "grupo": "intervalo",
+   "clima": "falando",
+   "texto": "Fim do primeiro tempo! Volta já!"
+  },
+  {
+   "id": "intervalo-02",
+   "grupo": "intervalo",
+   "clima": "falando",
+   "texto": "Termina a primeira etapa. Intervalo na Liga HubLab, érre pê."
+  },
+  {
+   "id": "fim-01",
+   "grupo": "fim",
+   "clima": "comemorando",
+   "texto": "Fim de jogo!"
+  },
+  {
+   "id": "fim-02",
+   "grupo": "fim",
+   "clima": "comemorando",
+   "texto": "Acabou! Valeu, torcida da Liga HubLab, érre pê!"
+  },
+  {
+   "id": "fim-03",
+   "grupo": "fim",
+   "clima": "comemorando",
+   "texto": "Apita o árbitro, fim de papo!"
+  },
+  {
+   "id": "empate_final-01",
+   "grupo": "empate_final",
+   "clima": "falando",
+   "texto": "Ninguém saiu com os três pontos. Empate!"
+  },
+  {
+   "id": "patro_geral-01",
+   "grupo": "patro_geral",
+   "clima": "falando",
+   "texto": "Esta transmissão tem o oferecimento dos nossos patrocinadores."
+  },
+  {
+   "id": "patro_geral-02",
+   "grupo": "patro_geral",
+   "clima": "falando",
+   "texto": "Anuncie aqui também: fale com a HubLab Agency."
+  },
+  {
+   "id": "patro-detto-tv",
+   "grupo": "patro:Detto TV",
+   "clima": "falando",
+   "texto": "Transmissão Detto TV, ao vivo no Kick! Segue lá e chama a galera."
+  },
+  {
+   "id": "patro-detto-galo",
+   "grupo": "patro:Detto.Galo",
+   "clima": "falando",
+   "texto": "Este jogo é um oferecimento de Detto Galo. Siga arroba detto ponto galo no Instagram!"
+  },
+  {
+   "id": "patro-seu-anuncio-aqui",
+   "grupo": "patro:Seu anúncio aqui",
+   "clima": "falando",
+   "texto": "Seu anúncio aqui! Anuncie na Liga HubLab, érre pê."
+  },
+  {
+   "id": "patro-patrocinador-oficial",
+   "grupo": "patro:Patrocinador oficial",
+   "clima": "falando",
+   "texto": "Oferecimento do patrocinador oficial da Liga HubLab, érre pê."
+  },
+  {
+   "id": "patro-hublab-agency",
+   "grupo": "patro:HubLab Agency",
+   "clima": "falando",
+   "texto": "Esta transmissão tem o oferecimento da HubLab Agency."
+  },
+  {
+   "id": "gol_time-trb-01",
+   "grupo": "gol_time:TRB",
+   "clima": "comemorando",
+   "texto": "Gol do Trem Bão!"
+  },
+  {
+   "id": "gol_time-trb-02",
+   "grupo": "gol_time:TRB",
+   "clima": "comemorando",
+   "texto": "É do Trem Bão!"
+  },
+  {
+   "id": "escanteio_time-trb-01",
+   "grupo": "escanteio_time:TRB",
+   "clima": "falando",
+   "texto": "Escanteio pro Trem Bão."
+  },
+  {
+   "id": "penalti_time-trb-01",
+   "grupo": "penalti_time:TRB",
+   "clima": "atencao",
+   "texto": "Pênalti pro Trem Bão!"
+  },
+  {
+   "id": "vitoria_time-trb-01",
+   "grupo": "vitoria_time:TRB",
+   "clima": "comemorando",
+   "texto": "Vitória do Trem Bão!"
+  },
+  {
+   "id": "gol_time-gar-01",
+   "grupo": "gol_time:GAR",
+   "clima": "comemorando",
+   "texto": "Gol do Garoa!"
+  },
+  {
+   "id": "gol_time-gar-02",
+   "grupo": "gol_time:GAR",
+   "clima": "comemorando",
+   "texto": "É do Garoa!"
+  },
+  {
+   "id": "escanteio_time-gar-01",
+   "grupo": "escanteio_time:GAR",
+   "clima": "falando",
+   "texto": "Escanteio pro Garoa."
+  },
+  {
+   "id": "penalti_time-gar-01",
+   "grupo": "penalti_time:GAR",
+   "clima": "atencao",
+   "texto": "Pênalti pro Garoa!"
+  },
+  {
+   "id": "vitoria_time-gar-01",
+   "grupo": "vitoria_time:GAR",
+   "clima": "comemorando",
+   "texto": "Vitória do Garoa!"
+  },
+  {
+   "id": "gol_time-mar-01",
+   "grupo": "gol_time:MAR",
+   "clima": "comemorando",
+   "texto": "Gol do Maré Alta!"
+  },
+  {
+   "id": "gol_time-mar-02",
+   "grupo": "gol_time:MAR",
+   "clima": "comemorando",
+   "texto": "É do Maré Alta!"
+  },
+  {
+   "id": "escanteio_time-mar-01",
+   "grupo": "escanteio_time:MAR",
+   "clima": "falando",
+   "texto": "Escanteio pro Maré Alta."
+  },
+  {
+   "id": "penalti_time-mar-01",
+   "grupo": "penalti_time:MAR",
+   "clima": "atencao",
+   "texto": "Pênalti pro Maré Alta!"
+  },
+  {
+   "id": "vitoria_time-mar-01",
+   "grupo": "vitoria_time:MAR",
+   "clima": "comemorando",
+   "texto": "Vitória do Maré Alta!"
+  },
+  {
+   "id": "gol_time-den-01",
+   "grupo": "gol_time:DEN",
+   "clima": "comemorando",
+   "texto": "Gol do Dendê!"
+  },
+  {
+   "id": "gol_time-den-02",
+   "grupo": "gol_time:DEN",
+   "clima": "comemorando",
+   "texto": "É do Dendê!"
+  },
+  {
+   "id": "escanteio_time-den-01",
+   "grupo": "escanteio_time:DEN",
+   "clima": "falando",
+   "texto": "Escanteio pro Dendê."
+  },
+  {
+   "id": "penalti_time-den-01",
+   "grupo": "penalti_time:DEN",
+   "clima": "atencao",
+   "texto": "Pênalti pro Dendê!"
+  },
+  {
+   "id": "vitoria_time-den-01",
+   "grupo": "vitoria_time:DEN",
+   "clima": "comemorando",
+   "texto": "Vitória do Dendê!"
+  },
+  {
+   "id": "gol_time-fre-01",
+   "grupo": "gol_time:FRE",
+   "clima": "comemorando",
+   "texto": "Gol do Frevo!"
+  },
+  {
+   "id": "gol_time-fre-02",
+   "grupo": "gol_time:FRE",
+   "clima": "comemorando",
+   "texto": "É do Frevo!"
+  },
+  {
+   "id": "escanteio_time-fre-01",
+   "grupo": "escanteio_time:FRE",
+   "clima": "falando",
+   "texto": "Escanteio pro Frevo."
+  },
+  {
+   "id": "penalti_time-fre-01",
+   "grupo": "penalti_time:FRE",
+   "clima": "atencao",
+   "texto": "Pênalti pro Frevo!"
+  },
+  {
+   "id": "vitoria_time-fre-01",
+   "grupo": "vitoria_time:FRE",
+   "clima": "comemorando",
+   "texto": "Vitória do Frevo!"
+  },
+  {
+   "id": "gol_time-chi-01",
+   "grupo": "gol_time:CHI",
+   "clima": "comemorando",
+   "texto": "Gol do Chimarrão!"
+  },
+  {
+   "id": "gol_time-chi-02",
+   "grupo": "gol_time:CHI",
+   "clima": "comemorando",
+   "texto": "É do Chimarrão!"
+  },
+  {
+   "id": "escanteio_time-chi-01",
+   "grupo": "escanteio_time:CHI",
+   "clima": "falando",
+   "texto": "Escanteio pro Chimarrão."
+  },
+  {
+   "id": "penalti_time-chi-01",
+   "grupo": "penalti_time:CHI",
+   "clima": "atencao",
+   "texto": "Pênalti pro Chimarrão!"
+  },
+  {
+   "id": "vitoria_time-chi-01",
+   "grupo": "vitoria_time:CHI",
+   "clima": "comemorando",
+   "texto": "Vitória do Chimarrão!"
+  },
+  {
+   "id": "gol_time-pin-01",
+   "grupo": "gol_time:PIN",
+   "clima": "comemorando",
+   "texto": "Gol do Pinhão!"
+  },
+  {
+   "id": "gol_time-pin-02",
+   "grupo": "gol_time:PIN",
+   "clima": "comemorando",
+   "texto": "É do Pinhão!"
+  },
+  {
+   "id": "escanteio_time-pin-01",
+   "grupo": "escanteio_time:PIN",
+   "clima": "falando",
+   "texto": "Escanteio pro Pinhão."
+  },
+  {
+   "id": "penalti_time-pin-01",
+   "grupo": "penalti_time:PIN",
+   "clima": "atencao",
+   "texto": "Pênalti pro Pinhão!"
+  },
+  {
+   "id": "vitoria_time-pin-01",
+   "grupo": "vitoria_time:PIN",
+   "clima": "comemorando",
+   "texto": "Vitória do Pinhão!"
+  },
+  {
+   "id": "gol_time-peq-01",
+   "grupo": "gol_time:PEQ",
+   "clima": "comemorando",
+   "texto": "Gol do Pequi!"
+  },
+  {
+   "id": "gol_time-peq-02",
+   "grupo": "gol_time:PEQ",
+   "clima": "comemorando",
+   "texto": "É do Pequi!"
+  },
+  {
+   "id": "escanteio_time-peq-01",
+   "grupo": "escanteio_time:PEQ",
+   "clima": "falando",
+   "texto": "Escanteio pro Pequi."
+  },
+  {
+   "id": "penalti_time-peq-01",
+   "grupo": "penalti_time:PEQ",
+   "clima": "atencao",
+   "texto": "Pênalti pro Pequi!"
+  },
+  {
+   "id": "vitoria_time-peq-01",
+   "grupo": "vitoria_time:PEQ",
+   "clima": "comemorando",
+   "texto": "Vitória do Pequi!"
+  }
+ ]
+}

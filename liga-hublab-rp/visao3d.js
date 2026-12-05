@@ -161,13 +161,15 @@
     var T = this.T, C = this.C, MW = C.w / 2, MH = C.h / 2, hc = this.hc;
     var pl = document.createElement('canvas'); pl.width = 2048; pl.height = 64; var pc = pl.getContext('2d');
     // patrocínios DA LIGA (provisórios: troque em window.LIGA_PATROCINIOS) e os escudos dos dois times
-    var patro = (raiz.LIGA_PATROCINIOS && raiz.LIGA_PATROCINIOS.length ? raiz.LIGA_PATROCINIOS : ['SEU ANÚNCIO AQUI', 'PATROCINADOR OFICIAL', 'HUBLAB.AGENCY']).slice(0, 6);
+    var cfg = raiz.LIGA_PATROCINIOS_CONFIG && raiz.LIGA_PATROCINIOS_CONFIG.length ? raiz.LIGA_PATROCINIOS_CONFIG.map(function (c) { return c.placa || c.nome; }) : null;
+    var patro = (cfg || (raiz.LIGA_PATROCINIOS && raiz.LIGA_PATROCINIOS.length ? raiz.LIGA_PATROCINIOS : ['SEU ANÚNCIO AQUI', 'PATROCINADOR OFICIAL', 'HUBLAB.AGENCY'])).slice(0, 6);
     var celulas = [{ esc: 0 }, { txt: 'LIGA HUBLAB RP', cor: '#a78bfa' }, { esc: 1 }];
     patro.forEach(function (p, i) { celulas.push({ txt: String(p).toUpperCase().slice(0, 22), cor: ['#22d3ee', '#facc15', '#f472b6', '#4ade80'][i % 4] }); });
     pc.fillStyle = hc ? '#000' : '#0a0f1e'; pc.fillRect(0, 0, 2048, 64);
     pc.font = 'bold 34px system-ui, sans-serif'; pc.textBaseline = 'middle'; pc.textAlign = 'center';
-    var V = raiz.LigaVisual, largCel = 2048 / 8;
-    for (var q = 0; q < 8; q++) {
+    var V = raiz.LigaVisual, nCel = Math.max(8, celulas.length), largCel = 2048 / nCel;
+    pc.font = 'bold ' + (nCel > 8 ? 26 : 34) + 'px system-ui, sans-serif';
+    for (var q = 0; q < nCel; q++) {
       var cel = celulas[q % celulas.length], cx = q * largCel;
       if (cel.esc !== undefined && V && V.desenharEscudo) {
         var Tm = info.times[cel.esc]; pc.save(); pc.translate(cx + largCel / 2 - 90, 4); V.desenharEscudo(pc, 56, Tm.cores, Tm.sigla, (Tm.uniforme || {}).modelo); pc.restore();
