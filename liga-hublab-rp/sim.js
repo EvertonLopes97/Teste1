@@ -35,6 +35,7 @@
     for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
     return h >>> 0;
   }
+  function lerpM(a, b, t) { return a + (b - a) * t; }
   function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
   function r2(v) { return Math.round(v * 100) / 100; }
   function hyp(x, y) { return Math.sqrt(x * x + y * y); }
@@ -336,6 +337,10 @@
     }
 
     // ----- movimento -----
+    // Modelo de corpo do GameplayFootball / League-Soccer (Apache-2.0, ver TERCEIROS.md): o jogador anda em faixas de
+    // velocidade (parado, conduzindo 3,5 m/s, correndo 5 m/s, pique até ~8 m/s), acelera e freia com limite, e o corpo
+    // só vira o tanto que a velocidade deixa. Em pique a curva é aberta; pra virar muito ele freia, gira e sai de novo.
+    var VEL_CONDUZ = 3.5, VEL_PIQUE = 8.0, GIRO_PARADO = 9.0, GIRO_PIQUE = 2.6, FREIO = 9.0;
     function mover(p, tx, ty, corre, turbo) {
       var a = J(p).atr;
       var maxV = (5.2 + a.vel * 0.035) * (corre ? 1 : 0.72) * (turbo || 1);
@@ -348,11 +353,24 @@
         var sx = p.x - q.x, sy = p.y - q.y, sd = hyp(sx, sy);
         if (sd > 0.01 && sd < 2.2) { dvx += sx / sd * (2.2 - sd) * 1.2; dvy += sy / sd * (2.2 - sd) * 1.2; }
       }
-      p.vx += (dvx - p.vx) * 0.4; p.vy += (dvy - p.vy) * 0.4;
+      var s = hyp(p.vx, p.vy), alvo = hyp(dvx, dvy), hx, hy;
+      if (alvo < 0.05) { hx = s > 0.01 ? p.vx / s : p.fx; hy = s > 0.01 ? p.vy / s : p.fy; alvo = 0; }
+      else if (s < 0.6) { hx = dvx / alvo; hy = dvy / alvo; } // parado ou quase: sai pra qualquer lado
+      else {
+        var cx = p.vx / s, cy = p.vy / s, ux = dvx / alvo, uy = dvy / alvo;
+        var ang = Math.atan2(cx * uy - cy * ux, cx * ux + cy * uy), giro = lerpM(GIRO_PARADO, GIRO_PIQUE, clamp(s / VEL_PIQUE, 0, 1)) * DT;
+        var gira = clamp(ang, -giro, giro), co = Math.cos(gira), si = Math.sin(gira);
+        hx = cx * co - cy * si; hy = cx * si + cy * co;
+        if (Math.abs(ang) > 1.75) alvo = Math.min(alvo, VEL_CONDUZ * 0.6); // virada grande: freia pra girar
+        else if (Math.abs(ang) > giro) alvo = Math.min(alvo, lerpM(alvo, VEL_CONDUZ, clamp((Math.abs(ang) - giro) / 1.2, 0, 1)));
+      }
+      var acel = (4.2 + a.vel * 0.025) * (turbo || 1);
+      var ns = s + clamp(alvo - s, -FREIO * DT, acel * DT);
+      if (ns < 0.02) ns = 0;
+      p.vx = hx * ns; p.vy = hy * ns;
       p.x = clamp(p.x + p.vx * DT, -MW - 2.4, MW + 2.4);
       p.y = clamp(p.y + p.vy * DT, -MH - 2.4, MH + 2.4);
-      var v = hyp(p.vx, p.vy);
-      if (v > 0.4) { p.fx = p.vx / v; p.fy = p.vy / v; }
+      if (ns > 0.4) { p.fx = hx; p.fy = hy; }
     }
 
     function atualizarPapeis() {

@@ -31,6 +31,14 @@
         if (A.OutputPass) this.composer.addPass(new A.OutputPass());
       } catch (e) { this.composer = null; }
     }
+    // o modelo animado chega um pouco depois do three: quando chegar, troca os bonecos que já estão em campo
+    var eu = this;
+    if (raiz.addEventListener) raiz.addEventListener('boneco-pronto', function () {
+      if (eu.info && eu.grupo && eu.jog.length && !eu.jog[0].animado && bonecoGLB()) {
+        for (var i = 0; i < eu.jog.length; i++) eu.trocarBoneco(i);
+        eu.atualizarArtes();
+      }
+    });
   }
   Visao3D.prototype.texturaCanvas = function (cv) {
     var tx = new this.T.CanvasTexture(cv); tx.colorSpace = this.T.SRGBColorSpace; tx.anisotropy = 4; return tx;
@@ -46,7 +54,7 @@
     if (!this.grupo) return;
     this.cena.remove(this.grupo);
     this.grupo.traverse(function (o) {
-      if (o.geometry) o.geometry.dispose();
+      if (o.geometry && !o.userData.compartilhada) o.geometry.dispose();
       var ms = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
       ms.forEach(function (m) { if (m.map) m.map.dispose(); m.dispose(); });
     });
@@ -460,6 +468,7 @@
     var novo = this.montarBoneco(this.grupo, Tm, t, j, s === 0, raiz.LigaVisual, this.hc);
     novo.idJog = j.id; novo.dir = velho.dir; novo.g.position.copy(velho.g.position);
     this.grupo.remove(velho.g);
+    if (velho.mixer) { velho.mixer.stopAllAction(); velho.mixer.uncacheRoot(velho.modelo); }
     velho.g.traverse(function (o) {
       var ms = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
       ms.forEach(function (m) { if (m.map) m.map.dispose(); m.dispose(); });
@@ -468,6 +477,8 @@
   };
 
   Visao3D.prototype.montarBoneco = function (g, Tm, t, j, goleiro, V, hc) {
+    var BG = bonecoGLB();
+    if (BG) { try { return this.montarBonecoModelo(g, Tm, t, j, goleiro, V, hc, BG); } catch (e) { if (raiz.console) console.warn('boneco animado falhou, usando o simples', e); } }
     var T = this.T, G = this.geo;
     var v = j.visual || (V ? V.gerarVisual(j.nome, j.pos) : {});
     var cor = V ? V.cores(v) : { pele: '#c18a5e', cabelo: '#141110', chuteira: '#121212' };
@@ -536,6 +547,195 @@
              dir: t === 0 ? Math.PI / 2 : -Math.PI / 2, vel: 0 };
   };
 
+  // ===================== bonecos animados (modelo Quaternius "Animated Men", CC0) =====================
+  // O corpo vem de modelos/boneco-quaternius.js (GLB embutido, abre até com dois cliques no index.html).
+  // Esqueleto de verdade com animação parado, andando e correndo misturadas pela velocidade; chute, cabeceio,
+  // mergulho do goleiro e comemoração por cima. Sem o modelo (ou com ?bonecos=simples) volta o boneco antigo.
+  function bonecoGLB() {
+    var B = raiz.LIGA_BONECO;
+    if (!B || !B.cena || !B.clipes || !B.clonar) return null;
+    try { if (/[?&]bonecos=simples/.test(raiz.location.search)) return null; } catch (e) { /* segue */ }
+    return B;
+  }
+  // pinta o uniforme por região do corpo, na pose de origem (em metros: y = altura, x = lado)
+  var PINTURA = {
+    camisa: function (u) {
+      switch (u.modelo) {
+        case 'listras': return 'if (fract((p.x + 2.0) * 9.0) < 0.42) c = uC2;';
+        case 'aros': return 'if (fract(p.y * 7.0) < 0.38) c = uC2;';
+        case 'metade': return 'if (p.x > 0.0) c = uC2;';
+        case 'faixa': return 'if (abs(p.x + (p.y - 1.22) * 0.9) < 0.055) c = uC2;';
+        case 'gola': return 'if (p.y > 1.45) c = uC2;';
+        default: return 'if (p.y > 1.49) c = uC2;';
+      }
+    },
+    pele: function (u) {
+      var s = 'if (p.y < ' + (u.meiaoBaixo ? '0.16' : '0.42') + ' && abs(p.x) < 0.25) c = uMeiao;';
+      if (u.mangaLonga) s += ' if (abs(p.x) > 0.30 && abs(p.x) < 0.78 && p.y > 1.2) c = uManga;';
+      if (u.luva) s += ' if (abs(p.x) >= 0.78 && p.y > 1.2) c = uLuva;';
+      return s;
+    },
+    olhos: function () { return 'if (p.y < 0.4) c = uChut;'; } // no modelo, a chuteira vem junto com os olhos
+  };
+  function materialPintado(T, tipo, corBase, u, rugosidade) {
+    var m = new T.MeshStandardMaterial({ color: corBase, roughness: rugosidade === undefined ? 0.65 : rugosidade });
+    var uni = { uC2: { value: new T.Color(u.c2 || '#ffffff') }, uMeiao: { value: new T.Color(u.meiao || '#ffffff') },
+                uChut: { value: new T.Color(u.chuteira || '#111111') }, uLuva: { value: new T.Color(u.luvaCor || '#f1f5f9') },
+                uManga: { value: new T.Color(u.manga || '#ffffff') } };
+    var corpo = PINTURA[tipo](u);
+    m.onBeforeCompile = function (sh) {
+      for (var k in uni) sh.uniforms[k] = uni[k];
+      sh.vertexShader = 'varying vec3 vBind;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvBind = position;');
+      sh.fragmentShader = 'varying vec3 vBind;\nuniform vec3 uC2; uniform vec3 uMeiao; uniform vec3 uChut; uniform vec3 uLuva; uniform vec3 uManga;\n' +
+        'vec3 pintar(vec3 c) { vec3 p = vBind; ' + corpo + ' return c; }\n' +
+        sh.fragmentShader.replace('vec4 diffuseColor = vec4( diffuse, opacity );', 'vec4 diffuseColor = vec4( pintar( diffuse ), opacity );');
+    };
+    m.customProgramCacheKey = function () { return 'liga-' + tipo + '|' + corpo; };
+    m.userData.pintura = corpo;
+    return m;
+  }
+  function hashTxt(s) { var h = 7; s = String(s || ''); for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h); }
+
+  Visao3D.prototype.montarBonecoModelo = function (g, Tm, t, j, goleiro, V, hc, B) {
+    var T = this.T, G = this.geo;
+    var v = j.visual || (V ? V.gerarVisual(j.nome, j.pos) : {});
+    var cor = V ? V.cores(v) : { pele: '#c18a5e', cabelo: '#141110', chuteira: '#121212' };
+    var u = Tm.uniforme || {};
+    var corCamisa = hc ? (t === 0 ? '#ffd60a' : '#00e5ff') : (goleiro ? hexOk(u.goleiro, '#f97316') : Tm.cores.primaria);
+    var corDet = hc ? corCamisa : (goleiro ? '#111827' : Tm.cores.secundaria);
+    var corCalcao = hc ? '#ffffff' : (goleiro ? '#111827' : hexOk(u.calcao, Tm.cores.secundaria));
+    var corMeiao = hc ? corCamisa : (goleiro ? hexOk(u.goleiro, '#f97316') : hexOk(u.meiao, Tm.cores.primaria));
+    var modeloCamisa = goleiro || hc ? 'lisa' : (MODELOS.indexOf(u.modelo) >= 0 ? u.modelo : 'lisa');
+    var p = { modelo: modeloCamisa, c2: corDet, meiao: corMeiao, chuteira: cor.chuteira, manga: corCamisa,
+              mangaLonga: goleiro || v.manga === 'longa', luva: goleiro || v.luva === 'sim', luvaCor: '#f1f5f9', meiaoBaixo: v.meiao === 'baixo' };
+    var mats = {
+      Skin: materialPintado(T, 'pele', cor.pele, p, 0.55), Eyes: materialPintado(T, 'olhos', '#141414', p, 0.3),
+      Shirt: materialPintado(T, 'camisa', corCamisa, p, 0.62), Pants: new T.MeshStandardMaterial({ color: corCalcao, roughness: 0.6 }),
+      Socks: new T.MeshStandardMaterial({ color: corMeiao, roughness: 0.8 }), Hair: new T.MeshStandardMaterial({ color: cor.cabelo, roughness: 0.85 })
+    };
+    var cabeloDoModelo = v.cabelo === 'curto' || !v.cabelo;
+    if (!cabeloDoModelo) mats.Hair.visible = false;
+    var modelo = B.clonar(B.cena), cabecaOsso = null, ossos = {};
+    modelo.updateMatrixWorld(true);
+    modelo.traverse(function (o) {
+      if (o.isMesh) {
+        var nome = o.material && o.material.name;
+        o.material = mats[nome] || o.material; o.castShadow = true; o.frustumCulled = false; o.userData.compartilhada = true;
+      }
+      if (o.isBone) { if (o.name === 'Head') cabecaOsso = o; ossos[o.name] = o; }
+    });
+    var largura = v.porte === 'forte' ? 1.1 : v.porte === 'magro' ? 0.93 : 1;
+    var escala = clamp((v.altura || 178) / 181, 0.85, 1.15);
+    var raizB = new T.Group(); raizB.scale.set(escala * largura, escala, escala * largura);
+    var corpo = new T.Group(); raizB.add(corpo); corpo.add(modelo);
+    // cabeça: rosto (foto/IA) e os cabelos da liga presos no osso da cabeça
+    var mRosto = new T.MeshStandardMaterial({ transparent: true, alphaTest: 0.35, roughness: 0.6 }), rosto = null, mCabelo = mats.Hair;
+    if (cabecaOsso) {
+      var cab = new T.Group(); cab.position.set(0, 1.635, -0.005); cabecaOsso.attach(cab);
+      var dentro = new T.Group(); dentro.scale.setScalar(1.06); cab.add(dentro);
+      var add = function (pai, geo, mat, x, y, z, sx, sy, sz) {
+        var m = new T.Mesh(geo, mat); m.position.set(x || 0, y || 0, z || 0);
+        if (sx) m.scale.set(sx, sy || sx, sz || sx); m.castShadow = true; pai.add(m); return m;
+      };
+      rosto = add(dentro, G.rosto, mRosto, 0, 0, 0.004, 1.02, 1.1, 1.02); rosto.castShadow = false; rosto.visible = false;
+      if (!cabeloDoModelo) this.cabelo(dentro, v, new T.MeshStandardMaterial({ color: cor.cabelo, roughness: 0.85 }), G, add, Tm);
+      else if (v.faixa === 'testeira') add(dentro, G.faixa, new T.MeshStandardMaterial({ color: Tm.cores.secundaria }), 0, 0.045, 0);
+    }
+    // animações
+    var mixer = new T.AnimationMixer(modelo), fase = Math.random();
+    function acao(nome, umaVez) {
+      var c = T.AnimationClip.findByName(B.clipes, nome); if (!c) return null;
+      var a = mixer.clipAction(c);
+      if (umaVez) { a.setLoop(T.LoopOnce, 1); a.clampWhenFinished = true; a.enabled = true; a.setEffectiveWeight(0); }
+      else { a.play(); a.time = fase * c.duration; a.setEffectiveWeight(0); }
+      return a;
+    }
+    var A = { parado: acao('Man_Idle'), anda: acao('Man_Walk'), corre: acao('Man_Run'),
+              pulo: acao('Man_Jump', true), cabeceio: acao('Man_RunningJump', true), palmas: acao('Man_Clapping') };
+    if (A.parado) A.parado.setEffectiveWeight(1);
+    // marcador no chão e cartão com foto em cima (iguais ao boneco antigo)
+    var mc = document.createElement('canvas'); mc.width = mc.height = 64; var m2 = mc.getContext('2d');
+    m2.strokeStyle = hc ? corCamisa : Tm.cores.primaria; m2.lineWidth = 7;
+    if (t === 0) { m2.beginPath(); m2.arc(32, 32, 26, 0, Math.PI * 2); m2.stroke(); } else m2.strokeRect(7, 7, 50, 50);
+    var marcador = new T.Mesh(new T.PlaneGeometry(1.4, 1.4), new T.MeshBasicMaterial({ map: this.texturaCanvas(mc), transparent: true, depthWrite: false, opacity: 0.85 }));
+    marcador.rotation.x = -Math.PI / 2; marcador.position.y = 0.03;
+    var cartao = new T.Sprite(new T.SpriteMaterial({ map: null, depthTest: false })); cartao.scale.set(0.8, 1.1, 1); cartao.position.y = 2.75; cartao.renderOrder = 5;
+    var pos = new T.Group(); pos.add(raizB); pos.add(marcador); pos.add(cartao); g.add(pos);
+    var pe = hashTxt(j.nome) % 5 === 0 ? 'L' : 'R'; // um em cada cinco é canhoto
+    return { g: pos, raiz: raizB, corpo: corpo, modelo: modelo, mixer: mixer, A: A, animado: true, rosto: rosto || { visible: false }, mRosto: mRosto,
+             coxa: ossos['UpperLeg' + pe], canela: ossos['LowerLeg' + pe], marcador: marcador, cartao: cartao, chave: '', goleiro: goleiro,
+             visual: v, escala: escala, dir: t === 0 ? Math.PI / 2 : -Math.PI / 2, vel: 0, chute: 0, especial: null, mergulho: null, esperaPulo: 0 };
+  };
+
+  // gira um osso em torno de um eixo do mundo (o eixo vira o eixo do pai do osso), por cima da animação
+  var _q = null, _q2 = null, _v = null;
+  function girarOsso(T, osso, eixoMundo, ang) {
+    if (!osso || !ang) return;
+    if (!_q) { _q = new T.Quaternion(); _q2 = new T.Quaternion(); _v = new T.Vector3(); }
+    osso.parent.getWorldQuaternion(_q); _q.invert();
+    _v.copy(eixoMundo).applyQuaternion(_q).normalize();
+    osso.quaternion.premultiply(_q2.setFromAxisAngle(_v, ang));
+  }
+  // toca uma animação de uma vez só (pulo, cabeceio) por cima da corrida
+  Visao3D.prototype.tocarUmaVez = function (J, nome) {
+    var a = J.A && J.A[nome]; if (!a || J.especial) return;
+    a.reset(); a.setEffectiveWeight(1); a.fadeIn(0.12); a.play();
+    J.especial = { a: a, fim: a.getClip().duration * 0.92 };
+  };
+  // lê o que aconteceu entre dois quadros do simulador e dispara chute, cabeceio e mergulho
+  Visao3D.prototype.lances = function (fA, fB, MW) {
+    var n = this.info.n, donoA = fA[4], donoB = fB[4];
+    var bvx = (fB[1] - fA[1]) * 10, bvy = (fB[2] - fA[2]) * 10, vb = Math.sqrt(bvx * bvx + bvy * bvy), bz = fB[3];
+    if (donoA >= 0 && donoA !== donoB && vb > 5) { var Jc = this.jog[donoA]; if (Jc && Jc.animado && !Jc.mergulho) Jc.chute = 0.38; }
+    for (var i = 0; i < n * 2; i++) {
+      var J = this.jog[i]; if (!J || !J.animado) continue;
+      J.esperaPulo = Math.max(0, J.esperaPulo - 0.1);
+      var k = 5 + i * 2, dx = fB[1] - fB[k], dy = fB[2] - fB[k + 1], d = Math.sqrt(dx * dx + dy * dy);
+      if (bz > 1.25 && bz < 2.6 && d < 1.1 && !J.esperaPulo && !J.mergulho) { this.tocarUmaVez(J, J.vel > 2 ? 'cabeceio' : 'pulo'); J.esperaPulo = 1.5; }
+      if (J.goleiro && !J.mergulho && vb > 9 && d < 4 && Math.abs(fB[1]) > MW - 20) {
+        var vindo = -(dx * bvx + dy * bvy) > 0, lado = dx * Math.cos(J.dir) - dy * Math.sin(J.dir);
+        if (vindo && Math.abs(lado) > 0.7) { J.mergulho = { t: 0, lado: lado > 0 ? 1 : -1 }; this.tocarUmaVez(J, 'pulo'); }
+      }
+    }
+  };
+  Visao3D.prototype.animarModelo = function (J, dt, calmo, carregando, comBola) {
+    var T = this.T, v = J.vel, A = J.A;
+    var festa = this.festa > 0 && this.festaTime >= 0 && (this.jog.indexOf(J) < this.info.n ? 0 : 1) === this.festaTime && !calmo;
+    var outra = 1;
+    if (J.especial) {
+      J.especial.fim -= dt;
+      if (J.especial.fim <= 0) { J.especial.a.fadeOut(0.2); J.especial = null; } else outra = 0.15;
+    }
+    var wP = clamp(1 - v / 1.3, 0, 1), wC = clamp((v - 2.2) / 2.2, 0, 1), wA = clamp(1 - wP - wC, 0, 1);
+    if (festa && v < 2.5 && A.palmas) { A.palmas.setEffectiveWeight(outra); wP = wA = wC = 0; } else if (A.palmas) A.palmas.setEffectiveWeight(0);
+    if (A.parado) A.parado.setEffectiveWeight(wP * outra);
+    if (A.anda) { A.anda.setEffectiveWeight(wA * outra); A.anda.timeScale = clamp(v / 1.4, 0.6, 1.8); }
+    if (A.corre) { A.corre.setEffectiveWeight(wC * outra); A.corre.timeScale = clamp(v / 4.6, 0.75, 1.9); }
+    J.mixer.update(dt);
+    // mergulho do goleiro: deita pro lado da bola e volta
+    if (J.mergulho) {
+      var md = J.mergulho; md.t += dt;
+      var k = clamp(md.t / 0.75, 0, 1), arco = Math.sin(k * Math.PI);
+      J.corpo.rotation.z = -md.lado * Math.min(1.25, k * 2.6) * (k < 0.85 ? 1 : (1 - k) / 0.15);
+      J.corpo.position.x = md.lado * 1.1 * Math.min(1, k * 1.6); J.corpo.position.y = arco * 0.35;
+      if (md.t > 1.25) { J.mergulho = null; J.corpo.rotation.z = 0; J.corpo.position.set(0, 0, 0); }
+    }
+    // chute: perna de trás pra frente por cima da corrida
+    if (J.chute > 0 && J.coxa) {
+      J.chute = Math.max(0, J.chute - dt);
+      var f = 1 - J.chute / 0.38, ang, joelho;
+      if (f < 0.35) { ang = 0.75 * (f / 0.35); joelho = 1.1 * (f / 0.35); }
+      else if (f < 0.65) { var r = (f - 0.35) / 0.3; ang = 0.75 - 2.1 * r; joelho = 1.1 * (1 - r); }
+      else { var r2 = (f - 0.65) / 0.35; ang = -1.35 * (1 - r2); joelho = 0; }
+      J.raiz.updateMatrixWorld(true);
+      var eixo = new T.Vector3(Math.cos(J.dir), 0, -Math.sin(J.dir)); // eixo "lado" do jogador
+      girarOsso(T, J.coxa, eixo, ang);
+      J.raiz.updateMatrixWorld(true);
+      girarOsso(T, J.canela, eixo, joelho);
+    }
+    J.corpo.rotation.x = carregando ? -0.05 : 0;
+  };
+
   Visao3D.prototype.cabelo = function (cab, v, mat, G, add, Tm) {
     var T = this.T;
     switch (v.cabelo) {
@@ -575,7 +775,8 @@
         if (J.cartao.material.map) J.cartao.material.map.dispose();
         J.cartao.material.map = this.texturaCanvas(a.cartao); J.cartao.material.needsUpdate = true;
         if (J.mRosto.map) J.mRosto.map.dispose();
-        if (V || a.img) { J.mRosto.map = this.texturaCanvas(rostoCanvas3D({ nome: j.nome, visual: J.visual }, this.info.times[t].cores, a.img, V)); J.mRosto.needsUpdate = true; }
+        if (J.animado) { J.rosto.visible = !!a.img; if (a.img) { J.mRosto.map = this.texturaCanvas(rostoCanvas3D({ nome: j.nome, visual: J.visual }, this.info.times[t].cores, a.img, V)); J.mRosto.needsUpdate = true; } }
+        else if (V || a.img) { J.mRosto.map = this.texturaCanvas(rostoCanvas3D({ nome: j.nome, visual: J.visual }, this.info.times[t].cores, a.img, V)); J.mRosto.needsUpdate = true; }
         J.chave = chave;
       }
       J.cartao.visible = pref.cartoes === 'todos' || (pref.cartoes === 'criados' && j.criado);
@@ -639,6 +840,7 @@
     fA = fA || fB;
     this.tempo += dt;
     var donoB = fB[4], carregador = donoB <= -2 ? -donoB - 2 : -1;
+    if (this.jog[0] && this.jog[0].animado && fB !== this._ultimoFB) { this._ultimoFB = fB; this.lances(fA, fB, MW); }
     var bx = lerp(fA[1], fB[1], alfa), by = lerp(fA[2], fB[2], alfa), bz = lerp(fA[3], fB[3], alfa);
     for (var i = 0; i < n * 2; i++) {
       var k = 5 + i * 2, J = this.jog[i];
@@ -678,6 +880,7 @@
   };
 
   Visao3D.prototype.animar = function (J, dt, calmo, carregando, comBola) {
+    if (J.animado) return this.animarModelo(J, dt, calmo, carregando, comBola);
     var v = J.vel, corre = clamp(v / 7, 0, 1);
     J.fase += dt * (4 + v * 1.25);
     var A = calmo ? 0 : 0.15 + corre * 0.75, s = Math.sin(J.fase), c = Math.cos(J.fase);

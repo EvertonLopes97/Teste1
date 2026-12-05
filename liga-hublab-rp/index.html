@@ -24,6 +24,7 @@
   .pular:focus { top: .5rem; }
   header.topo { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 1rem; padding: .75rem 1rem; border-bottom: 1px solid var(--borda); }
   header.topo h1 { margin: 0; font-size: 1.4em; }
+  header.topo .paginas { margin-left: auto; display: flex; gap: .8rem; flex-wrap: wrap; }
   .selo { font-size: .6em; vertical-align: middle; background: var(--destaque); color: #000; padding: .1rem .45rem; border-radius: .3rem; font-weight: 700; }
   .aviso-ia { margin: 0; color: var(--texto2); font-size: .9em; }
   main { display: grid; grid-template-columns: minmax(0, 2.1fr) minmax(19rem, 1fr); gap: 1rem; padding: 1rem; max-width: 1500px; margin: 0 auto; }
@@ -133,6 +134,7 @@
 <header class="topo">
   <h1>Liga HubLab RP <span class="selo">protótipo</span></h1>
   <p class="aviso-ia">Jogo simulado por computador. Times e jogadores são fictícios, alguns criados pela torcida.</p>
+  <nav class="paginas" aria-label="Páginas da liga"><a href="escudo.html">Escudos dos times</a></nav>
 </header>
 
 <main id="principal">
@@ -414,6 +416,7 @@
 </dialog>
 
 <script src="dados/visual.js"></script>
+<script src="escudos.js"></script>
 <script src="sim.js"></script>
 <script src="dados/times.js"></script>
 <script src="dados/patrocinios.js"></script>
@@ -423,6 +426,7 @@
 <script src="entrevista.js"></script>
 <script src="vozgravada.js"></script>
 <script src="audio/narracao/manifesto.js" onerror="this.remove()"></script>
+<script src="modelos/boneco-quaternius.js" onerror="this.remove()"></script>
 <script src="visao3d.js"></script>
 <script src="app.js"></script>
 <script type="module">
@@ -434,6 +438,16 @@
       import('three/addons/postprocessing/UnrealBloomPass.js'), import('three/addons/postprocessing/OutputPass.js')]);
     window.THREE_ADDONS = { EffectComposer: a.EffectComposer, RenderPass: b.RenderPass, UnrealBloomPass: c.UnrealBloomPass, OutputPass: d.OutputPass };
   } catch (e) { /* segue sem brilho */ }
+  try { // bonecos animados (modelo Quaternius, CC0). Se falhar, o jogo usa os bonecos simples.
+    if (window.LIGA_BONECO_GLB) {
+      const [{ GLTFLoader }, SkeletonUtils] = await Promise.all([
+        import('three/addons/loaders/GLTFLoader.js'), import('three/addons/utils/SkeletonUtils.js')]);
+      const bin = Uint8Array.from(atob(window.LIGA_BONECO_GLB), c => c.charCodeAt(0));
+      const gltf = await new Promise((ok, erro) => new GLTFLoader().parse(bin.buffer, '', ok, erro));
+      window.LIGA_BONECO = { cena: gltf.scene, clipes: gltf.animations, clonar: SkeletonUtils.clone };
+      window.dispatchEvent(new Event('boneco-pronto'));
+    }
+  } catch (e) { console.warn('Bonecos animados não carregaram, seguindo com os simples.', e); }
   window.dispatchEvent(new Event('three-pronto'));
 </script>
 </body>

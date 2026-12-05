@@ -249,3 +249,12 @@ Zero. Node e three.js são gratuitos e de código aberto, e o servidor roda na m
 **Patrocinadores:** a lista fica em `dados/patrocinios.js` (nome, texto da faixa, texto da placa de LED e chamada do narrador).
 Teste atual: "Oferecimento: Detto.Galo · siga @detto.galo no Instagram" e "Transmissão Detto TV · kick.com/dettotv",
 rodando na faixa do canto, nas placas de LED e na chamada a cada 15 minutos. Patrocinador de verdade entra do mesmo jeito.
+
+
+## Bonecos animados, jeito de correr e escudos (05/12, tarde)
+
+- **Bonecos com animação de verdade:** os jogadores agora são um modelo 3D com esqueleto (Quaternius, CC0). Parado, andando e correndo se misturam pela velocidade; por cima tem chute com a perna certa (1 em 5 é canhoto), cabeceio, mergulho do goleiro e palmas no gol. Camisa (lisa, listras, aros, metade, faixa, gola), calção, meião, chuteira e luva do goleiro saem com as cores do time. Cabelos da liga continuam; foto/IA do jogador aparece no rosto.
+- Se o modelo não carregar, o jogo volta sozinho pros bonecos simples. Pra forçar os simples: `index.html?bonecos=simples`.
+- **Jeito de correr:** baseado no League-Soccer (Apache-2.0): acelera e freia com limite e não vira em ângulo reto correndo. A média de gols caiu de 3,4 pra 2,6 por jogo, mais perto do futebol de verdade.
+- **Escudos:** abra `escudo.html` (tem link no topo do jogo). Dá pra criar no gerador (10 formatos, 11 desenhos de fundo, 4 cores, letras com 5 fontes e 5 posições, 10 símbolos, estrelas, borda dupla, ano) ou mandar o seu: ele é convertido pro padrão da liga (256 x 256, fundo transparente, centralizado) e aparece no placar, nas placas e na tabela. Fica salvo no navegador.
+- De onde veio cada parte: `TERCEIROS.md`.
