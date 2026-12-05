@@ -1,0 +1,277 @@
+/*
+ * Liga HubLab RP: escudos dos times.
+ *  - Gerador: forma, padrão, cores, letras (fonte e posição), símbolo, estrelas e borda, tudo escolhido à vontade.
+ *  - Escudo próprio: o dono manda a imagem dele e ela é convertida pro padrão da liga
+ *    (quadrado 256 x 256, fundo transparente, centralizado, com margem), e passa a aparecer no time em todo lugar.
+ *  - Os escudos ficam salvos neste aparelho (localStorage 'ligaHubLab.escudos', por sigla do time) e o jogo usa
+ *    no placar de TV, nas placas de LED e em tudo que desenha escudo.
+ * Funciona aberto direto do arquivo (file://) e também no Node (pros testes, sem a parte de imagem).
+ */
+(function (raiz, fabrica) {
+  var api = fabrica(raiz);
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  if (raiz) raiz.LigaEscudo = api;
+})(typeof window !== 'undefined' ? window : null, function (raiz) {
+  'use strict';
+
+  var CHAVE = 'ligaHubLab.escudos';
+  var TAM_PADRAO = 256, MARGEM = 14, MAX_BYTES = 6 * 1024 * 1024;
+
+  var FORMAS = { classico: 'Clássico', suico: 'Bico (suíço)', redondo: 'Redondo', oval: 'Oval', diamante: 'Losango',
+                 hexagono: 'Hexágono', quadrado: 'Quadrado arredondado', moderno: 'Moderno', ingles: 'Inglês', bandeira: 'Bandeira' };
+  var PADROES = { liso: 'Liso', listras: 'Listras em pé', horizontais: 'Listras deitadas', metade: 'Metade e metade',
+                  faixa: 'Faixa diagonal', centro: 'Faixa no meio', cruz: 'Cruz', xadrez: 'Xadrez', quartos: 'Quartos',
+                  chevron: 'V no peito', aros: 'Aros' };
+  var SIMBOLOS = { nenhum: 'Nenhum', estrela: 'Estrela', bola: 'Bola', coroa: 'Coroa', raio: 'Raio', montanha: 'Montanha',
+                   sol: 'Sol', onda: 'Onda', galo: 'Galo (silhueta)', chama: 'Chama' };
+  var FONTES = { bloco: 'bold {t}px "Arial Black", "Segoe UI", system-ui, sans-serif',
+                 serifa: 'bold {t}px Georgia, "Times New Roman", serif',
+                 condensada: 'bold {t}px Impact, "Arial Narrow", "Roboto Condensed", sans-serif',
+                 arredondada: 'bold {t}px "Trebuchet MS", "Verdana", system-ui, sans-serif',
+                 manuscrita: 'italic bold {t}px "Brush Script MT", "Segoe Script", cursive' };
+  var NOMES_FONTES = { bloco: 'Bloco', serifa: 'Clássica (serifa)', condensada: 'Condensada', arredondada: 'Arredondada', manuscrita: 'Manuscrita' };
+  var POSICOES = { centro: 'No centro', faixa: 'Numa faixa', topo: 'No alto', base: 'Embaixo', nenhuma: 'Sem letras' };
+
+  function corOk(c, padrao) { return /^#[0-9a-f]{6}$/i.test(String(c || '')) ? String(c).toLowerCase() : padrao; }
+  function de(lista, v, padrao) { return Object.prototype.hasOwnProperty.call(lista, v) ? v : padrao; }
+
+  // deixa qualquer escolha dentro do que o gerador sabe desenhar
+  function normalizar(e) {
+    e = e || {};
+    var c = e.cores || {};
+    return {
+      forma: de(FORMAS, e.forma, 'classico'), padrao: de(PADROES, e.padrao, 'liso'),
+      cores: { fundo: corOk(c.fundo, '#1d4ed8'), detalhe: corOk(c.detalhe, '#ffffff'), borda: corOk(c.borda, '#facc15'), letras: corOk(c.letras, '#ffffff') },
+      letras: String(e.letras === undefined ? 'HUB' : e.letras).replace(/[<>]/g, '').slice(0, 14),
+      fonte: de(FONTES, e.fonte, 'bloco'), posicao: de(POSICOES, e.posicao, 'centro'),
+      simbolo: de(SIMBOLOS, e.simbolo, 'nenhum'),
+      estrelas: Math.max(0, Math.min(5, e.estrelas | 0)), borda: Math.max(0, Math.min(12, e.borda === undefined ? 6 : e.borda | 0)),
+      bordaDupla: !!e.bordaDupla, ano: String(e.ano || '').replace(/[^0-9]/g, '').slice(0, 4)
+    };
+  }
+
+  // ---------- desenho (tudo numa caixa de 128 x 128) ----------
+  function caminhoForma(x, f) {
+    x.beginPath();
+    switch (f) {
+      case 'redondo': x.arc(64, 66, 56, 0, Math.PI * 2); break;
+      case 'oval': x.ellipse(64, 66, 46, 58, 0, 0, Math.PI * 2); break;
+      case 'diamante': x.moveTo(64, 6); x.lineTo(122, 66); x.lineTo(64, 126); x.lineTo(6, 66); break;
+      case 'hexagono': for (var i = 0; i < 6; i++) { var a = Math.PI / 6 + i * Math.PI / 3; x[i ? 'lineTo' : 'moveTo'](64 + 58 * Math.cos(a), 66 + 58 * Math.sin(a)); } break;
+      case 'quadrado': if (x.roundRect) x.roundRect(10, 12, 108, 108, 20); else x.rect(10, 12, 108, 108); break;
+      case 'suico': x.moveTo(14, 10); x.lineTo(114, 10); x.lineTo(114, 70); x.lineTo(64, 124); x.lineTo(14, 70); break;
+      case 'moderno': x.moveTo(20, 10); x.lineTo(108, 10); x.quadraticCurveTo(118, 10, 118, 22); x.lineTo(118, 74); x.quadraticCurveTo(112, 108, 64, 124);
+        x.quadraticCurveTo(16, 108, 10, 74); x.lineTo(10, 22); x.quadraticCurveTo(10, 10, 20, 10); break;
+      case 'ingles': x.moveTo(12, 10); x.quadraticCurveTo(38, 20, 64, 10); x.quadraticCurveTo(90, 20, 116, 10); x.lineTo(116, 66);
+        x.quadraticCurveTo(114, 106, 64, 124); x.quadraticCurveTo(14, 106, 12, 66); break;
+      case 'bandeira': x.rect(6, 28, 116, 78); break;
+      default: x.moveTo(14, 10); x.lineTo(114, 10); x.lineTo(114, 62); x.quadraticCurveTo(112, 104, 64, 122); x.quadraticCurveTo(16, 104, 14, 62);
+    }
+    x.closePath();
+  }
+  function padraoFundo(x, p, cor) {
+    x.fillStyle = cor;
+    switch (p) {
+      case 'listras': for (var a = 4; a < 128; a += 24) x.fillRect(a + 10, 0, 12, 128); break;
+      case 'horizontais': for (var b = 6; b < 128; b += 24) x.fillRect(0, b + 10, 128, 12); break;
+      case 'metade': x.fillRect(64, 0, 64, 128); break;
+      case 'faixa': x.save(); x.translate(64, 66); x.rotate(-0.75); x.fillRect(-100, -11, 200, 22); x.restore(); break;
+      case 'centro': x.fillRect(48, 0, 32, 128); break;
+      case 'cruz': x.fillRect(52, 0, 24, 128); x.fillRect(0, 54, 128, 24); break;
+      case 'xadrez': for (var i = 0; i < 8; i++) for (var j = 0; j < 8; j++) if ((i + j) % 2) x.fillRect(i * 16, j * 16, 16, 16); break;
+      case 'quartos': x.fillRect(64, 0, 64, 66); x.fillRect(0, 66, 64, 62); break;
+      case 'chevron': x.beginPath(); x.moveTo(0, 30); x.lineTo(64, 78); x.lineTo(128, 30); x.lineTo(128, 52); x.lineTo(64, 100); x.lineTo(0, 52); x.closePath(); x.fill(); break;
+      case 'aros': for (var k = 26; k < 128; k += 26) x.fillRect(0, k, 128, 10); break;
+    }
+  }
+  function estrela(x, cx, cy, r, pontas) {
+    pontas = pontas || 5; x.beginPath();
+    for (var i = 0; i < pontas * 2; i++) { var rr = i % 2 ? r * 0.45 : r, a = -Math.PI / 2 + i * Math.PI / pontas; x[i ? 'lineTo' : 'moveTo'](cx + rr * Math.cos(a), cy + rr * Math.sin(a)); }
+    x.closePath(); x.fill();
+  }
+  function simbolo(x, s, cx, cy, r, cor, fundo) {
+    x.save(); x.fillStyle = cor; x.strokeStyle = cor; x.lineWidth = r * 0.12; x.lineJoin = 'round'; x.lineCap = 'round';
+    switch (s) {
+      case 'estrela': estrela(x, cx, cy, r); break;
+      case 'bola':
+        x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fill(); x.fillStyle = fundo;
+        for (var i = 0; i < 5; i++) { var a = -Math.PI / 2 + i * 2 * Math.PI / 5; estrelaPoligono(x, cx + r * 0.62 * Math.cos(a), cy + r * 0.62 * Math.sin(a), r * 0.24); }
+        estrelaPoligono(x, cx, cy, r * 0.3); break;
+      case 'coroa': x.beginPath(); x.moveTo(cx - r, cy + r * 0.6); x.lineTo(cx - r, cy - r * 0.4); x.lineTo(cx - r * 0.5, cy + r * 0.05); x.lineTo(cx, cy - r * 0.7);
+        x.lineTo(cx + r * 0.5, cy + r * 0.05); x.lineTo(cx + r, cy - r * 0.4); x.lineTo(cx + r, cy + r * 0.6); x.closePath(); x.fill(); break;
+      case 'raio': x.beginPath(); x.moveTo(cx + r * 0.25, cy - r); x.lineTo(cx - r * 0.55, cy + r * 0.1); x.lineTo(cx - r * 0.05, cy + r * 0.1);
+        x.lineTo(cx - r * 0.3, cy + r); x.lineTo(cx + r * 0.55, cy - r * 0.15); x.lineTo(cx + r * 0.05, cy - r * 0.15); x.closePath(); x.fill(); break;
+      case 'montanha': x.beginPath(); x.moveTo(cx - r, cy + r * 0.7); x.lineTo(cx - r * 0.3, cy - r * 0.5); x.lineTo(cx, cy - r * 0.05); x.lineTo(cx + r * 0.35, cy - r * 0.75);
+        x.lineTo(cx + r, cy + r * 0.7); x.closePath(); x.fill(); break;
+      case 'sol': x.beginPath(); x.arc(cx, cy, r * 0.5, 0, Math.PI * 2); x.fill();
+        for (var k = 0; k < 12; k++) { var b = k * Math.PI / 6; x.beginPath(); x.moveTo(cx + r * 0.65 * Math.cos(b), cy + r * 0.65 * Math.sin(b)); x.lineTo(cx + r * Math.cos(b), cy + r * Math.sin(b)); x.stroke(); } break;
+      case 'onda': x.lineWidth = r * 0.22; for (var w = -1; w <= 1; w++) { x.beginPath(); x.moveTo(cx - r, cy + w * r * 0.5);
+        x.bezierCurveTo(cx - r * 0.5, cy + w * r * 0.5 - r * 0.4, cx, cy + w * r * 0.5 + r * 0.4, cx + r, cy + w * r * 0.5 - r * 0.1); x.stroke(); } break;
+      case 'galo': // silhueta própria simples: corpo, crista, bico, rabo
+        x.beginPath(); x.ellipse(cx, cy + r * 0.2, r * 0.6, r * 0.45, 0, 0, Math.PI * 2); x.fill();
+        x.beginPath(); x.arc(cx + r * 0.45, cy - r * 0.35, r * 0.25, 0, Math.PI * 2); x.fill();
+        x.beginPath(); x.moveTo(cx + r * 0.68, cy - r * 0.38); x.lineTo(cx + r * 0.95, cy - r * 0.3); x.lineTo(cx + r * 0.68, cy - r * 0.22); x.fill();
+        x.beginPath(); x.moveTo(cx + r * 0.3, cy - r * 0.55); x.lineTo(cx + r * 0.38, cy - r * 0.8); x.lineTo(cx + r * 0.48, cy - r * 0.6); x.lineTo(cx + r * 0.58, cy - r * 0.82); x.lineTo(cx + r * 0.62, cy - r * 0.55); x.fill();
+        x.beginPath(); x.moveTo(cx - r * 0.5, cy + r * 0.1); x.quadraticCurveTo(cx - r * 1.1, cy - r * 0.9, cx - r * 0.85, cy - r * 0.9); x.quadraticCurveTo(cx - r * 0.75, cy - r * 0.3, cx - r * 0.3, cy - r * 0.05); x.fill();
+        x.lineWidth = r * 0.1; x.beginPath(); x.moveTo(cx - r * 0.1, cy + r * 0.6); x.lineTo(cx - r * 0.15, cy + r); x.moveTo(cx + r * 0.15, cy + r * 0.6); x.lineTo(cx + r * 0.2, cy + r); x.stroke(); break;
+      case 'chama': x.beginPath(); x.moveTo(cx, cy + r); x.bezierCurveTo(cx - r, cy + r, cx - r * 0.8, cy - r * 0.2, cx - r * 0.1, cy - r);
+        x.bezierCurveTo(cx - r * 0.1, cy - r * 0.3, cx + r * 0.4, cy - r * 0.4, cx + r * 0.35, cy - r * 0.8); x.bezierCurveTo(cx + r, cy - r * 0.1, cx + r * 0.9, cy + r, cx, cy + r); x.fill(); break;
+    }
+    x.restore();
+  }
+  function estrelaPoligono(x, cx, cy, r) { x.beginPath(); for (var i = 0; i < 5; i++) { var a = -Math.PI / 2 + i * 2 * Math.PI / 5; x[i ? 'lineTo' : 'moveTo'](cx + r * Math.cos(a), cy + r * Math.sin(a)); } x.closePath(); x.fill(); }
+  function textoQueCabe(x, txt, fonte, largMax, tamMax) {
+    var t = tamMax; x.font = FONTES[fonte].replace('{t}', t);
+    while (t > 8 && x.measureText(txt).width > largMax) { t -= 1; x.font = FONTES[fonte].replace('{t}', t); }
+    return t;
+  }
+
+  // desenha o escudo gerado em ctx, ocupando tam x tam
+  function desenhar(ctx, tam, spec) {
+    var e = normalizar(spec), x = ctx, s = tam / 128;
+    x.save(); x.scale(s, s);
+    if (e.estrelas) { // estrelas de título em cima: o escudo encolhe um pouco
+      x.fillStyle = e.cores.borda;
+      for (var i = 0; i < e.estrelas; i++) estrela(x, 64 + (i - (e.estrelas - 1) / 2) * 15, 8, 6);
+      x.translate(64, 70); x.scale(0.86, 0.86); x.translate(-64, -66);
+    }
+    caminhoForma(x, e.forma); x.fillStyle = e.cores.fundo; x.fill();
+    x.save(); caminhoForma(x, e.forma); x.clip(); padraoFundo(x, e.padrao, e.cores.detalhe); x.restore();
+    if (e.borda) {
+      caminhoForma(x, e.forma); x.lineWidth = e.borda; x.strokeStyle = e.cores.borda; x.lineJoin = 'round'; x.stroke();
+      if (e.bordaDupla) { x.save(); x.translate(64, 66); x.scale(0.84, 0.84); x.translate(-64, -66); caminhoForma(x, e.forma); x.lineWidth = Math.max(2, e.borda * 0.6); x.stroke(); x.restore(); }
+    }
+    var txt = e.posicao === 'nenhuma' ? '' : e.letras, temSimb = e.simbolo !== 'nenhum';
+    var simbY = 66, simbR = 30;
+    if (txt && temSimb) { simbY = e.posicao === 'topo' ? 78 : 50; simbR = 22; }
+    if (temSimb) simbolo(x, e.simbolo, 64, simbY, simbR, e.cores.letras, e.cores.fundo);
+    if (txt) {
+      x.textAlign = 'center'; x.textBaseline = 'middle';
+      var y = e.posicao === 'topo' ? 34 : e.posicao === 'base' ? 96 : e.posicao === 'faixa' ? 70 : (temSimb ? 90 : 66);
+      var larg = e.forma === 'diamante' ? 64 : e.posicao === 'base' ? 74 : 92;
+      var t = textoQueCabe(x, txt, e.fonte, larg, temSimb || e.posicao !== 'centro' ? 26 : 44);
+      if (e.posicao === 'faixa') { // faixa atravessando o escudo
+        x.save(); caminhoForma(x, e.forma); x.clip(); x.fillStyle = e.cores.borda; x.fillRect(0, y - t * 0.75, 128, t * 1.5); x.restore();
+      }
+      x.lineWidth = Math.max(2, t * 0.14); x.strokeStyle = 'rgba(0,0,0,0.45)'; x.strokeText(txt, 64, y);
+      x.fillStyle = e.cores.letras; x.fillText(txt, 64, y);
+    }
+    if (e.ano) { x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = FONTES.bloco.replace('{t}', 10); x.fillStyle = e.cores.letras; x.fillText(e.ano, 64, e.forma === 'redondo' || e.forma === 'oval' ? 112 : 108); }
+    x.restore();
+  }
+
+  function aleatorio(semente, base) {
+    var h = 2166136261 >>> 0, txt = String(semente || Math.random());
+    for (var i = 0; i < txt.length; i++) { h ^= txt.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+    function r() { h = (Math.imul(h, 1103515245) + 12345) >>> 0; return (h >>> 8) / 16777216; }
+    function um(o) { var k = Object.keys(o); return k[Math.floor(r() * k.length)]; }
+    var cores = ['#1d4ed8', '#dc2626', '#16a34a', '#111827', '#7c3aed', '#ea580c', '#0891b2', '#b91c1c', '#facc15', '#ffffff', '#065f46', '#be185d'];
+    base = base || {};
+    var bc = base.cores || {}, doTimeCor = bc.primaria && r() < 0.75; // na maioria das vezes usa as cores do próprio time
+    var fundo = doTimeCor ? corOk(bc.primaria, '#1d4ed8') : cores[Math.floor(r() * cores.length)];
+    var det = doTimeCor ? corOk(bc.secundaria, '#ffffff') : cores[Math.floor(r() * cores.length)];
+    if (det === fundo) det = fundo === '#ffffff' ? '#111827' : '#ffffff';
+    return normalizar({ forma: um(FORMAS), padrao: um(PADROES), simbolo: r() < 0.5 ? 'nenhum' : um(SIMBOLOS), fonte: um(FONTES),
+      posicao: ['centro', 'faixa', 'topo', 'base'][Math.floor(r() * 4)], estrelas: r() < 0.7 ? 0 : 1 + Math.floor(r() * 3), borda: 4 + Math.floor(r() * 6),
+      bordaDupla: r() < 0.3, letras: base.letras || base.sigla || 'HUB', cores: { fundo: fundo, detalhe: det, borda: r() < 0.5 ? '#facc15' : det, letras: r() < 0.6 ? '#ffffff' : det } });
+  }
+
+  // ---------- salvos por sigla ----------
+  var cacheImg = {};
+  function lerTodos() { try { return JSON.parse(raiz.localStorage.getItem(CHAVE) || '{}') || {}; } catch (e) { return {}; } }
+  function salvar(sigla, escudo) {
+    var todos = lerTodos(); sigla = String(sigla || '').toUpperCase();
+    if (!sigla) throw new Error('Escolha o time.');
+    if (escudo === null) delete todos[sigla]; else todos[sigla] = escudo;
+    var guarda = null; try { guarda = raiz.localStorage; } catch (e) { guarda = null; }
+    if (!guarda) throw new Error('Este navegador não deixou salvar aqui. Abra a página no Chrome ou no Edge.');
+    try { guarda.setItem(CHAVE, JSON.stringify(todos)); }
+    catch (e) { throw new Error('Não coube no armazenamento do navegador. Use uma imagem menor.'); }
+    delete cacheImg[sigla]; preparar();
+    return todos;
+  }
+  function doTime(sigla) { var e = lerTodos()[String(sigla || '').toUpperCase()]; return e && (e.tipo === 'gerado' || (e.tipo === 'imagem' && /^data:image\/png;base64,/.test(e.png || ''))) ? e : null; }
+  function preparar(cb) { // carrega as imagens enviadas, pra dar pra desenhar na hora
+    if (!raiz || !raiz.Image) { if (cb) cb(); return; }
+    var todos = lerTodos(), faltam = 0;
+    Object.keys(todos).forEach(function (s) {
+      var e = todos[s]; if (!e || e.tipo !== 'imagem' || cacheImg[s]) return;
+      var im = new raiz.Image(); faltam++; cacheImg[s] = im;
+      im.onload = im.onerror = function () { if (--faltam === 0 && cb) cb(); };
+      im.src = e.png;
+    });
+    if (!faltam && cb) cb();
+  }
+  // desenha o escudo salvo do time (gerado ou enviado). Devolve false se o time não tem escudo salvo.
+  function desenharDoTime(ctx, tam, sigla) {
+    var e = doTime(sigla); if (!e) return false;
+    if (e.tipo === 'gerado') { desenhar(ctx, tam, e.spec); return true; }
+    var im = cacheImg[String(sigla).toUpperCase()];
+    if (!im || !im.complete || !im.naturalWidth) { preparar(); return false; }
+    ctx.drawImage(im, 0, 0, tam, tam); return true;
+  }
+
+  // ---------- escudo próprio: converte qualquer imagem pro padrão da liga ----------
+  // tira o fundo liso (a cor das bordas), corta o que sobra, centraliza num quadrado 256 x 256 com margem, PNG transparente
+  function padronizar(img, op) {
+    op = op || {};
+    var doc = raiz.document, W = img.naturalWidth || img.width, H = img.naturalHeight || img.height;
+    if (!W || !H) throw new Error('Não consegui abrir essa imagem.');
+    var lim = 1024, f = Math.min(1, lim / Math.max(W, H)); W = Math.max(1, Math.round(W * f)); H = Math.max(1, Math.round(H * f));
+    var a = doc.createElement('canvas'); a.width = W; a.height = H; var ax = a.getContext('2d');
+    ax.drawImage(img, 0, 0, W, H);
+    var dados = ax.getImageData(0, 0, W, H), px = dados.data, info = { tirouFundo: false, larguraOriginal: img.naturalWidth || img.width, alturaOriginal: img.naturalHeight || img.height };
+    var temTransp = false; for (var t = 3; t < px.length; t += 4 * 7) if (px[t] < 250) { temTransp = true; break; }
+    if (!temTransp && op.tirarFundo !== false) {
+      // cor das bordas (média dos 4 cantos); se os cantos forem parecidos, apaga o fundo ligado às bordas
+      var cantos = [0, W - 1, (H - 1) * W, H * W - 1].map(function (i) { return [px[i * 4], px[i * 4 + 1], px[i * 4 + 2]]; });
+      var m = [0, 1, 2].map(function (k) { return (cantos[0][k] + cantos[1][k] + cantos[2][k] + cantos[3][k]) / 4; });
+      var parecidos = cantos.every(function (c) { return Math.abs(c[0] - m[0]) + Math.abs(c[1] - m[1]) + Math.abs(c[2] - m[2]) < 60; });
+      if (parecidos) {
+        var tol = op.tolerancia || 48, visto = new Uint8Array(W * H), pilha = [];
+        for (var x = 0; x < W; x++) { pilha.push(x, (H - 1) * W + x); }
+        for (var y = 0; y < H; y++) { pilha.push(y * W, y * W + W - 1); }
+        while (pilha.length) {
+          var p = pilha.pop(); if (visto[p]) continue; visto[p] = 1;
+          var o = p * 4; if (Math.abs(px[o] - m[0]) + Math.abs(px[o + 1] - m[1]) + Math.abs(px[o + 2] - m[2]) > tol) continue;
+          px[o + 3] = 0; var px_ = p % W, py_ = (p / W) | 0;
+          if (px_ > 0) pilha.push(p - 1); if (px_ < W - 1) pilha.push(p + 1); if (py_ > 0) pilha.push(p - W); if (py_ < H - 1) pilha.push(p + W);
+        }
+        ax.putImageData(dados, 0, 0); info.tirouFundo = true;
+      }
+    }
+    // corta o vazio em volta
+    var x0 = W, y0 = H, x1 = -1, y1 = -1;
+    for (var yy = 0; yy < H; yy++) for (var xx = 0; xx < W; xx++) if (px[(yy * W + xx) * 4 + 3] > 16) { if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (yy < y0) y0 = yy; if (yy > y1) y1 = yy; }
+    if (x1 < 0) throw new Error('A imagem ficou vazia depois de tirar o fundo. Tente sem tirar o fundo.');
+    var lw = x1 - x0 + 1, lh = y1 - y0 + 1, area = TAM_PADRAO - MARGEM * 2, esc = Math.min(area / lw, area / lh);
+    var b = doc.createElement('canvas'); b.width = b.height = TAM_PADRAO; var bx = b.getContext('2d');
+    bx.imageSmoothingEnabled = true; if ('imageSmoothingQuality' in bx) bx.imageSmoothingQuality = 'high';
+    var dw = lw * esc, dh = lh * esc;
+    bx.drawImage(a, x0, y0, lw, lh, (TAM_PADRAO - dw) / 2, (TAM_PADRAO - dh) / 2, dw, dh);
+    info.png = b.toDataURL('image/png');
+    return info;
+  }
+  function conferirArquivo(arq) {
+    if (!arq) return 'Escolha um arquivo de imagem.';
+    if (!/^image\/(png|jpe?g|webp|gif|svg\+xml)$/.test(arq.type || '')) return 'Esse arquivo não é imagem (aceito PNG, JPG, WEBP, GIF ou SVG).';
+    if (arq.size > MAX_BYTES) return 'A imagem passa de 6 MB. Mande uma menor.';
+    return '';
+  }
+
+  // o jogo inteiro passa a usar o escudo salvo: substitui o desenho provisório do LigaVisual
+  function ligarNoJogo() {
+    var V = raiz && raiz.LigaVisual; if (!V || V._escudoLigado) return;
+    var original = V.desenharEscudo;
+    V.desenharEscudo = function (ctx, tam, cores, sigla, modelo) {
+      if (desenharDoTime(ctx, tam, sigla)) return;
+      original(ctx, tam, cores, sigla, modelo);
+    };
+    V._escudoLigado = true;
+  }
+  if (raiz && raiz.document) { ligarNoJogo(); preparar(); }
+
+  return { FORMAS: FORMAS, PADROES: PADROES, SIMBOLOS: SIMBOLOS, FONTES: NOMES_FONTES, POSICOES: POSICOES, TAM: TAM_PADRAO,
+           normalizar: normalizar, desenhar: desenhar, aleatorio: aleatorio, padronizar: padronizar, conferirArquivo: conferirArquivo,
+           lerTodos: lerTodos, salvar: salvar, doTime: doTime, preparar: preparar, desenharDoTime: desenharDoTime, ligarNoJogo: ligarNoJogo };
+});

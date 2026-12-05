@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Liga HubLab RP — escudo do time</title>
+<meta name="description" content="Crie o escudo do seu time no gerador da Liga HubLab RP ou mande o seu: ele é convertido pro padrão da liga e aparece no placar, nas placas e em todo lugar.">
+<style>
+  :root { --fundo: #0f172a; --painel: #1e293b; --painel2: #273449; --texto: #f8fafc; --texto2: #cbd5e1;
+          --borda: #475569; --destaque: #fbbf24; --foco: #ffd60a; --ok: #4ade80; --erro: #fca5a5; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--fundo); color: var(--texto); font: 400 1.0625rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  body.alto-contraste { --fundo: #000; --painel: #000; --painel2: #111; --texto: #fff; --texto2: #fff; --borda: #fff; --foco: #00e5ff; }
+  a { color: var(--destaque); }
+  :focus-visible { outline: 3px solid var(--foco); outline-offset: 2px; }
+  .pular { position: absolute; left: .5rem; top: -4rem; background: var(--foco); color: #000; padding: .6rem 1rem; z-index: 10; font-weight: 700; border-radius: .4rem; }
+  .pular:focus { top: .5rem; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .75rem 1rem; border-bottom: 1px solid var(--borda); }
+  header h1 { margin: 0; font-size: 1.4em; }
+  header nav { margin-left: auto; display: flex; gap: .5rem; flex-wrap: wrap; }
+  main { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(18rem, 1fr); gap: 1rem; padding: 1rem; max-width: 1400px; margin: 0 auto; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; padding: .6rem; } }
+  section, .painel { background: var(--painel); border: 1px solid var(--borda); border-radius: .6rem; padding: .8rem 1rem; }
+  h2 { margin: .1rem 0 .6rem; font-size: 1.15em; }
+  h3 { margin: .9rem 0 .4rem; font-size: 1em; color: var(--texto2); }
+  label { display: block; }
+  button, .botao, select, input { font: inherit; color: inherit; }
+  button, .botao { min-height: 44px; padding: .45rem .9rem; border-radius: .45rem; border: 1px solid var(--borda); background: var(--painel2); color: var(--texto); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: .35rem; }
+  button:hover, .botao:hover { border-color: var(--destaque); }
+  button.principal { background: var(--destaque); color: #000; border-color: var(--destaque); font-weight: 700; }
+  button.perigo { border-color: var(--erro); }
+  select, input[type=text], input[type=number] { min-height: 44px; background: var(--painel2); border: 1px solid var(--borda); border-radius: .45rem; padding: .3rem .6rem; width: 100%; }
+  input[type=color] { width: 100%; height: 44px; border: 1px solid var(--borda); border-radius: .45rem; background: var(--painel2); padding: 2px; }
+  .linha { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+  .grade2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .6rem; }
+  .abas { display: flex; gap: .4rem; margin-bottom: .8rem; flex-wrap: wrap; }
+  .abas button[aria-selected=true] { background: var(--destaque); color: #000; border-color: var(--destaque); font-weight: 700; }
+  .escolhas { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.4rem, 1fr)); gap: .4rem; }
+  .escolhas button { flex-direction: column; padding: .3rem; font-size: .8em; gap: .15rem; min-height: 0; }
+  .escolhas button canvas { width: 48px; height: 48px; }
+  .escolhas button[aria-pressed=true] { border: 2px solid var(--destaque); background: #3b3220; }
+  .previa { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-end; }
+  .previa figure { margin: 0; text-align: center; color: var(--texto2); font-size: .85em; }
+  .xadrez { background-color: #cbd5e1; background-image: linear-gradient(45deg, #94a3b8 25%, transparent 25%), linear-gradient(-45deg, #94a3b8 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #94a3b8 75%), linear-gradient(-45deg, transparent 75%, #94a3b8 75%); background-size: 16px 16px; background-position: 0 0, 0 8px, 8px -8px, -8px 0; border-radius: .4rem; }
+  #grande { width: 256px; height: 256px; max-width: 100%; }
+  .mini-placar { display: inline-flex; align-items: center; gap: .4rem; background: #111827; color: #fff; padding: .3rem .6rem; border-radius: .4rem; font-weight: 800; }
+  .mini-led { display: inline-flex; align-items: center; gap: .5rem; background: #000; color: #fbbf24; padding: .3rem .8rem; font: 800 .9em/1 "Arial Black", system-ui, sans-serif; letter-spacing: .05em; }
+  .status { min-height: 1.6em; margin: .6rem 0 0; }
+  .status.ok { color: var(--ok); } .status.erro { color: var(--erro); }
+  .galeria { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); gap: .5rem; }
+  .galeria button { flex-direction: column; font-size: .85em; }
+  .galeria canvas { width: 64px; height: 64px; }
+  .dica { color: var(--texto2); font-size: .9em; margin: .3rem 0; }
+  [hidden] { display: none !important; }
+  /* a prévia fica parada na tela enquanto você desce pelas opções */
+  #sec-previa { position: sticky; top: .5rem; z-index: 3; }
+  @media (max-width: 900px) {
+    main > div { display: contents; }
+    #sec-previa { order: -1; top: 0; padding: .4rem .6rem; box-shadow: 0 6px 14px rgba(0,0,0,.45); }
+    #sec-previa h2, #sec-previa h3, #sec-previa .previa:nth-of-type(2), #sec-previa .dica { display: none; }
+    #grande { width: 132px; height: 132px; }
+    #sec-previa .previa { justify-content: center; }
+    #sec-previa figcaption { display: none; }
+    #sec-galeria { margin-top: 0 !important; }
+  }
+</style>
+</head>
+<body>
+<a class="pular" href="#editor">Pular para o editor do escudo</a>
+<header>
+  <h1>Escudo do time</h1>
+  <nav aria-label="Páginas da liga">
+    <a class="botao" href="index.html">Voltar pro jogo</a>
+    <a class="botao" href="liga.html">Painel do time</a>
+    <button type="button" id="btn-contraste" aria-pressed="false">Alto contraste</button>
+  </nav>
+</header>
+
+<main>
+  <div>
+    <section id="editor" aria-labelledby="t-editor">
+      <h2 id="t-editor">Montar o escudo</h2>
+      <label for="sel-time">Time</label>
+      <select id="sel-time"></select>
+      <p class="dica" id="dica-time"></p>
+
+      <div class="abas" role="tablist" aria-label="Como fazer o escudo">
+        <button type="button" role="tab" id="aba-gerador" aria-controls="painel-gerador" aria-selected="true">Criar no gerador</button>
+        <button type="button" role="tab" id="aba-envio" aria-controls="painel-envio" aria-selected="false" tabindex="-1">Mandar o meu</button>
+      </div>
+
+      <div id="painel-gerador" role="tabpanel" aria-labelledby="aba-gerador">
+        <div class="linha">
+          <button type="button" id="btn-aleatorio">Sortear um escudo</button>
+          <button type="button" id="btn-cores-time">Usar as cores do time</button>
+        </div>
+
+        <h3 id="t-forma">Formato</h3>
+        <div class="escolhas" id="esc-forma" role="group" aria-labelledby="t-forma"></div>
+
+        <h3 id="t-padrao">Desenho do fundo</h3>
+        <div class="escolhas" id="esc-padrao" role="group" aria-labelledby="t-padrao"></div>
+
+        <h3>Cores</h3>
+        <div class="grade2">
+          <label>Fundo <input type="color" id="cor-fundo"></label>
+          <label>Detalhe <input type="color" id="cor-detalhe"></label>
+          <label>Borda e estrelas <input type="color" id="cor-borda"></label>
+          <label>Letras e símbolo <input type="color" id="cor-letras"></label>
+        </div>
+
+        <h3>Letras</h3>
+        <div class="grade2">
+          <label>Texto (até 14) <input type="text" id="in-letras" maxlength="14" autocomplete="off"></label>
+          <label>Fonte <select id="sel-fonte"></select></label>
+          <label>Onde ficam <select id="sel-posicao"></select></label>
+          <label>Ano de fundação <input type="text" id="in-ano" inputmode="numeric" maxlength="4" placeholder="ex.: 2027" autocomplete="off"></label>
+        </div>
+
+        <h3 id="t-simbolo">Símbolo</h3>
+        <div class="escolhas" id="esc-simbolo" role="group" aria-labelledby="t-simbolo"></div>
+
+        <h3>Acabamento</h3>
+        <div class="grade2">
+          <label>Estrelas de título <input type="number" id="in-estrelas" min="0" max="5" step="1"></label>
+          <label>Espessura da borda <input type="number" id="in-borda" min="0" max="12" step="1"></label>
+          <label class="linha"><input type="checkbox" id="chk-dupla"> Borda dupla</label>
+        </div>
+
+        <div class="linha" style="margin-top:1rem">
+          <button type="button" class="principal" id="btn-salvar-gerado">Salvar no time</button>
+          <button type="button" id="btn-baixar">Baixar PNG</button>
+        </div>
+      </div>
+
+      <div id="painel-envio" role="tabpanel" aria-labelledby="aba-envio" hidden>
+        <p class="dica">Mande PNG, JPG, WEBP, GIF ou SVG de até 6 MB. O escudo é convertido pro padrão da liga: quadrado de 256 por 256, fundo transparente, centralizado e com margem. Use só imagem que é sua ou que você tem direito de usar.</p>
+        <label for="in-arquivo">Imagem do escudo</label>
+        <input type="file" id="in-arquivo" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml">
+        <label class="linha" style="margin-top:.5rem"><input type="checkbox" id="chk-fundo" checked> Tirar o fundo liso (branco ou de uma cor só)</label>
+        <div class="previa" style="margin-top:.8rem">
+          <figure><canvas id="cv-original" width="160" height="160" class="xadrez" role="img" aria-label="Imagem enviada, como veio."></canvas><figcaption>Como veio</figcaption></figure>
+          <figure><canvas id="cv-convertido" width="160" height="160" class="xadrez" role="img" aria-label="Escudo convertido pro padrão da liga."></canvas><figcaption>No padrão da liga</figcaption></figure>
+        </div>
+        <p class="dica" id="info-envio" aria-live="polite"></p>
+        <div class="linha">
+          <button type="button" class="principal" id="btn-salvar-envio" disabled>Salvar no time</button>
+        </div>
+      </div>
+
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+    </section>
+  </div>
+
+  <div>
+    <section aria-labelledby="t-previa" id="sec-previa">
+      <h2 id="t-previa">Como fica</h2>
+      <div class="previa">
+        <figure><canvas id="grande" width="256" height="256" class="xadrez" role="img" aria-label="Prévia do escudo."></canvas><figcaption>Tamanho cheio</figcaption></figure>
+      </div>
+      <h3>No jogo</h3>
+      <div class="previa">
+        <figure><span class="mini-placar"><canvas id="pv-placar" width="64" height="64" style="width:28px;height:28px"></canvas><span id="pv-sigla">TRB</span> 1 - 0 GAR</span><figcaption>Placar da TV</figcaption></figure>
+        <figure><span class="mini-led"><canvas id="pv-led" width="64" height="64" style="width:32px;height:32px"></canvas><span id="pv-nome">TREM BÃO</span></span><figcaption>Placa de LED</figcaption></figure>
+        <figure><canvas id="pv-mini" width="64" height="64" style="width:20px;height:20px" class="xadrez"></canvas><figcaption>Tabela</figcaption></figure>
+      </div>
+      <p class="dica" id="desc-escudo" aria-live="polite"></p>
+    </section>
+
+    <section aria-labelledby="t-galeria" id="sec-galeria" style="margin-top:1rem">
+      <h2 id="t-galeria">Escudos da liga</h2>
+      <p class="dica">Toque num time pra editar o escudo dele.</p>
+      <div class="galeria" id="galeria"></div>
+      <div class="linha" style="margin-top:.8rem">
+        <button type="button" class="perigo" id="btn-remover">Voltar o escudo provisório deste time</button>
+      </div>
+      <p class="dica">Os escudos ficam salvos neste navegador e o jogo usa no placar, nas placas de LED e na tabela.</p>
+    </section>
+  </div>
+</main>
+
+<script src="dados/visual.js"></script>
+<script src="dados/times.js"></script>
+<script src="escudos.js"></script>
+<script>
+(function () {
+  'use strict';
+  var E = window.LigaEscudo, V = window.LigaVisual, T = window.LigaTimes;
+  var $ = function (id) { return document.getElementById(id); };
+  var times = (T && T.TIMES) || [];
+  var spec = null, convertido = null, sigla = times[0] ? times[0].sigla : 'HUB';
+
+  function time() { for (var i = 0; i < times.length; i++) if (times[i].sigla === sigla) return times[i]; return null; }
+  function aviso(txt, tipo) { var s = $('status'); s.textContent = txt; s.className = 'status' + (tipo ? ' ' + tipo : ''); }
+  function limpar(cv) { var c = cv.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, cv.width, cv.height); return c; }
+
+  // ---------- times ----------
+  times.forEach(function (t) { var o = document.createElement('option'); o.value = t.sigla; o.textContent = t.nome + ' (' + t.sigla + ')'; $('sel-time').appendChild(o); });
+
+  // ---------- botões com miniatura ----------
+  function grupoEscolhas(id, lista, campo, desenhoDe) {
+    var caixa = $(id);
+    Object.keys(lista).forEach(function (k) {
+      var b = document.createElement('button'); b.type = 'button'; b.dataset.valor = k; b.setAttribute('aria-pressed', 'false');
+      var cv = document.createElement('canvas'); cv.width = cv.height = 96; cv.setAttribute('aria-hidden', 'true');
+      var nome = document.createElement('span'); nome.textContent = lista[k];
+      b.appendChild(cv); b.appendChild(nome);
+      b.addEventListener('click', function () { spec[campo] = k; atualizar(); });
+      caixa.appendChild(b);
+    });
+    caixa._desenho = desenhoDe;
+  }
+  function redesenharEscolhas(id, campo) {
+    var caixa = $(id);
+    [].forEach.call(caixa.children, function (b) {
+      var k = b.dataset.valor, s = JSON.parse(JSON.stringify(spec)); caixa._desenho(s, k);
+      E.desenhar(limpar(b.firstChild), 96, s);
+      b.setAttribute('aria-pressed', String(spec[campo] === k));
+    });
+  }
+  grupoEscolhas('esc-forma', E.FORMAS, 'forma', function (s, k) { s.forma = k; s.padrao = 'liso'; s.letras = ''; s.simbolo = 'nenhum'; s.estrelas = 0; });
+  grupoEscolhas('esc-padrao', E.PADROES, 'padrao', function (s, k) { s.padrao = k; s.letras = ''; s.simbolo = 'nenhum'; s.estrelas = 0; s.ano = ''; });
+  grupoEscolhas('esc-simbolo', E.SIMBOLOS, 'simbolo', function (s, k) { s.simbolo = k; s.posicao = 'nenhuma'; s.padrao = 'liso'; s.estrelas = 0; s.ano = ''; });
+  function opcoes(sel, lista) { Object.keys(lista).forEach(function (k) { var o = document.createElement('option'); o.value = k; o.textContent = lista[k]; sel.appendChild(o); }); }
+  opcoes($('sel-fonte'), E.FONTES); opcoes($('sel-posicao'), E.POSICOES);
+
+  // ---------- formulário <-> spec ----------
+  function paraForm() {
+    $('cor-fundo').value = spec.cores.fundo; $('cor-detalhe').value = spec.cores.detalhe; $('cor-borda').value = spec.cores.borda; $('cor-letras').value = spec.cores.letras;
+    $('in-letras').value = spec.letras; $('sel-fonte').value = spec.fonte; $('sel-posicao').value = spec.posicao; $('in-ano').value = spec.ano;
+    $('in-estrelas').value = spec.estrelas; $('in-borda').value = spec.borda; $('chk-dupla').checked = spec.bordaDupla;
+  }
+  function doForm() {
+    spec = E.normalizar({ forma: spec.forma, padrao: spec.padrao, simbolo: spec.simbolo,
+      cores: { fundo: $('cor-fundo').value, detalhe: $('cor-detalhe').value, borda: $('cor-borda').value, letras: $('cor-letras').value },
+      letras: $('in-letras').value, fonte: $('sel-fonte').value, posicao: $('sel-posicao').value, ano: $('in-ano').value,
+      estrelas: +$('in-estrelas').value, borda: +$('in-borda').value, bordaDupla: $('chk-dupla').checked });
+  }
+  ['cor-fundo', 'cor-detalhe', 'cor-borda', 'cor-letras', 'in-letras', 'sel-fonte', 'sel-posicao', 'in-ano', 'in-estrelas', 'in-borda', 'chk-dupla'].forEach(function (id) {
+    $(id).addEventListener('input', function () { doForm(); atualizar(true); });
+    $(id).addEventListener('change', function () { doForm(); atualizar(true); });
+  });
+
+  function descrever(s) {
+    var p = [E.FORMAS[s.forma], 'fundo ' + (s.padrao === 'liso' ? 'liso' : E.PADROES[s.padrao].toLowerCase())];
+    if (s.simbolo !== 'nenhum') p.push('símbolo ' + E.SIMBOLOS[s.simbolo].toLowerCase());
+    if (s.posicao !== 'nenhuma' && s.letras) p.push('letras ' + s.letras + ' ' + E.POSICOES[s.posicao].toLowerCase());
+    if (s.estrelas) p.push(s.estrelas + (s.estrelas > 1 ? ' estrelas' : ' estrela'));
+    if (s.ano) p.push('fundado em ' + s.ano);
+    return 'Escudo ' + p.join(', ') + '.';
+  }
+
+  // desenha o que está sendo editado (gerador) ou o convertido (envio) em todas as prévias
+  function desenharPrevias() {
+    var naAbaEnvio = $('aba-envio').getAttribute('aria-selected') === 'true';
+    var img = naAbaEnvio && convertido ? convertido.img : null;
+    ['grande', 'pv-placar', 'pv-led', 'pv-mini'].forEach(function (id) {
+      var cv = $(id), c = limpar(cv);
+      if (img) c.drawImage(img, 0, 0, cv.width, cv.height); else E.desenhar(c, cv.width, spec);
+    });
+    var t = time(); $('pv-sigla').textContent = sigla; $('pv-nome').textContent = t ? t.nome.toUpperCase() : sigla;
+    $('desc-escudo').textContent = img ? 'Escudo enviado, já no padrão da liga.' : descrever(spec);
+    $('grande').setAttribute('aria-label', 'Prévia: ' + $('desc-escudo').textContent);
+  }
+  function atualizar(semForm) {
+    if (!semForm) paraForm();
+    redesenharEscolhas('esc-forma', 'forma'); redesenharEscolhas('esc-padrao', 'padrao'); redesenharEscolhas('esc-simbolo', 'simbolo');
+    desenharPrevias();
+  }
+
+  // ---------- galeria ----------
+  function galeria() {
+    var g = $('galeria'); g.innerHTML = '';
+    times.forEach(function (t) {
+      var b = document.createElement('button'); b.type = 'button';
+      var cv = document.createElement('canvas'); cv.width = cv.height = 128; cv.setAttribute('aria-hidden', 'true');
+      V.desenharEscudo(cv.getContext('2d'), 128, t.cores, t.sigla, (t.uniforme || {}).modelo);
+      var salvo = E.doTime(t.sigla), n = document.createElement('span');
+      n.textContent = t.sigla + (salvo ? (salvo.tipo === 'imagem' ? ' • enviado' : ' • novo') : ' • provisório');
+      b.setAttribute('aria-label', t.nome + ', escudo ' + (salvo ? (salvo.tipo === 'imagem' ? 'enviado pelo dono' : 'criado no gerador') : 'provisório') + '. Editar.');
+      if (t.sigla === sigla) b.setAttribute('aria-current', 'true'), b.style.borderColor = 'var(--destaque)';
+      b.appendChild(cv); b.appendChild(n);
+      b.addEventListener('click', function () { escolherTime(t.sigla); $('sel-time').focus(); });
+      g.appendChild(b);
+    });
+  }
+
+  function escolherTime(s) {
+    sigla = s; $('sel-time').value = s; convertido = null; $('btn-salvar-envio').disabled = true;
+    limpar($('cv-original')); limpar($('cv-convertido')); $('info-envio').textContent = ''; $('in-arquivo').value = '';
+    var t = time(), salvo = E.doTime(s);
+    if (salvo && salvo.tipo === 'gerado') { spec = E.normalizar(salvo.spec); $('dica-time').textContent = 'Este time já tem escudo criado no gerador. Mexa à vontade e salve de novo.'; }
+    else {
+      spec = E.normalizar({ forma: 'classico', padrao: ((t && t.uniforme && t.uniforme.modelo) in E.PADROES) ? t.uniforme.modelo : 'liso',
+        cores: { fundo: t ? t.cores.primaria : '#1d4ed8', detalhe: t ? t.cores.secundaria : '#ffffff', borda: t ? t.cores.secundaria : '#facc15', letras: t ? t.cores.secundaria : '#ffffff' },
+        letras: s, posicao: 'faixa', borda: 7 });
+      $('dica-time').textContent = salvo ? 'Este time usa um escudo enviado pelo dono. Criar um no gerador e salvar troca o enviado.' : 'Este time ainda usa o escudo provisório da liga.';
+    }
+    atualizar(); galeria(); aviso('');
+  }
+  $('sel-time').addEventListener('change', function () { escolherTime(this.value); });
+
+  $('btn-aleatorio').addEventListener('click', function () {
+    var t = time(); spec = E.aleatorio(Date.now() + ':' + Math.random(), { sigla: sigla, cores: t && t.cores }); atualizar(); aviso('Sorteado. Gostou? Salve no time, ou sorteie de novo.');
+  });
+  $('btn-cores-time').addEventListener('click', function () {
+    var t = time(); if (!t) return; spec.cores = { fundo: t.cores.primaria, detalhe: t.cores.secundaria, borda: t.cores.secundaria, letras: t.cores.secundaria };
+    spec = E.normalizar(spec); atualizar(); aviso('Cores do ' + t.nome + ' aplicadas.');
+  });
+  $('btn-salvar-gerado').addEventListener('click', function () {
+    try { E.salvar(sigla, { tipo: 'gerado', spec: spec, quando: new Date().toISOString() }); galeria(); aviso('Escudo salvo no ' + (time() || {}).nome + '. Já aparece no jogo.', 'ok'); }
+    catch (e) { aviso(e.message, 'erro'); }
+  });
+  $('btn-baixar').addEventListener('click', function () {
+    var cv = document.createElement('canvas'); cv.width = cv.height = E.TAM; E.desenhar(cv.getContext('2d'), E.TAM, spec);
+    var a = document.createElement('a'); a.href = cv.toDataURL('image/png'); a.download = 'escudo-' + sigla.toLowerCase() + '.png'; document.body.appendChild(a); a.click(); a.remove();
+  });
+  $('btn-remover').addEventListener('click', function () {
+    try { E.salvar(sigla, null); escolherTime(sigla); aviso('O ' + (time() || {}).nome + ' voltou pro escudo provisório.', 'ok'); } catch (e) { aviso(e.message, 'erro'); }
+  });
+
+  // ---------- abas ----------
+  function aba(qual) {
+    var gerador = qual === 'gerador';
+    $('aba-gerador').setAttribute('aria-selected', String(gerador)); $('aba-envio').setAttribute('aria-selected', String(!gerador));
+    $('aba-gerador').tabIndex = gerador ? 0 : -1; $('aba-envio').tabIndex = gerador ? -1 : 0;
+    $('painel-gerador').hidden = !gerador; $('painel-envio').hidden = gerador;
+    desenharPrevias();
+  }
+  $('aba-gerador').addEventListener('click', function () { aba('gerador'); });
+  $('aba-envio').addEventListener('click', function () { aba('envio'); });
+  [$('aba-gerador'), $('aba-envio')].forEach(function (b) {
+    b.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'ArrowRight' && ev.key !== 'ArrowLeft') return;
+      var outro = b.id === 'aba-gerador' ? $('aba-envio') : $('aba-gerador'); outro.click(); outro.focus(); ev.preventDefault();
+    });
+  });
+
+  // ---------- envio ----------
+  var imgEnviada = null;
+  function converter() {
+    if (!imgEnviada) return;
+    try {
+      var r = E.padronizar(imgEnviada, { tirarFundo: $('chk-fundo').checked });
+      var im = new Image(); im.onload = function () {
+        convertido = { png: r.png, img: im };
+        var c = limpar($('cv-convertido')); c.drawImage(im, 0, 0, 160, 160);
+        $('info-envio').textContent = 'Veio com ' + r.larguraOriginal + ' por ' + r.alturaOriginal + ' pixels. Ficou 256 por 256, centralizado' + (r.tirouFundo ? ', com o fundo tirado.' : '.');
+        $('btn-salvar-envio').disabled = false; desenharPrevias();
+      };
+      im.src = r.png;
+    } catch (e) { convertido = null; $('btn-salvar-envio').disabled = true; aviso(e.message, 'erro'); }
+  }
+  $('in-arquivo').addEventListener('change', function () {
+    var arq = this.files && this.files[0], erro = E.conferirArquivo(arq);
+    convertido = null; $('btn-salvar-envio').disabled = true;
+    if (erro) { aviso(erro, 'erro'); return; }
+    var leitor = new FileReader();
+    leitor.onload = function () {
+      var im = new Image();
+      im.onload = function () {
+        imgEnviada = im; var c = limpar($('cv-original')), f = Math.min(160 / (im.naturalWidth || 160), 160 / (im.naturalHeight || 160));
+        var w = (im.naturalWidth || 160) * f, h = (im.naturalHeight || 160) * f; c.drawImage(im, (160 - w) / 2, (160 - h) / 2, w, h);
+        aviso(''); converter();
+      };
+      im.onerror = function () { aviso('Não consegui abrir essa imagem. Tente outro arquivo.', 'erro'); };
+      im.src = leitor.result;
+    };
+    leitor.readAsDataURL(arq);
+  });
+  $('chk-fundo').addEventListener('change', converter);
+  $('btn-salvar-envio').addEventListener('click', function () {
+    if (!convertido) return;
+    try { E.salvar(sigla, { tipo: 'imagem', png: convertido.png, quando: new Date().toISOString() }); galeria(); aviso('Escudo enviado salvo no ' + (time() || {}).nome + '. Já aparece no jogo.', 'ok'); }
+    catch (e) { aviso(e.message, 'erro'); }
+  });
+
+  // ---------- contraste ----------
+  $('btn-contraste').addEventListener('click', function () {
+    var on = document.body.classList.toggle('alto-contraste'); this.setAttribute('aria-pressed', String(on));
+  });
+
+  // abre já no time pedido: escudo.html?time=GAR
+  var pedido = (/[?&]time=([A-Za-z]{2,4})/.exec(location.search) || [])[1];
+  E.preparar(function () { escolherTime(pedido && times.some(function (t) { return t.sigla === pedido.toUpperCase(); }) ? pedido.toUpperCase() : sigla); });
+})();
+</script>
+</body>
+</html>
