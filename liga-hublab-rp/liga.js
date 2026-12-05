@@ -108,6 +108,9 @@
     treinoPontos: 3,           // treinos por rodada (ideia do modo carreira do League-Soccer, Apache-2.0)
     precoIngresso: 30, premioVitoria: 120000, premioEmpate: 50000, patrocinioBase: 80000,
     cadastroAberto: false,     // inscrição de clubes pelo site: desligada até ele liberar
+    ligaDeTeste: true,         // 1ª liga: os 8 times são gerados e ele passa pros amigos; sem a regra de jogadores reais
+    minimoJogadoresReais: 5,   // fora da liga de teste: time só entra com gestor e pelo menos isso de jogadores de verdade
+    treinoProprioPorRodada: 2, // treinos que o dono do jogador (RP) gasta no próprio jogador, com ou sem time
     fichasDiarias: 1000, precoPacote: 500, cartasPorPacote: 5
   };
 
@@ -571,6 +574,44 @@
     return { ok: true, pontos: c.treino.pontos, pronto: pronto, falta: pronto ? 0 : SESSOES_POSICAO - j.aprendendo.pts, ovrPos: ovrPosicoes(j) };
   }
 
+  // ===================== treino do próprio jogador (RP) =====================
+  // a pessoa treina o jogador dela com os treinos dela, esteja ele num time ou livre no mercado
+  function treinosProprios(liga, j) {
+    if (!j.treinoProprio || j.treinoProprio.rodada !== liga.rodadaAtual) j.treinoProprio = { rodada: liga.rodadaAtual, pontos: liga.config.treinoProprioPorRodada || 2 };
+    return j.treinoProprio.pontos;
+  }
+  function treinarMeuJogador(liga, dono, p) {
+    var m = meuJogador(liga, dono); if (!m) return erro('Crie seu jogador primeiro.');
+    var j = m.j; p = p || {};
+    if (j.lesao > 0) return erro(j.nome + ' está machucado.');
+    if (treinosProprios(liga, j) <= 0) return erro('Seus treinos desta rodada acabaram. Depois do próximo jogo tem mais.');
+    if (p.atr) {
+      if (CHAVES.indexOf(p.atr) < 0) return erro('Esse atributo não existe.');
+      if (j.energia < 25) return erro(j.nome + ' está muito cansado pra treinar.');
+      var teto = Math.min(95, (j.potencial || geral(j)) + 5);
+      if (j.atributos[p.atr] >= teto) return erro(j.nome + ' já chegou no teto desse atributo (' + teto + ').');
+      j.treinoProprio.pontos--;
+      j.energia = clamp(j.energia - 8, 5, 100); j.forma = clamp((j.forma === undefined ? 60 : j.forma) + 2, 0, 100);
+      var antes = Sim.normalizarJogador(j), subiu = rng(liga) < 0.6;
+      if (subiu) j.atributos[p.atr]++;
+      var depois = Sim.normalizarJogador(j), novas = depois.habilidades.concat(depois.com).filter(function (x) { return antes.habilidades.indexOf(x) < 0 && antes.com.indexOf(x) < 0; });
+      return { ok: true, pontos: j.treinoProprio.pontos, subiu: subiu, valor: j.atributos[p.atr], cartasNovas: novas, ovrPos: ovrPosicoes(j) };
+    }
+    var pos = String(p.pos || '').toUpperCase();
+    if (Sim.POSICOES.indexOf(pos) < 0) return erro('Escolha um atributo ou uma posição.');
+    if (!Array.isArray(j.posicoes)) j.posicoes = [];
+    if (pos === Sim.normalizarPos(j.pos)) return erro('Essa já é a posição dele.');
+    if (pos === 'GOL' || Sim.normalizarPos(j.pos) === 'GOL') return erro('Goleiro não troca de posição no treino.');
+    if (j.posicoes.indexOf(pos) >= 0) return erro(j.nome + ' já sabe jogar de ' + Sim.NOME_POSICAO[pos] + '.');
+    if (j.posicoes.length >= 3) return erro(j.nome + ' já aprendeu 3 posições a mais.');
+    j.treinoProprio.pontos--;
+    if (!j.aprendendo || j.aprendendo.pos !== pos) j.aprendendo = { pos: pos, pts: 0 };
+    j.aprendendo.pts++; j.energia = clamp(j.energia - 4, 5, 100);
+    var pronto = j.aprendendo.pts >= SESSOES_POSICAO;
+    if (pronto) { j.posicoes.push(pos); j.aprendendo = null; }
+    return { ok: true, pontos: j.treinoProprio.pontos, pronto: pronto, falta: pronto ? 0 : SESSOES_POSICAO - j.aprendendo.pts, ovrPos: ovrPosicoes(j) };
+  }
+
   // peneira: garoto da base, fraco hoje e com potencial alto (mesma fonte de ideia)
   function peneira(liga, sigla) {
     var c = liga.clubes[sigla]; if (!c) return erro('Clube não existe.');
@@ -947,20 +988,42 @@
     var insta = handleInsta(p.insta); if (!insta) return erro('Pra criar time precisa do @ do Instagram do time.');
     var sigla = String(p.sigla || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3);
     if (sigla.length !== 3 || liga.clubes[sigla]) return erro('Sigla inválida ou já usada.');
+    var regra = checarRegraTime(liga, p); if (!regra.ok) return regra;
+    var reais = regra.reais.map(function (x, i) { return { id: sigla.toLowerCase() + '-r' + i + '-' + Sim.hashTexto(x.insta).toString(36), nome: x.nome, pos: x.pos, insta: x.insta, criado: true, consentimento: true, visual: x.visual || undefined }; });
     var base = { nome: String(p.nome || '').replace(/[<>]/g, '').slice(0, 40), sigla: sigla, cores: p.cores || { primaria: '#1d4ed8', secundaria: '#ffffff' },
-                 formacao: '4-4-2', jogadores: [], estadio: { nome: 'Estádio do ' + sigla } };
+                 formacao: '4-4-2', jogadores: reais, estadio: { nome: 'Estádio do ' + sigla } };
     var c = adicionarClube(liga, base, String(p.dono || ''));
     c.insta = insta; c.pendente = true; // só joga quando tiver jogadores cadastrados e a organização liberar
     var codigo = 'HL-' + sigla + '-' + Math.floor(rng(liga) * 1e8).toString(36).toUpperCase();
     liga.convites[codigo] = sigla;
-    return { ok: true, sigla: sigla, convite: codigo, faltam: 11 };
+    return { ok: true, sigla: sigla, convite: codigo, jogadoresReais: reais.length, faltam: Math.max(0, liga.config.jogadoresPorTime - reais.length) };
   }
   // ===================== a 1ª liga começa gerada; depois gente de verdade entra no lugar =====================
   function nomeLimpo(x, max) { return String(x || '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max || 30); }
   // um amigo cria o time dele e ele entra no lugar de um time gerado (a tabela e o calendário continuam iguais)
+  // Regra de time (fora da liga de teste): gestor + pelo menos N jogadores de verdade, cada um com autorização.
+  // Os jogadores reais vêm em p.jogadores [{ nome, pos, insta, consentimento: true }]; o resto do elenco segue gerado.
+  function checarRegraTime(liga, p) {
+    if (liga.config.ligaDeTeste) return { ok: true, reais: [] };
+    var gestor = nomeLimpo(p.gestor || p.dono, 40); if (gestor.length < 2) return erro('O time precisa de um gestor (nome ou @ de quem cuida do time).');
+    var min = liga.config.minimoJogadoresReais || 5, vistos = {}, reais = [];
+    var lista = Array.isArray(p.jogadores) ? p.jogadores : [];
+    for (var i = 0; i < lista.length; i++) {
+      var x = lista[i] || {};
+      if (x.consentimento !== true) return erro('Todo jogador de verdade precisa ter autorizado o uso do nome.');
+      var nome = nomeLimpo(x.nome); if (nome.length < 2) return erro('Falta o nome de um jogador.');
+      var insta = handleInsta(x.insta); if (!insta) return erro('Falta o @ do Instagram de ' + nome + ' (é como a gente sabe que é gente de verdade).');
+      if (vistos[insta]) return erro('O @' + insta + ' apareceu duas vezes.');
+      vistos[insta] = true;
+      reais.push({ nome: nome, insta: insta, pos: Sim.normalizarPos(x.pos || 'MEI'), visual: x.visual || null });
+    }
+    if (reais.length < min) return erro('Pra inscrever o time precisa de pelo menos ' + min + ' jogadores de verdade. Faltam ' + (min - reais.length) + '.');
+    return { ok: true, reais: reais, gestor: gestor };
+  }
   function substituirTime(liga, siglaGerada, p) {
     var c = liga.clubes[siglaGerada]; if (!c) return erro('Time não encontrado.');
     if (c.dono) return erro('Esse time já tem dono.');
+    var regra = checarRegraTime(liga, p || {}); if (!regra.ok) return regra;
     var insta = handleInsta(p.insta); if (!insta) return erro('Pra criar time precisa do @ do Instagram do time.');
     var nome = nomeLimpo(p.nome, 40); if (nome.length < 3) return erro('Põe o nome do time.');
     c.nome = nome; c.insta = insta; c.dono = String(p.dono || ''); c.gerado = false;
@@ -969,8 +1032,16 @@
     if (p.estadio) c.estadio.nome = nomeLimpo(p.estadio, 40);
     var codigo = 'HL-' + siglaGerada + '-' + Math.floor(rng(liga) * 1e8).toString(36).toUpperCase();
     liga.convites[codigo] = siglaGerada;
+    // os jogadores de verdade entram no lugar de gerados da mesma posição (ou de quem sobrar)
+    var entraram = [];
+    regra.reais.forEach(function (x) {
+      var alvo = c.elenco.filter(function (j) { return !j.criado && Sim.normalizarPos(j.pos) === x.pos; })[0] || c.elenco.filter(function (j) { return !j.criado; })[0];
+      if (!alvo) return;
+      var r = substituirJogador(liga, siglaGerada, alvo.id, { nome: x.nome, insta: x.insta, consentimento: true, visual: x.visual });
+      if (r.ok) entraram.push(r.jogador.nome);
+    });
     noticia(liga, 'O ' + nome + ' chega à liga no lugar do time gerado.');
-    return { ok: true, sigla: siglaGerada, convite: codigo };
+    return { ok: true, sigla: siglaGerada, convite: codigo, jogadoresReais: entraram };
   }
   // jogador de verdade (criado pela pessoa) entra no lugar de um jogador gerado da mesma posição
   function substituirJogador(liga, sigla, idGerado, p) {
@@ -1105,6 +1176,7 @@
     editarClube: editarClube, handleInsta: handleInsta,
     proporAmistoso: proporAmistoso, responderAmistoso: responderAmistoso,
     pedirClube: pedirClube, entrarNoTime: entrarNoTime, substituirTime: substituirTime, substituirJogador: substituirJogador,
+    checarRegraTime: checarRegraTime, treinarMeuJogador: treinarMeuJogador, treinosProprios: treinosProprios,
     inscreverSeguidor: inscreverSeguidor, usarInscritos: usarInscritos,
     fantasiaDe: fantasiaDe, abrirPacote: abrirPacote, montarFantasia: montarFantasia, jogoNaoOficial: jogoNaoOficial,
     FOCOS: FOCOS, pontosTreino: pontosTreino, treinar: treinar, treinarJogador: treinarJogador, treinarPosicao: treinarPosicao,

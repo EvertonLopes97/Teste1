@@ -168,4 +168,32 @@ teste('identidade do clube: uniforme, bandeira e camisa da torcida', () => {
   assert.strictEqual(r.identidade.bandeira.texto, 'bGalo/b');
   assert.strictEqual(L.resumoClube(l, sg).identidade.torcida.numero, 12);
 });
+const G = L;
+teste('jogador RP treina sozinho (livre ou no time) e regra de time fora da liga de teste', () => {
+  const LG = G.criarLiga({ semente: 77 });
+  assert.ok(LG.config.ligaDeTeste);
+  const r = G.criarMeuJogador(LG, { dono: 'Everton', nome: 'Detto', pos: 'ATA', consentimento: true });
+  assert.ok(r.ok, r.erro);
+  assert.strictEqual(G.treinosProprios(LG, r.jogador), 2);
+  const t1 = G.treinarMeuJogador(LG, 'Everton', { atr: 'drible' }); assert.ok(t1.ok, t1.erro); assert.ok(Array.isArray(t1.cartasNovas));
+  const t2 = G.treinarMeuJogador(LG, 'Everton', { pos: 'MEI' }); assert.ok(t2.ok, t2.erro); assert.strictEqual(t2.falta, 5);
+  assert.ok(!G.treinarMeuJogador(LG, 'Everton', { atr: 'vel' }).ok, 'acabaram os 2 treinos');
+  assert.ok(!G.treinarMeuJogador(LG, 'Ninguém', { atr: 'vel' }).ok);
+  // liga de teste: passa o time sem exigir jogadores
+  const s0 = LG.ordem[0];
+  assert.ok(G.substituirTime(LG, s0, { nome: 'Amigos FC', insta: '@amigosfc', dono: 'Nathan' }).ok);
+  // depois da liga de teste: gestor + 5 reais
+  LG.config.ligaDeTeste = false;
+  const s1 = LG.ordem[1];
+  const quatro = [1, 2, 3, 4].map(n => ({ nome: 'Real ' + n, insta: '@real' + n, pos: 'MEI', consentimento: true }));
+  assert.match(G.substituirTime(LG, s1, { nome: 'Time X', insta: '@timex', dono: 'Ana', jogadores: quatro }).erro, /pelo menos 5/);
+  const cinco = quatro.concat([{ nome: 'Real 5', insta: '@real5', pos: 'ZAG', consentimento: true }]);
+  assert.match(G.substituirTime(LG, s1, { nome: 'Time X', insta: '@timex', jogadores: cinco }).erro, /gestor/);
+  const ok = G.substituirTime(LG, s1, { nome: 'Time X', insta: '@timex', dono: 'Ana', jogadores: cinco });
+  assert.ok(ok.ok, ok.erro); assert.strictEqual(ok.jogadoresReais.length, 5);
+  assert.strictEqual(LG.clubes[s1].elenco.filter(j => j.criado).length, 5);
+  const semAutorizacao = cinco.map((x, i) => i ? x : Object.assign({}, x, { consentimento: false }));
+  assert.ok(!G.checarRegraTime(LG, { dono: 'Bia', jogadores: semAutorizacao }).ok);
+});
+
 console.log('\n' + ok + ' testes passaram.');

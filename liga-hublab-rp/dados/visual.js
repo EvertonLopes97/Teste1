@@ -30,11 +30,24 @@
     luva: ['nao', 'sim'],
     faixa: ['nenhuma', 'testeira'],
     porte: ['magro', 'normal', 'forte'],
-    oculos: ['nao', 'sim']
+    oculos: ['nao', 'sim'],
+    // acessórios do RP (itens da loja do jogador; na fase de teste são todos de graça)
+    brinco: ['nenhum', 'ponto', 'argola', 'cruz', 'dois'],
+    corBrinco: ['prata', 'dourado', 'preto', 'diamante'],
+    corrente: ['nao', 'prata', 'dourada'],
+    munhequeira: ['nao', 'branca', 'preta', 'colorida'],
+    tatuagem: ['nao', 'braco', 'pescoco']
   };
+  // o que é item de loja: hoje tudo sai de graça (preco 0). Cobrar de verdade só quando o dono da liga decidir como.
+  var LOJA = {
+    brinco: { nome: 'Brinco', preco: 0 }, corBrinco: { nome: 'Cor do brinco', preco: 0 }, corrente: { nome: 'Corrente', preco: 0 },
+    munhequeira: { nome: 'Munhequeira', preco: 0 }, tatuagem: { nome: 'Tatuagem', preco: 0 }, chuteira: { nome: 'Chuteira colorida', preco: 0 }
+  };
+  var COR_METAL = { prata: '#d1d5db', dourado: '#e0b43a', preto: '#1f1f1f', diamante: '#bfefff' };
   var NOMES = {
     pele: 'tom de pele', cabelo: 'cabelo', corCabelo: 'cor do cabelo', barba: 'barba', manga: 'manga', chuteira: 'chuteira',
-    cano: 'cano da chuteira', meiao: 'meião', luva: 'luva', faixa: 'faixa na cabeça', porte: 'porte', oculos: 'óculos esportivo', altura: 'altura (cm)'
+    cano: 'cano da chuteira', meiao: 'meião', luva: 'luva', faixa: 'faixa na cabeça', porte: 'porte', oculos: 'óculos esportivo', altura: 'altura (cm)',
+    brinco: 'brinco', corBrinco: 'cor do brinco', corrente: 'corrente', munhequeira: 'munhequeira', tatuagem: 'tatuagem'
   };
 
   function rngDe(texto) {
@@ -72,7 +85,7 @@
       luva: pos === 'GOL' ? 'sim' : 'nao',
       faixa: r() < 0.08 ? 'testeira' : 'nenhuma',
       porte: sorteio(r, { magro: 1, normal: 3, forte: pos === 'ZAG' || pos === 'GOL' ? 2.5 : 1 }),
-      oculos: 'nao',
+      oculos: 'nao', brinco: 'nenhum', corBrinco: 'prata', corrente: 'nao', munhequeira: 'nao', tatuagem: 'nao',
       altura: Math.round((pos === 'GOL' || pos === 'ZAG' ? 182 : 172) + r() * 18 - 6),
       formato: Math.floor(r() * 4), olhos: Math.floor(r() * 3), nariz: Math.floor(r() * 3)
     };
@@ -126,6 +139,10 @@
     if (v.meiao === 'baixo') p.push('meião baixo');
     if (v.luva === 'sim') p.push('luvas');
     if (v.faixa === 'testeira') p.push('faixa na cabeça');
+    if (v.brinco && v.brinco !== 'nenhum') p.push('brinco ' + (v.brinco === 'dois' ? 'duplo' : v.brinco) + ' ' + (v.corBrinco || 'prata'));
+    if (v.corrente && v.corrente !== 'nao') p.push('corrente ' + v.corrente);
+    if (v.munhequeira && v.munhequeira !== 'nao') p.push('munhequeira ' + v.munhequeira);
+    if (v.tatuagem && v.tatuagem !== 'nao') p.push('tatuagem no ' + v.tatuagem);
     if (v.oculos === 'sim') p.push('óculos esportivo');
     p.push(v.altura + ' cm');
     return p.join(', ');
@@ -149,6 +166,13 @@
     ctx.beginPath(); ctx.moveTo(98, 186); ctx.lineTo(128, 214); ctx.lineTo(158, 186); ctx.lineTo(150, 186); ctx.lineTo(128, 204); ctx.lineTo(106, 186); ctx.closePath(); ctx.fill();
     // pescoço
     ctx.fillStyle = sombra(c.pele, 0.86); ctx.fillRect(108, 160, 40, 34);
+    if (v.tatuagem === 'pescoco') { ctx.strokeStyle = 'rgba(20,20,40,0.55)'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(114, 166); ctx.quadraticCurveTo(122, 176, 116, 186); ctx.moveTo(120, 170); ctx.lineTo(126, 180); ctx.stroke(); }
+    if (v.tatuagem === 'braco') { ctx.fillStyle = 'rgba(20,20,40,0.5)'; ctx.fillRect(128 - largOmbro + 4, 230, 18, 22); ctx.fillRect(128 + largOmbro - 22, 230, 18, 22); }
+    if (v.corrente === 'prata' || v.corrente === 'dourada') {
+      ctx.strokeStyle = v.corrente === 'dourada' ? COR_METAL.dourado : COR_METAL.prata; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(108, 168); ctx.quadraticCurveTo(128, 200, 148, 168); ctx.stroke();
+      ctx.fillStyle = ctx.strokeStyle; ctx.beginPath(); ctx.arc(128, 190, 4, 0, Math.PI * 2); ctx.fill();
+    }
     }
     // cabelo de trás (longo, trancas, dreads)
     ctx.fillStyle = c.cabelo;
@@ -161,6 +185,7 @@
     ctx.fillStyle = sombra(c.pele, 0.93);
     ctx.beginPath(); ctx.ellipse(128 - largC, 120, 10, 15, 0, 0, Math.PI * 2); ctx.ellipse(128 + largC, 120, 10, 15, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = c.pele; ctx.beginPath(); ctx.ellipse(128, 112, largC, altC, 0, 0, Math.PI * 2); ctx.fill();
+    desenharBrinco(ctx, v, largC);
     // cabelo de cima
     ctx.fillStyle = c.cabelo;
     var topo = 112 - altC;
@@ -205,6 +230,19 @@
     ctx.restore();
   }
 
+  function desenharBrinco(ctx, v, largC) {
+    if (!v.brinco || v.brinco === 'nenhum') return;
+    var cor = COR_METAL[v.corBrinco] || COR_METAL.prata, lados = [-1, 1];
+    lados.forEach(function (l) {
+      var x = 128 + l * (largC + 2), y = 133;
+      ctx.fillStyle = cor; ctx.strokeStyle = cor; ctx.lineWidth = 2.5;
+      if (v.brinco === 'argola') { ctx.beginPath(); ctx.arc(x, y + 5, 6, 0, Math.PI * 2); ctx.stroke(); }
+      else if (v.brinco === 'cruz') { ctx.fillRect(x - 1.5, y, 3, 13); ctx.fillRect(x - 4.5, y + 3, 9, 3); }
+      else { ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fill(); if (v.brinco === 'dois') { ctx.beginPath(); ctx.arc(x, y - 9, 2.5, 0, Math.PI * 2); ctx.fill(); } }
+      if (v.corBrinco === 'diamante') { ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.fillRect(x - 1, y - 2, 2, 2); }
+    });
+  }
+
   // escudo do time, desenhado a partir das cores e da sigla (provisório até cada clube mandar o seu)
   function desenharEscudo(ctx, tam, cores, sigla, modelo) {
     var s = tam / 128, c1 = cores.primaria || '#1d4ed8', c2 = cores.secundaria || '#ffffff';
@@ -227,5 +265,5 @@
 
   return { desenharEscudo: desenharEscudo, OPCOES: OPCOES, NOMES: NOMES, PELE: PELE, COR_CABELO: COR_CABELO, COR_CHUTEIRA: COR_CHUTEIRA,
            gerarVisual: gerarVisual, normalizarVisual: normalizarVisual, cores: cores, sombra: sombra,
-           descrever: descrever, desenharRosto: desenharRosto, rngDe: rngDe };
+           descrever: descrever, desenharRosto: desenharRosto, rngDe: rngDe, LOJA: LOJA };
 });

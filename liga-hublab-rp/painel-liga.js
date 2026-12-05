@@ -158,6 +158,8 @@
         h('p', { class: 'ajuda' }, 'É o nome que fica como dono dos times e do seu jogador. Na primeira vez, os 8 times ficam no seu nome, e depois você passa cada um pra quem quiser.'),
         h('div', { class: 'campos' }, campo('Seu nome ou @', inp), botao('Salvar', function () { definirPessoa(inp.value); }, 'principal'))));
     }
+    m.appendChild(cartaoModos());
+    if (pref.modo === 'time') m.appendChild(cartaoCriarTime());
     var grade = h('div', { class: 'grade' });
     m.appendChild(grade);
     // próximo jogo
@@ -192,6 +194,59 @@
     var nl = h('ul', {});
     (liga.noticias || []).slice(-8).reverse().forEach(function (n) { nl.appendChild(h('li', {}, 'Rodada ' + n.rodada + ': ' + n.texto)); });
     m.appendChild(cartao('Notícias da liga', nl.children.length ? nl : h('p', {}, 'Nada ainda. As notícias aparecem conforme os times jogam e negociam.')));
+  }
+  // os três jeitos de entrar na liga
+  function cartaoModos() {
+    var modos = [
+      ['sozinho', 'Jogar sozinho', 'Crie o seu jogador (pode ser o seu RP, até de anime). Fica livre no mercado pra alguém contratar, ou já pede pra entrar num time.'],
+      ['time', 'Criar ou pegar um time', 'Você vira o gestor. Pra inscrever um time precisa trazer pelo menos ' + (liga.config.minimoJogadoresReais || 5) + ' jogadores de verdade; o resto do elenco vem gerado.'],
+      ['assistir', 'Só assistir', 'Veja os jogos no simulador 3D aqui no site ou na live, e acompanhe a tabela.']
+    ];
+    var box = h('div', { class: 'modos' });
+    modos.forEach(function (x) {
+      box.appendChild(h('div', { class: 'modo' + (pref.modo === x[0] ? ' escolhido' : '') },
+        h('strong', {}, x[1]), h('p', {}, x[2]),
+        botao(pref.modo === x[0] ? 'Escolhido' : 'Quero esse', function () {
+          pref.modo = x[0]; salvarPref();
+          if (x[0] === 'sozinho') irPara('jogador'); else if (x[0] === 'assistir') irPara('jogos'); else render();
+        }, pref.modo === x[0] ? 'principal' : '', { 'aria-pressed': pref.modo === x[0] ? 'true' : 'false' })));
+    });
+    return cartao('Como você quer entrar?', box,
+      pref.modo === 'assistir' ? h('div', { class: 'botoes' }, h('a', { class: 'botao principal', href: 'index.html' }, 'Abrir o simulador 3D')) : null);
+  }
+  // criar time pela regra (gestor + jogadores de verdade). Na 1ª liga (de teste) os times já existem e são passados pelos donos.
+  function cartaoCriarTime() {
+    var min = liga.config.minimoJogadoresReais || 5;
+    if (liga.config.ligaDeTeste) {
+      return cartao('Criar ou pegar um time',
+        h('p', {}, 'Nesta primeira liga, de teste, os 8 times já estão prontos. Quem organiza passa um time pra você (em Treinador e dono, "Passar o time") e aí você já é o gestor.'),
+        h('p', { class: 'ajuda' }, 'Da próxima liga em diante, pra inscrever um time vai precisar de um gestor e de pelo menos ' + min + ' jogadores de verdade, cada um com o @ e a autorização dele. O resto do elenco vem gerado.'));
+    }
+    var livres = liga.ordem.filter(function (s) { return !liga.clubes[s].dono; });
+    if (!livres.length) return cartao('Criar ou pegar um time', h('p', {}, 'Todos os times já têm gestor. Fale com quem organiza a liga.'));
+    var vaga = selecao(livres.map(function (s) { return [s, liga.clubes[s].nome + ' (gerado)']; }), livres[0]);
+    var nome = entrada('text', '', { maxlength: 40 }), insta = entrada('text', '', { maxlength: 31, placeholder: '@dotime' }), cidade = entrada('text', '', { maxlength: 40 });
+    var linhas = h('div', { class: 'reais' }), lista = [];
+    function novaLinha() {
+      var n = entrada('text', '', { maxlength: 30, 'aria-label': 'Nome do jogador ' + (lista.length + 1) });
+      var i = entrada('text', '', { maxlength: 31, placeholder: '@', 'aria-label': '@ do jogador ' + (lista.length + 1) });
+      var q = selecao(Sim.POSICOES.map(function (x) { return [x, NOME_POS[x]]; }), 'MEI', { 'aria-label': 'Posição do jogador ' + (lista.length + 1) });
+      var ok = h('input', { type: 'checkbox', 'aria-label': 'Jogador ' + (lista.length + 1) + ' autorizou' });
+      lista.push({ n: n, i: i, q: q, ok: ok });
+      linhas.appendChild(h('div', { class: 'campos' }, campo('Jogador ' + lista.length, n), campo('@', i), campo('Posição', q), h('label', { class: 'linha' }, ok, 'Ele autorizou')));
+    }
+    for (var k = 0; k < min; k++) novaLinha();
+    return cartao('Criar meu time',
+      h('p', { class: 'ajuda' }, 'Seu time entra no lugar de um time gerado, sem mudar tabela nem calendário. Precisa de pelo menos ' + min + ' jogadores de verdade, cada um com o @ dele e autorização pra usar o nome.'),
+      h('div', { class: 'campos' }, campo('Vaga', vaga), campo('Nome do time', nome), campo('@ do time', insta), campo('Cidade', cidade)),
+      h('h3', {}, 'Jogadores de verdade'), linhas,
+      h('div', { class: 'botoes' }, botao('Mais um jogador', function () { novaLinha(); }),
+        botao('Inscrever o time', function () {
+          if (!pessoa()) return aviso('Diga seu nome primeiro: você vai ser o gestor.', true);
+          var jog = lista.filter(function (x) { return x.n.value.trim() || x.i.value.trim(); }).map(function (x) { return { nome: x.n.value, insta: x.i.value, pos: x.q.value, consentimento: x.ok.checked }; });
+          var r = G.substituirTime(liga, vaga.value, { gestor: pessoa(), dono: pessoa(), nome: nome.value, insta: insta.value, cidade: cidade.value, jogadores: jog });
+          if (acao(r, function () { return 'Time inscrito! Você é o gestor.'; })) { pref.sigla = vaga.value; salvarPref(); render(); }
+        }, 'principal')));
   }
   function definirPessoa(nome) {
     nome = String(nome || '').replace(/[<>]/g, '').trim().slice(0, 40);
@@ -634,10 +689,11 @@
       h('p', {}, 'Overall ', ovrBadge(G.geral(j), 'natural'), ' • potencial ' + j.potencial),
       h('p', {}, c ? 'Joga no ' + c.nome + '.' : 'Ainda sem time.'),
       botao('Ver ficha completa', function () { abrirFicha(j.id); }))), h('h3', {}, 'Overall em cada posição'), grid,
-      h('p', { class: 'ajuda' }, 'Quem treina o seu jogador é o dono do time onde ele joga (aba Treino). Se o time é seu, você mesmo treina.')));
+      h('p', { class: 'ajuda' }, 'Você treina o seu jogador aqui embaixo, com os seus treinos de cada rodada, tenha time ou não. O dono do time também pode treinar o elenco todo na aba Treino.')));
+    m.appendChild(cartaoTreinoProprio(j));
     if (!c) {
       var sc = selecao(liga.ordem.map(function (s) { var x = liga.clubes[s]; return [s, x.nome + (x.dono && x.dono !== p ? ' (dono: ' + x.dono + ', precisa deixar)' : ' (entra direto)')]; }), pref.sigla);
-      m.appendChild(cartao('Escolher time', h('div', { class: 'campos' }, campo('Time', sc), botao('Pedir pra entrar', function () {
+      m.appendChild(cartao('Escolher time', h('p', { class: 'ajuda' }, 'Pode pedir pra entrar num time agora, ou ficar livre no mercado: qualquer dono pode fazer proposta, e você decide se topa.'), h('div', { class: 'campos' }, campo('Time', sc), botao('Pedir pra entrar', function () {
         acao(G.pedirEntrada(liga, p, sc.value), function (r) { return r.esperando ? 'Pedido enviado. O dono do time decide.' : 'Você entrou no time!'; });
       }, 'principal'))));
     }
@@ -659,6 +715,72 @@
           acao(G.editarJogador(liga, p, dados), 'Seu jogador foi salvo.');
         });
       }, 'principal'), j.img ? botao('Tirar a foto (volta o rosto desenhado)', function () { acao(G.editarJogador(liga, p, { img: '' }), 'Foto removida.'); }) : null)));
+    // prévia ao vivo do rosto desenhado enquanto mexe nos selects
+    vis.el.addEventListener('change', function () { if (!j.img && V) desenharRostoEm(cv, { id: j.id, nome: j.nome, pos: j.pos, visual: vis.valor() }, c ? c.cores.primaria : '#334155'); });
+    var posts = cartaoPostsRP(j, c); if (posts) m.appendChild(posts);
+  }
+  // treino do próprio jogador (vale pra quem está num time e pra quem está livre)
+  function cartaoTreinoProprio(j) {
+    var p = pessoa(), sobra = G.treinosProprios ? G.treinosProprios(liga, j) : 0;
+    var atrSel = selecao(ATR.map(function (k) { return [k, NOME_ATR[k] + ' (' + j.atributos[k] + ')']; }), Sim.normalizarPos(j.pos) === 'GOL' ? 'goleiro' : 'drible');
+    var outras = Sim.POSICOES.filter(function (q) { return q !== 'GOL' && q !== Sim.normalizarPos(j.pos) && (j.posicoes || []).indexOf(q) < 0; });
+    var posSel = selecao(outras.map(function (q) { return [q, NOME_POS[q]]; }), j.aprendendo ? j.aprendendo.pos : outras[0]);
+    function treinar(dados) {
+      var r = G.treinarMeuJogador(liga, p, dados);
+      acao(r, function (x) {
+        if (dados.atr) return (x.subiu ? NOME_ATR[dados.atr] + ' subiu pra ' + x.valor + '.' : 'Treinou, mas não subiu dessa vez.') +
+          (x.cartasNovas && x.cartasNovas.length ? ' Carta nova: ' + x.cartasNovas.map(nomeCarta).join(', ') + '!' : '') + ' Sobram ' + x.pontos + ' treinos.';
+        return x.pronto ? 'Aprendeu a jogar de ' + NOME_POS[dados.pos] + '!' : 'Faltam ' + x.falta + ' treinos pra aprender ' + NOME_POS[dados.pos] + '. Sobram ' + x.pontos + ' nesta rodada.';
+      });
+    }
+    var podeTreinar = sobra > 0 && !(j.lesao > 0);
+    var c = cartao('Treinar meu jogador',
+      h('p', {}, 'Treinos seus nesta rodada: ', h('strong', {}, String(sobra)), '. Energia: ' + Math.round(j.energia === undefined ? 100 : j.energia) + '.'),
+      j.lesao > 0 ? h('p', { class: 'ajuda' }, 'Machucado: volta a treinar quando sarar.') : null,
+      h('div', { class: 'campos' }, campo('Atributo', atrSel), botao('Treinar atributo', function () { treinar({ atr: atrSel.value }); }, 'principal', podeTreinar ? {} : { disabled: true })),
+      outras.length && Sim.normalizarPos(j.pos) !== 'GOL' ? h('div', { class: 'campos' }, campo('Aprender posição', posSel), botao('Treinar posição', function () { treinar({ pos: posSel.value }); }, '', podeTreinar ? {} : { disabled: true })) : null,
+      j.aprendendo ? h('p', { class: 'ajuda' }, 'Aprendendo ' + NOME_POS[j.aprendendo.pos] + ': ' + j.aprendendo.pts + ' treino(s) feitos.') : null,
+      h('p', { class: 'ajuda' }, 'Subindo atributo, o jogador pode ganhar cartas de habilidade novas (pedalada, chapéu, bomba de longe...). Cada rodada jogada libera mais treinos.'));
+    return c;
+  }
+  function nomeCarta(id) { var H = window.LigaHabilidades; if (!H) return id; var n = H.nomeHabilidade(id); return n !== id ? n : H.nomeCom(id); }
+  // posts do RP: imagem 1080 x 1350 que a pessoa baixa e posta se quiser
+  function cartaoPostsRP(j, c) {
+    if (!A || !A.desenharPostRP) return null;
+    var nomesPost = { contratado: 'Fui contratado', estreia: 'Dia de estreia', gol: 'Gol', treino: 'Dia de treino', livre: 'Disponível no mercado', diario: 'Dia a dia' };
+    var tipo = selecao(A.POSTS.map(function (t) { return [t, nomesPost[t] || t]; }), c ? 'contratado' : 'livre');
+    var frase = entrada('text', '', { maxlength: 80, placeholder: 'Frase (opcional)' });
+    var cv = h('canvas', { width: 540, height: 675, class: 'post-rp', role: 'img', 'aria-label': 'Prévia do post' });
+    var rosto = document.createElement('canvas'); rosto.width = rosto.height = 512;
+    var desc = h('p', { class: 'ajuda', 'aria-live': 'polite' });
+    function op() {
+      return { tipo: tipo.value, nome: j.nome, numero: j.numero, pos: NOME_POS[Sim.normalizarPos(j.pos)], texto: frase.value.trim(), insta: j.insta || '',
+        clube: c ? { nome: c.nome, sigla: c.sigla, cores: c.cores } : null, rosto: rosto,
+        escudo: c ? function (ctx, t) { if (!(ESC && ESC.desenharDoTime(ctx, t, c.sigla)) && V) V.desenharEscudo(ctx, t, c.cores, c.sigla); } : null };
+    }
+    function previa() {
+      var ctx = cv.getContext && cv.getContext('2d'); if (!ctx) return;
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      A.desenharPostRP(ctx, cv.width, cv.height, op());
+      desc.textContent = A.descreverPost(op());
+    }
+    var rctx = rosto.getContext && rosto.getContext('2d');
+    if (rctx) {
+      if (j.img) { var im = new Image(); im.onload = function () { rctx.drawImage(im, 0, 0, 512, 512); previa(); }; im.src = j.img; }
+      else if (V) V.desenharRosto(rctx, 512, V.normalizarVisual(j.visual || V.gerarVisual(j.id || j.nome, j.pos), j.nome, j.pos), c ? c.cores.primaria : '#1d4ed8', '#ffffff');
+    }
+    tipo.addEventListener('change', previa); frase.addEventListener('input', previa);
+    var sec = cartao('Posts do RP',
+      h('p', { class: 'ajuda' }, 'Monte a arte do seu momento: contratação, estreia, gol, treino, mercado ou dia a dia. A imagem fica no seu aparelho; postar é com você.'),
+      h('div', { class: 'campos' }, campo('Tipo', tipo), campo('Frase', frase)),
+      cv, desc,
+      h('div', { class: 'botoes' }, botao('Baixar imagem (1080 x 1350)', function () {
+        var big = document.createElement('canvas'); big.width = 1080; big.height = 1350;
+        var bctx = big.getContext && big.getContext('2d'); if (!bctx) return aviso('Esse navegador não deixa gerar a imagem.', true);
+        A.desenharPostRP(bctx, 1080, 1350, op()); A.baixarPNG(big, 'post-' + tipo.value + '-' + j.nome);
+      }, 'principal')));
+    previa();
+    return sec;
   }
   function camposVisual(v) {
     var box = h('div', { class: 'campos' }), sels = {};
@@ -666,6 +788,12 @@
     ['pele', 'cabelo', 'corCabelo', 'barba', 'porte', 'chuteira', 'manga', 'faixa', 'oculos'].forEach(function (k) {
       sels[k] = selecao(V.OPCOES[k], v[k]); box.appendChild(campo(V.NOMES[k] || k, sels[k]));
     });
+    var loja = h('div', { class: 'campos' });
+    ['brinco', 'corBrinco', 'corrente', 'munhequeira', 'tatuagem'].forEach(function (k) {
+      if (!V.OPCOES[k]) return;
+      sels[k] = selecao(V.OPCOES[k], v[k] || V.OPCOES[k][0]); loja.appendChild(campo(V.NOMES[k] || k, sels[k]));
+    });
+    if (loja.children.length) box = h('div', {}, box, h('h3', {}, 'Acessórios (loja, grátis no teste)'), loja);
     return { el: box, valor: function () { var o = {}; Object.keys(sels).forEach(function (k) { o[k] = sels[k].value; }); return Object.assign({}, v, o); } };
   }
   function formCriarJogador(m, p) {

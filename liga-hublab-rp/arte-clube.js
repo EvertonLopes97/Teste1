@@ -203,6 +203,64 @@
     document.body.appendChild(a); a.click(); a.remove();
   }
 
+  // ---------- posts do RP (1080 x 1350, formato do feed do Instagram) ----------
+  // op: { tipo, nome, numero, pos, clube: { nome, sigla, cores } ou null, texto, insta, rosto (canvas ou imagem já carregada), escudo(ctx, tam) opcional }
+  var POSTS = {
+    contratado: { titulo: 'FUI CONTRATADO', linha: function (o) { return o.clube ? 'Novo reforço do ' + o.clube.nome : 'Acertei com um clube novo'; } },
+    estreia: { titulo: 'DIA DE ESTREIA', linha: function (o) { return o.clube ? 'Primeira vez com a camisa do ' + o.clube.nome : 'Primeiro jogo na Liga HubLab RP'; } },
+    gol: { titulo: 'GOL!', linha: function (o) { return o.texto || 'Bola na rede pela Liga HubLab RP'; } },
+    treino: { titulo: 'DIA DE TREINO', linha: function (o) { return o.texto || 'Trabalhando pra evoluir'; } },
+    livre: { titulo: 'DISPONÍVEL NO MERCADO', linha: function (o) { return o.texto || 'Procurando clube na Liga HubLab RP'; } },
+    diario: { titulo: 'DIA A DIA', linha: function (o) { return o.texto || 'Mais um dia de RP'; } }
+  };
+  function quebrar(ctx, texto, larg) {
+    var palavras = String(texto || '').split(/\s+/), linhas = [], at = '';
+    palavras.forEach(function (p) { var t = at ? at + ' ' + p : p; if (ctx.measureText(t).width > larg && at) { linhas.push(at); at = p; } else at = t; });
+    if (at) linhas.push(at);
+    return linhas.slice(0, 3);
+  }
+  function desenharPostRP(ctx, w, h, op) {
+    op = op || {};
+    var P = POSTS[op.tipo] || POSTS.diario, c1 = (op.clube && op.clube.cores && op.clube.cores.primaria) || '#1e293b',
+        c2 = (op.clube && op.clube.cores && op.clube.cores.secundaria) || '#fbbf24', s = w / 1080;
+    ctx.save(); ctx.scale(s, s);
+    var g = ctx.createLinearGradient(0, 0, 0, 1350); g.addColorStop(0, c1); g.addColorStop(1, '#0b1020');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 1080, 1350);
+    // faixas diagonais com a segunda cor
+    ctx.globalAlpha = 0.18; ctx.fillStyle = c2;
+    for (var k = -2; k < 6; k++) { ctx.beginPath(); ctx.moveTo(k * 260, 0); ctx.lineTo(k * 260 + 120, 0); ctx.lineTo(k * 260 + 520, 1350); ctx.lineTo(k * 260 + 400, 1350); ctx.closePath(); ctx.fill(); }
+    ctx.globalAlpha = 1;
+    // rosto ou foto num círculo
+    ctx.save(); ctx.beginPath(); ctx.arc(540, 540, 330, 0, Math.PI * 2); ctx.closePath();
+    ctx.fillStyle = '#0f172a'; ctx.fill(); ctx.clip();
+    if (op.rosto) { try { ctx.drawImage(op.rosto, 210, 210, 660, 660); } catch (e) { /* imagem ainda carregando */ } }
+    ctx.restore();
+    ctx.lineWidth = 16; ctx.strokeStyle = c2; ctx.beginPath(); ctx.arc(540, 540, 330, 0, Math.PI * 2); ctx.stroke();
+    // número
+    if (op.numero) {
+      ctx.fillStyle = c2; ctx.beginPath(); ctx.arc(820, 300, 90, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = contraste(c2); ctx.font = 'bold 96px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(String(op.numero), 820, 306);
+    }
+    // escudo do clube
+    if (op.escudo && op.clube) { ctx.save(); ctx.translate(120, 120); op.escudo(ctx, 180); ctx.restore(); }
+    ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#ffffff'; ctx.font = 'bold 112px system-ui, sans-serif';
+    var tit = P.titulo; while (ctx.measureText(tit).width > 980 && parseInt(ctx.font, 10) > 60) ctx.font = 'bold ' + (parseInt(ctx.font, 10) - 6) + 'px system-ui, sans-serif';
+    ctx.fillText(tit, 540, 1010);
+    ctx.fillStyle = c2; ctx.font = 'bold 64px system-ui, sans-serif';
+    ctx.fillText(String(op.nome || '').toUpperCase().slice(0, 28) + (op.pos ? '  •  ' + op.pos : ''), 540, 1095);
+    ctx.fillStyle = '#e2e8f0'; ctx.font = '44px system-ui, sans-serif';
+    quebrar(ctx, P.linha(op), 940).forEach(function (l, i) { ctx.fillText(l, 540, 1170 + i * 54); });
+    ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.font = '34px system-ui, sans-serif';
+    ctx.fillText('Liga HubLab RP' + (op.insta ? '  •  @' + op.insta : ''), 540, 1320);
+    ctx.restore();
+  }
+  function descreverPost(op) {
+    var P = POSTS[(op || {}).tipo] || POSTS.diario;
+    return 'Post "' + P.titulo + '" de ' + (op.nome || 'jogador') + ': ' + P.linha(op || {}) + '.';
+  }
+
   // texto que descreve cada arte (pra leitor de tela e pra quem não enxerga)
   function descreverUniforme(op) {
     op = op || {};
@@ -218,7 +276,7 @@
               ESTILOS_TORCIDA: ['classica', 'listrada', 'retro', 'treino'],
               desenharUniforme: desenharUniforme, desenharBandeira: desenharBandeira, desenharCamisaTorcida: desenharCamisaTorcida,
               baixarPNG: baixarPNG, descreverUniforme: descreverUniforme, descreverBandeira: descreverBandeira, descreverTorcida: descreverTorcida,
-              contraste: contraste };
+              contraste: contraste, POSTS: Object.keys(POSTS), desenharPostRP: desenharPostRP, descreverPost: descreverPost };
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (raiz) raiz.LigaArte = api;
 })(typeof window !== 'undefined' ? window : null);

@@ -301,3 +301,12 @@ Veio do League-Soccer (licença aberta Apache-2.0, ver TERCEIROS.md), reescrito 
 - No 3D dá pra ver a bola: o chapéu sobe por cima do marcador, a caneta passa por entre as pernas, o elástico vai e volta.
 - A ficha do jogador (painel) mostra o estilo, as cartas e as fintas que ele faz.
 - Média medida em 40 jogos: uns 8 tentativas de finta por jogo, umas 2 ou 3 dão errado.
+
+## Jogador RP, três jeitos de entrar e regra de time (05/12, noite)
+
+- **Três jeitos de entrar** (Início): jogar sozinho (cria o jogador, pode ser um RP seu, até de anime), criar ou pegar um time (você vira o gestor) e só assistir (simulador 3D e tabela).
+- **Treinar meu jogador** (aba Meu jogador): cada pessoa tem 2 treinos próprios por rodada, tenha time ou esteja livre no mercado. Treina atributo (pode ganhar carta de habilidade nova) ou aprende posição. O dono do time continua treinando o elenco todo na aba Treino.
+- **Acessórios**: brinco (ponto, argola, cruz, dois), cor do brinco, corrente, munhequeira e tatuagem. Ficam numa "loja" com preço 0: nada é cobrado. Cobrar só depois, com o ok do Everton.
+- **Posts do RP**: arte 1080 x 1350 (fui contratado, estreia, gol, treino, disponível no mercado, dia a dia) com rosto ou foto, número, escudo e @. A imagem é baixada no aparelho; postar é com a pessoa.
+- **Regra de time**: `config.ligaDeTeste = true` nesta 1ª liga (os 8 times já existem e são passados pelos donos). Com `ligaDeTeste = false`, um time só entra com gestor e pelo menos `minimoJogadoresReais` (5) jogadores de verdade, cada um com @ e autorização; o resto do elenco vem gerado.
+- **Ainda não tem**: contas e liga no servidor. Hoje a liga fica guardada no navegador de cada um. Pra amigos jogarem pela internet, a liga precisa morar no servidor do bot, com um código de acesso por pessoa. Isso é o próximo passo, e abrir pra internet só com o ok do Everton.
