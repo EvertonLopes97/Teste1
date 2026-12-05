@@ -16,8 +16,8 @@
  * Configuração por variáveis de ambiente (todas opcionais):
  *   PORT=8787               porta
  *   HOST=127.0.0.1          use 0.0.0.0 pra abrir pra internet (de preferência atrás de um proxy com https)
- *   DURACAO_SEG=600         quanto dura cada partida, em segundos reais
- *   INTERVALO_SEG=120       pausa entre uma partida e outra
+ *   DURACAO_SEG=1200        quanto dura cada partida, em segundos reais (2 tempos de 10 min)
+ *   INTERVALO_SEG=360       pausa entre uma partida e outra (6 min pra sua live)
  *   JOGADORES=11            11, 7 ou 5 por time
  *   TOKEN_TREINADOR=...     código mestre: comanda qualquer time
  *   TOKEN_ADMIN=...         código pra cadastrar jogador da torcida por POST /jogador
@@ -44,8 +44,8 @@ function numEnv(nome, padrao, min, max) {
 const CFG = {
   porta: numEnv('PORT', 8787, 1, 65535),
   host: process.env.HOST || '127.0.0.1',
-  duracaoSeg: numEnv('DURACAO_SEG', 600, 60, 5400),
-  intervaloSeg: numEnv('INTERVALO_SEG', 120, 5, 3600),
+  duracaoSeg: numEnv('DURACAO_SEG', 1200, 60, 5400),
+  intervaloSeg: numEnv('INTERVALO_SEG', 360, 5, 3600),
   jogadores: [11, 7, 5].indexOf(numEnv('JOGADORES', 11, 5, 11)) >= 0 ? numEnv('JOGADORES', 11, 5, 11) : 11,
   tokenTreinador: process.env.TOKEN_TREINADOR || '',
   tokenAdmin: process.env.TOKEN_ADMIN || '',

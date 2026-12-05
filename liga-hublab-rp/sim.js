@@ -16,7 +16,7 @@
 })(typeof window !== 'undefined' ? window : null, function () {
   'use strict';
 
-  var VERSAO = '0.1.0';
+  var VERSAO = '0.2.0';
   var DT = 0.1;
   var GRAV = 9.8;
 
@@ -64,6 +64,15 @@
     '1-2-1': [['GOL', .05, .5], ['ZAG', .25, .5], ['MEI', .45, .25], ['MEI', .45, .75], ['ATA', .66, .5]]
   };
   var FORMACAO_PADRAO = { 11: '4-4-2', 7: '2-3-1', 5: '1-2-1' };
+  // táticas que o dono muda antes ou durante o jogo (o padrão é sempre o do meio)
+  var TATICAS = {
+    pressao: ['baixa', 'media', 'alta'],
+    estiloPasse: ['curto', 'misto', 'longo'],
+    linha: ['recuada', 'media', 'alta']
+  };
+  var NOME_TATICA = { pressao: 'pressão', estiloPasse: 'passe', linha: 'linha de defesa' };
+  var NOME_VALOR = { baixa: 'baixa', media: 'média', alta: 'alta', curto: 'curto', misto: 'misto', longo: 'longo', recuada: 'recuada' };
+  function taticaOk(k, v) { return TATICAS[k] && TATICAS[k].indexOf(v) >= 0; }
   var POSICOES = ['GOL', 'ZAG', 'LAT', 'VOL', 'MEI', 'ATA'];
   var NOME_POSICAO = { GOL: 'goleiro', ZAG: 'zagueiro', LAT: 'lateral', VOL: 'volante', MEI: 'meia', ATA: 'atacante' };
   var COMPAT = { GOL: ['GOL'], ZAG: ['ZAG', 'VOL', 'LAT'], LAT: ['LAT', 'ZAG', 'MEI'], VOL: ['VOL', 'MEI', 'ZAG'],
@@ -77,6 +86,8 @@
     VOL: [62, 68, 55, 58, 68, 20], MEI: [66, 72, 64, 70, 52, 20], ATA: [74, 60, 72, 70, 40, 20]
   };
   var MENTALIDADES = ['defensivo', 'equilibrado', 'ofensivo'];
+  // calibragem de força (ver teste/teste-forca.js): quanto a diferença de elenco pesa e quanto o dia de cada time varia
+  var PESO_FORCA = 0.8, FORMA_DIA = 8;
 
   function normalizarPos(p) {
     p = String(p || '').toUpperCase().trim();
@@ -106,8 +117,21 @@
       nome: nome, pos: pos, numero: numero,
       img: j.img ? String(j.img) : '',
       alt: j.alt ? String(j.alt).slice(0, 300) : '',
-      criado: !!j.criado, atr: atr
+      criado: !!j.criado, atr: atr,
+      visual: copiaSimples(j.visual), idade: parseInt(j.idade, 10) || 0
     };
+  }
+  // copia só dados simples (texto, número, sim/não) de um objeto raso; o resto é ignorado
+  function copiaSimples(o) {
+    if (!o || typeof o !== 'object') return null;
+    var r = {}, n = 0;
+    for (var k in o) {
+      if (!Object.prototype.hasOwnProperty.call(o, k) || n >= 30) continue;
+      var v = o[k];
+      if (typeof v === 'string') r[k] = v.slice(0, 40); else if (typeof v === 'number' && isFinite(v)) r[k] = v; else if (typeof v === 'boolean') r[k] = v; else continue;
+      n++;
+    }
+    return r;
   }
 
   function prepararTime(td, idx, n) {
@@ -116,7 +140,11 @@
     var slots = FORMACOES[formacao];
     var lista = (td.jogadores || []).map(function (j, k) { return normalizarJogador(j, k + 1); });
     // jogadores criados pela torcida entram primeiro: eles têm prioridade na escalação
-    var ordem = lista.filter(function (j) { return j.criado; }).concat(lista.filter(function (j) { return !j.criado; }));
+    // o dono do time pode escolher os titulares (lista de ids); eles vêm antes de todo mundo
+    var tit = Array.isArray(td.titulares) ? td.titulares.map(String) : [];
+    function rank(j) { var t = tit.indexOf(j.id); return t >= 0 ? t : (j.criado ? 1000 : 2000); }
+    var ordem = lista.map(function (j, k) { return { j: j, k: k }; })
+      .sort(function (a, b) { return (rank(a.j) - rank(b.j)) || (a.k - b.k); }).map(function (x) { return x.j; });
     var livres = ordem.slice(), escalacao = new Array(n);
     function pegar(teste) {
       for (var i = 0; i < livres.length; i++) if (teste(livres[i])) return livres.splice(i, 1)[0];
@@ -135,8 +163,13 @@
       sigla: sigla,
       cores: { primaria: (td.cores && td.cores.primaria) || (idx === 0 ? '#1d4ed8' : '#dc2626'),
                secundaria: (td.cores && td.cores.secundaria) || '#ffffff' },
-      formacao: formacao, slots: slots, escalacao: escalacao,
-      reservas: livres.slice(0, 9), saíram: [], subs: 0, mentalidade: 'equilibrado'
+      formacao: formacao, slots: slots, escalacao: escalacao, estadio: copiaSimples(td.estadio), uniforme: copiaSimples(td.uniforme), cidade: String(td.cidade || ''), estado: String(td.estado || ''),
+      reservas: livres.slice(0, 9), saíram: [], subs: 0,
+      mentalidade: MENTALIDADES.indexOf(td.mentalidade) >= 0 ? td.mentalidade : 'equilibrado',
+      pressao: taticaOk('pressao', td.pressao) ? td.pressao : 'media',
+      estiloPasse: taticaOk('estiloPasse', td.estiloPasse) ? td.estiloPasse : 'misto',
+      linha: taticaOk('linha', td.linha) ? td.linha : 'media',
+      insta: td.insta ? String(td.insta).replace(/[^A-Za-z0-9._]/g, '').slice(0, 30) : ''
     };
   }
 
@@ -152,10 +185,22 @@
     var escala = W / 105;
     var semente = (Number(op.semente) >>> 0) || 1;
     var rng = mulberry32(semente);
-    var duracaoSeg = clamp(Number(op.duracaoSeg) || 600, 60, 5400);
+    var duracaoSeg = clamp(Number(op.duracaoSeg) || 1200, 60, 5400);
     var totalTicks = Math.round(duracaoSeg / DT);
+    // jogo mais longo na tela = mais lances; o ritmo de finalização cai junto pra placar continuar de futebol
+    var ritmoChute = clamp(Math.pow(760 / duracaoSeg, 0.5), 0.3, 1.1);
+    var ritmoGol = clamp(Math.pow(760 / duracaoSeg, 1.05), 0.12, 1);
     var guardarFrames = op.guardarFrames !== false;
     var times = [prepararTime(op.casa, 0, n), prepararTime(op.fora, 1, n)];
+    // "cada jogo é um jogo": o time melhor leva vantagem de verdade, mas todo time tem o seu dia bom ou ruim.
+    // A forma do dia sai da semente (sorteio separado, então o resto do jogo não muda) e mexe em todos os atributos do time.
+    var rngDia = mulberry32((semente ^ 0x5bd1e995) >>> 0);
+    var formaDia = [0, 1].map(function () { return op.semFormaDoDia ? 0 : Math.round((rngDia() + rngDia() + rngDia() - 1.5) * FORMA_DIA * 10) / 10; });
+    times.forEach(function (T, t) {
+      T.escalacao.concat(T.reservas).forEach(function (j) {
+        for (var k in j.atr) j.atr[k] = clamp(Math.round(65 + (j.atr[k] - 65) * PESO_FORCA + formaDia[t]), 1, 99);
+      });
+    });
     var agendados = (op.comandos || []).filter(function (c) { return c && c.tick >= 0; })
       .map(function (c) { return JSON.parse(JSON.stringify(c)); })
       .sort(function (a, b) { return a.tick - b.tick; });
@@ -190,8 +235,8 @@
     // ----- narração (texto em português, com variações fixas por tick para não mexer no sorteio do jogo) -----
     function escolher(lista) { return lista[st.tick % lista.length]; }
     var PRIO = { gol: 3, defesa: 2, espalmada: 2, trave: 2, penalti: 2, intervalo: 2, fim: 2, inicio: 2,
-                 chute_fora: 1, bloqueio: 1, desarme: 1, falta: 1, escanteio: 1, substituicao: 1, mentalidade: 1, estreia: 1,
-                 lateral: 0, tiro_de_meta: 0, interceptacao: 0 };
+                 chute_fora: 1, bloqueio: 1, desarme: 1, falta: 1, escanteio: 1, substituicao: 1, mentalidade: 1, tatica: 1, estreia: 1,
+                 lateral: 0, tiro_de_meta: 0, interceptacao: 0, passe: 0 };
     var ADJ = { defensivo: 'mais fechado', equilibrado: 'equilibrado', ofensivo: 'pra frente' };
     function texto(tipo, d) {
       var tm = d.time >= 0 ? times[d.time] : null, nome = d.nome, outro = d.outro;
@@ -210,6 +255,10 @@
         case 'bloqueio': return nome + ' bloqueia o chute.';
         case 'desarme': return escolher([nome + ' desarma ' + outro + '.', 'Boa roubada de ' + nome + ' em cima de ' + outro + '.']);
         case 'interceptacao': return nome + ' corta o passe.';
+        case 'passe':
+          if (d.cruzamento) return escolher([nome + ' cruza na área procurando ' + outro + '.', 'Cruzamento de ' + nome + ' pra ' + outro + '.']);
+          if (d.longo) return escolher(['Lançamento de ' + nome + ' pra ' + outro + '.', nome + ' lança ' + outro + ' lá na frente.', nome + ' vira o jogo pra ' + outro + '.']);
+          return escolher([nome + ' toca pra ' + outro + '.', nome + ' rola pra ' + outro + '.', nome + ' encontra ' + outro + '.', nome + ' com ' + outro + '.', nome + ' passa pra ' + outro + '.']);
         case 'falta': return 'Falta de ' + nome + ' em ' + outro + '.';
         case 'penalti': return 'Pênalti pro ' + tm.nome + '! Falta de ' + outro + ' em ' + nome + '.';
         case 'escanteio': return 'Escanteio pro ' + tm.nome + '.';
@@ -218,6 +267,9 @@
         case 'intervalo': return 'Fim do primeiro tempo. ' + placarTexto() + '.';
         case 'fim': return 'Fim de jogo! ' + placarTexto() + '.';
         case 'mentalidade': return 'O treinador do ' + tm.nome + ' manda o time jogar ' + ADJ[d.mentalidade] + '.';
+        case 'tatica':
+          if (d.chave === 'formacao') return 'O ' + tm.nome + ' muda o desenho pro ' + d.valor + '.';
+          return 'O treinador do ' + tm.nome + ' muda a ' + NOME_TATICA[d.chave] + ': agora é ' + (NOME_VALOR[d.valor] || d.valor) + '.';
         case 'substituicao': return 'Substituição no ' + tm.nome + ': sai ' + outro + ', entra ' + nome + '.';
       }
       return '';
@@ -228,6 +280,8 @@
                  idx: d.idx === undefined ? -1 : d.idx, nome: d.nome || '', placar: st.placar.slice(),
                  prio: PRIO[tipo] || 0, criado: !!d.criado };
       if (d.contra) ev.contra = true;
+      if (d.outro) ev.outro = d.outro;
+      if (tipo === 'passe') { ev.para = d.para; if (d.longo) ev.longo = true; if (d.cruzamento) ev.cruzamento = true; }
       ev.texto = texto(tipo, d);
       eventos.push(ev);
       return ev;
@@ -249,6 +303,7 @@
       var tm = times[p.t], sl = tm.slots[p.s], d = dirTime(p.t);
       var temBola = st.dono >= 0 && jog[st.dono].t === p.t;
       var ment = tm.mentalidade === 'ofensivo' ? 0.06 : (tm.mentalidade === 'defensivo' ? -0.06 : 0);
+      ment += tm.linha === 'alta' ? 0.03 : (tm.linha === 'recuada' ? -0.04 : 0);
       var bp = (bola.x * d + MW) / W;
       var ox = p.s === 0 ? sl[1] : clamp(sl[1] + (bp - 0.5) * 0.45 + ment + (temBola ? 0.05 : -0.04), 0.05, 0.93);
       var x = d * (-MW + ox * W);
@@ -283,8 +338,8 @@
         if (sd > 0.01 && sd < 2.2) { dvx += sx / sd * (2.2 - sd) * 1.2; dvy += sy / sd * (2.2 - sd) * 1.2; }
       }
       p.vx += (dvx - p.vx) * 0.4; p.vy += (dvy - p.vy) * 0.4;
-      p.x = clamp(p.x + p.vx * DT, -MW - 2, MW + 2);
-      p.y = clamp(p.y + p.vy * DT, -MH - 2, MH + 2);
+      p.x = clamp(p.x + p.vx * DT, -MW - 2.4, MW + 2.4);
+      p.y = clamp(p.y + p.vy * DT, -MH - 2.4, MH + 2.4);
       var v = hyp(p.vx, p.vy);
       if (v > 0.4) { p.fx = p.vx / v; p.fy = p.vy / v; }
     }
@@ -338,7 +393,12 @@
         }
         return [b[0], b[1], 0];
       }
-      if (pressor[p.t] === p.i) return [dono.x, dono.y, 1];
+      var press = times[p.t].pressao;
+      if (pressor[p.t] === p.i) {
+        // pressão baixa: só sai pra pegar quando o adversário chega no nosso campo
+        if (press === 'baixa' && dono.x * -d < -C.circulo) { b = posicaoBase(p); return [b[0], b[1], 0]; }
+        return [dono.x, dono.y, 1, press === 'alta' ? 1.12 : 1];
+      }
       if (cobertura[p.t] === p.i) {
         var gx = -d * MW;
         return [dono.x + (gx - dono.x) * 0.35, dono.y * 0.7, 1];
@@ -380,6 +440,8 @@
     function melhorPasse(p, longo, cruzamento) {
       var d = dirTime(p.t), ment = times[p.t].mentalidade, melhor = -1, ms = -1e9;
       var pesoProg = ment === 'ofensivo' ? 0.14 : (ment === 'defensivo' ? 0.07 : 0.1);
+      var est = times[p.t].estiloPasse, pesoDist = est === 'curto' ? 0.07 : (est === 'longo' ? -0.015 : 0.025);
+      if (est === 'longo') pesoProg += 0.04;
       for (var k = 0; k < jog.length; k++) {
         var m = jog[k]; if (m.t !== p.t || m === p) continue;
         var dd = dist(p.x, p.y, m.x, m.y);
@@ -392,7 +454,7 @@
           marc = Math.min(marc, dist(q.x, q.y, m.x, m.y));
         }
         var prog = (m.x - p.x) * d;
-        var sc = prog * pesoProg + Math.min(aberto, 5) * 0.45 + Math.min(marc, 6) * 0.25 - dd * 0.025 + rng() * 0.9;
+        var sc = prog * pesoProg + Math.min(aberto, 5) * 0.45 + Math.min(marc, 6) * 0.25 - dd * pesoDist + rng() * 0.9;
         if (aberto < 1.5) sc -= 2.0;
         if (m.s === 0) sc -= 2;
         if (cruzamento) {
@@ -418,6 +480,7 @@
       var vel = lancar ? clamp(dd * 0.5 + 7, 10, 21) : clamp(Math.sqrt(81 + 4.4 * dd), 9, 22);
       st.dono = -1; p.cd = 0.45; st.ultimoToque = p.t;
       st.passe = { de: p.i, para: k, t: p.t };
+      var dp = dadosJog(p.i); dp.outro = J(m).nome; dp.para = k; dp.longo = lancar; dp.cruzamento = !!st.cruzando; evento('passe', dp);
       stats[p.t].passes++;
       chutarBola(tx, ty, vel, lancar);
     }
@@ -433,6 +496,7 @@
         stats[p.t].noAlvo++;
         var pDef = penalti ? clamp(0.12 + ag.goleiro / 500, 0.1, 0.35)
                            : clamp(0.44 + ag.goleiro / 200 + dg / 100 - a.chute / 400, 0.3, 0.92);
+        if (!penalti) pDef = 1 - (1 - pDef) * ritmoGol;
         res = rng() < pDef ? (rng() < 0.3 && !penalti ? 'espalmada' : 'defesa') : 'gol';
         y = (rng() * 2 - 1) * (GW / 2 - 0.35);
       } else {
@@ -462,13 +526,18 @@
       if (p.cruzar) {
         p.cruzar = false;
         var mc = melhorPasse(p, true, true);
-        if (mc.idx >= 0) { passar(p, mc.idx, true); return; }
+        if (mc.idx >= 0) { st.cruzando = true; passar(p, mc.idx, true); st.cruzando = false; return; }
       }
       var raio = C.area * 1.7;
       if (dg < raio) {
         var pc = (1 - dg / raio) * 0.6 + (a.chute - 60) / 250 + (ment === 'ofensivo' ? 0.08 : (ment === 'defensivo' ? -0.05 : 0));
         if (dg < C.area * 0.7) pc += 0.25;
-        if (rng() < pc) { chutar(p, pressao, false); return; }
+        if (rng() < pc * ritmoChute) { chutar(p, pressao, false); return; }
+      }
+      var estilo = times[p.t].estiloPasse;
+      if (estilo === 'longo' && rng() < 0.28) {
+        var ml = melhorPasse(p, true, false);
+        if (ml.idx >= 0 && ml.score > 0.5) { passar(p, ml.idx, dist(p.x, p.y, jog[ml.idx].x, jog[ml.idx].y) > 26 * escala); return; }
       }
       var mp = melhorPasse(p, false, false);
       var drible = (pressao > 3 ? 1.6 : 0.2) + (a.drible - 60) / 35 + rng() * 1.0 + (ment === 'ofensivo' ? 0.3 : 0);
@@ -600,7 +669,7 @@
         if (ch.res === 'espalmada') {
           evento('espalmada', dados);
           stats[atk.t].escanteios++;
-          iniciarReinicio('escanteio', atk.t, ch.d * MW, sinal(ch.y || 1) * MH, 2.5, -1);
+          iniciarReinicio('escanteio', atk.t, ch.d * MW, sinal(ch.y || 1) * MH, 2.5, -1, true);
           return true;
         }
         if (ch.res === 'trave') {
@@ -610,7 +679,7 @@
           return false;
         }
         evento('chute_fora', dados);
-        iniciarReinicio('tiro_de_meta', 1 - atk.t, -dirTime(1 - atk.t) * (MW - C.area / 3), 0, 2.5, -1);
+        iniciarReinicio('tiro_de_meta', 1 - atk.t, -dirTime(1 - atk.t) * (MW - C.area / 3), 0, 2.5, -1, true);
         return true;
       }
       if (hyp(bola.vx, bola.vy) < 1 && bola.z <= 0) st.chute = null;
@@ -620,7 +689,7 @@
     function checarSaida() {
       if (Math.abs(bola.y) > MH) {
         var tl = 1 - st.ultimoToque;
-        iniciarReinicio('lateral', tl, clamp(bola.x, -MW + 1, MW - 1), sinal(bola.y) * MH, 1.5, -1);
+        iniciarReinicio('lateral', tl, clamp(bola.x, -MW + 1, MW - 1), sinal(bola.y) * MH, 1.5, -1, true);
         return true;
       }
       if (Math.abs(bola.x) > MW) {
@@ -637,9 +706,9 @@
         }
         if (st.ultimoToque === defensor) {
           stats[1 - defensor].escanteios++;
-          iniciarReinicio('escanteio', 1 - defensor, lado * MW, sinal(bola.y) * MH, 2.5, -1);
+          iniciarReinicio('escanteio', 1 - defensor, lado * MW, sinal(bola.y) * MH, 2.5, -1, true);
         } else {
-          iniciarReinicio('tiro_de_meta', defensor, lado * (MW - C.area / 3), 0, 2.5, -1);
+          iniciarReinicio('tiro_de_meta', defensor, lado * (MW - C.area / 3), 0, 2.5, -1, true);
         }
         return true;
       }
@@ -647,7 +716,7 @@
     }
 
     // ----- bola parada -----
-    function iniciarReinicio(tipo, tm, x, y, espera, cobrador) {
+    function iniciarReinicio(tipo, tm, x, y, espera, cobrador, busca) {
       st.fase = 'parado'; st.dono = -1; st.chute = null; st.passe = null;
       var cob = cobrador;
       if (cob === undefined || cob < 0) {
@@ -664,9 +733,9 @@
           }
         }
       }
-      st.reinicio = { tipo: tipo, time: tm, x: x, y: y, cob: cob };
+      st.reinicio = { tipo: tipo, time: tm, x: x, y: y, cob: cob, busca: !!busca, carrega: false, tBusca: 0, pronto: 0 };
       st.timer = espera;
-      if (tipo !== 'saida') { bola.x = x; bola.y = y; bola.z = 0; bola.vx = bola.vy = bola.vz = 0; }
+      if (tipo !== 'saida' && !busca) { bola.x = x; bola.y = y; bola.z = 0; bola.vx = bola.vy = bola.vz = 0; }
       if (tipo === 'escanteio' || tipo === 'lateral' || tipo === 'tiro_de_meta') evento(tipo, { time: tm });
     }
     function alvoReinicio(p) {
@@ -674,7 +743,7 @@
       if (r.tipo === 'saida') { var s = posicaoSaida(p, r.time, r.cob); return [s[0], s[1], 1]; }
       if (p.i === r.cob) return [r.x - dirTime(p.t) * 0.8, r.y, 1];
       if (p.s === 0) { var g = alvoGoleiro(p); return [g[0], g[1], 1]; }
-      var b = posicaoBase(p);
+      var b = posicaoBase(p), corre = r.busca ? 0 : 1;
       if (r.tipo === 'penalti') {
         var lim = MW - C.area - 1;
         if (Math.abs(b[0]) > lim) b[0] = sinal(b[0]) * lim;
@@ -682,7 +751,36 @@
         var dd = dist(b[0], b[1], r.x, r.y), raio = Math.min(C.circulo, 9.15);
         if (dd < raio && dd > 0.01) { b[0] = r.x + (b[0] - r.x) / dd * raio; b[1] = r.y + (b[1] - r.y) / dd * raio; }
       }
-      return [b[0], b[1], 1];
+      return [b[0], b[1], corre];
+    }
+    // a bola saiu de verdade: rola até parar (ou bater na placa), o cobrador vai buscar, traz na mão e ajeita
+    var LIM_BX = MW + 1.8, LIM_BY = MH + 1.8;
+    function pontoCobranca(r, c) {
+      var d = dirTime(c.t);
+      if (r.tipo === 'lateral') return [r.x, r.y + sinal(r.y) * 0.3];
+      if (r.tipo === 'escanteio') return [r.x - d * 0.9, r.y - sinal(r.y) * 0.5];
+      return [r.x - d * 0.6, r.y];
+    }
+    function tratarBusca() {
+      var r = st.reinicio, c = jog[r.cob];
+      r.tBusca += DT;
+      for (var i = 0; i < jog.length; i++) { if (i === r.cob) continue; var a = alvoReinicio(jog[i]); mover(jog[i], a[0], a[1], a[2]); }
+      if (!r.carrega) {
+        atualizarBola();
+        if (Math.abs(bola.x) > LIM_BX) { bola.x = sinal(bola.x) * LIM_BX; bola.vx = -bola.vx * 0.25; bola.vy *= 0.5; }
+        if (Math.abs(bola.y) > LIM_BY) { bola.y = sinal(bola.y) * LIM_BY; bola.vy = -bola.vy * 0.25; bola.vx *= 0.5; }
+        mover(c, bola.x, bola.y, 1);
+        if ((dist(c.x, c.y, bola.x, bola.y) < 0.9 && hyp(bola.vx, bola.vy) < 5 && bola.z < 1.6) || r.tBusca > 9) {
+          r.carrega = true; bola.vx = bola.vy = bola.vz = 0;
+        }
+        return;
+      }
+      var alvo = pontoCobranca(r, c), dd = dist(c.x, c.y, alvo[0], alvo[1]);
+      if (dd > 0.45 && r.tBusca < 16) mover(c, alvo[0], alvo[1], 1, 0.8);
+      else { c.vx *= 0.5; c.vy *= 0.5; r.pronto += DT; var d = dirTime(c.t); c.fx = r.tipo === 'tiro_de_meta' ? d : 0; c.fy = r.tipo === 'tiro_de_meta' ? 0 : -sinal(r.y); }
+      bola.x = c.x + c.fx * 0.3; bola.y = c.y + c.fy * 0.3; bola.z = r.tipo === 'escanteio' && r.pronto > 0 ? 0 : 1.0;
+      bola.vx = c.vx; bola.vy = c.vy; bola.vz = 0;
+      if (r.pronto >= (r.tipo === 'lateral' ? 0.6 : 1.0)) retomar();
     }
     function retomar() {
       var r = st.reinicio, c = jog[r.cob];
@@ -710,6 +808,20 @@
         comandosAplicados.push({ tick: st.tick, time: tm, mentalidade: cmd.mentalidade });
         return true;
       }
+      var mudou = false;
+      ['pressao', 'estiloPasse', 'linha'].forEach(function (k) {
+        if (cmd[k] && taticaOk(k, cmd[k]) && T[k] !== cmd[k]) {
+          T[k] = cmd[k]; mudou = true;
+          var c = { tick: st.tick, time: tm }; c[k] = cmd[k]; comandosAplicados.push(c);
+          evento('tatica', { time: tm, chave: k, valor: cmd[k] });
+        }
+      });
+      if (cmd.formacao && FORMACOES[cmd.formacao] && FORMACOES[cmd.formacao].length === n && T.formacao !== cmd.formacao) {
+        T.formacao = cmd.formacao; T.slots = FORMACOES[cmd.formacao]; mudou = true;
+        comandosAplicados.push({ tick: st.tick, time: tm, formacao: cmd.formacao });
+        evento('tatica', { time: tm, chave: 'formacao', valor: cmd.formacao });
+      }
+      if (mudou) return true;
       if (cmd.substituir) {
         var sai = parseInt(cmd.substituir.sai, 10), entra = parseInt(cmd.substituir.entra, 10);
         if (!(sai >= 0 && sai < n) || !(entra >= 0 && entra < T.reservas.length) || T.subs >= 5) return false;
@@ -729,7 +841,8 @@
 
     // ----- frame -----
     function gravarFrame() {
-      var f = [st.tick, r2(bola.x), r2(bola.y), r2(bola.z), st.dono];
+      var donoF = st.dono >= 0 ? st.dono : (st.reinicio && st.reinicio.carrega ? -(st.reinicio.cob + 2) : -1);
+      var f = [st.tick, r2(bola.x), r2(bola.y), r2(bola.z), donoF];
       for (var i = 0; i < jog.length; i++) f.push(r2(jog[i].x), r2(jog[i].y));
       if (guardarFrames) frames.push(f);
       return f;
@@ -762,7 +875,8 @@
       if (st.fim) return gravarFrame();
       st.tick++;
       aplicarComandos();
-      if (st.fase === 'parado') {
+      if (st.fase === 'parado' && st.reinicio && st.reinicio.busca) tratarBusca();
+      else if (st.fase === 'parado') {
         for (var i = 0; i < jog.length; i++) { var a = alvoReinicio(jog[i]); mover(jog[i], a[0], a[1], a[2]); }
         st.timer -= DT;
         if (st.timer <= 0) retomar();
@@ -791,16 +905,17 @@
       return {
         versao: VERSAO, n: n, campo: C, semente: semente, duracaoSeg: duracaoSeg, totalTicks: totalTicks,
         times: times.map(function (T) {
-          return { nome: T.nome, sigla: T.sigla, cores: T.cores, formacao: T.formacao, mentalidade: T.mentalidade, subs: T.subs,
+          return { nome: T.nome, sigla: T.sigla, cores: T.cores, formacao: T.formacao, mentalidade: T.mentalidade, subs: T.subs, estadio: T.estadio, uniforme: T.uniforme, cidade: T.cidade, estado: T.estado,
+                   pressao: T.pressao, estiloPasse: T.estiloPasse, linha: T.linha, insta: T.insta,
                    escalacao: T.escalacao.map(copiaJog), reservas: T.reservas.map(copiaJog) };
         })
       };
     }
-    function copiaJog(j) { return { id: j.id, nome: j.nome, pos: j.pos, numero: j.numero, img: j.img, alt: j.alt, criado: j.criado, atr: j.atr }; }
+    function copiaJog(j) { return { id: j.id, nome: j.nome, pos: j.pos, numero: j.numero, img: j.img, alt: j.alt, criado: j.criado, atr: j.atr, visual: j.visual, idade: j.idade }; }
     function estado() {
       var tot = stats[0].posseTicks + stats[1].posseTicks || 1;
       return { tick: st.tick, minuto: minutoAtual(), relogio: relogio(), placar: st.placar.slice(), fase: st.fase, fim: st.fim,
-               dono: st.dono, segundoTempo: st.segundoTempo,
+               dono: st.dono, segundoTempo: st.segundoTempo, buscando: !!(st.reinicio && st.reinicio.busca && !st.reinicio.carrega),
                posse: [Math.round(stats[0].posseTicks / tot * 100), Math.round(stats[1].posseTicks / tot * 100)] };
     }
     function situacao() {
@@ -846,7 +961,7 @@
 
   return {
     VERSAO: VERSAO, DT: DT, CAMPOS: CAMPOS, FORMACOES: FORMACOES, POSICOES: POSICOES, NOME_POSICAO: NOME_POSICAO,
-    MENTALIDADES: MENTALIDADES, mulberry32: mulberry32, hashTexto: hashTexto, atributosPadrao: atributosPadrao,
+    MENTALIDADES: MENTALIDADES, TATICAS: TATICAS, mulberry32: mulberry32, hashTexto: hashTexto, atributosPadrao: atributosPadrao,
     normalizarPos: normalizarPos, normalizarJogador: normalizarJogador, criarPartida: criarPartida, simularCompleta: simularCompleta
   };
 });

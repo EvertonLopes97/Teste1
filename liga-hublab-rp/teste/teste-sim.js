@@ -39,7 +39,7 @@ teste('comandos do treinador ao vivo podem ser reproduzidos depois, igualzinho',
 teste('jogador criado fora do site entra no time e tem estreia narrada', () => {
   const casa = JSON.parse(JSON.stringify(porSigla('TRB')));
   casa.jogadores.push({ nome: 'Detto Galo', pos: 'ATA', numero: 97, img: 'https://exemplo.com/detto.png', criado: true });
-  const p = Sim.criarPartida({ casa, fora: porSigla('UAI'), semente: 5 });
+  const p = Sim.criarPartida({ casa, fora: porSigla('GAR'), semente: 5 });
   const esc = p.info().times[0].escalacao;
   assert.ok(esc.some(j => j.nome === 'Detto Galo' && j.criado && j.img), 'criado deveria estar entre os titulares');
   assert.ok(p.eventos.some(e => e.tipo === 'estreia' && e.nome === 'Detto Galo'));

@@ -1,5 +1,5 @@
 {
  "_leia": "Copie este arquivo para dados-servidor/treinadores.json e troque cada código por um seu, longo e difícil (ex.: gere com: node -e \"console.log(require('crypto').randomBytes(18).toString('base64url'))\"). Cada treinador só comanda o próprio time.",
- "HUB": "troque-este-codigo-do-hublab-stars",
+ "GAR": "troque-este-codigo-do-garoa-fc",
  "TRB": "troque-este-codigo-do-trem-bao"
 }

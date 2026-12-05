@@ -14,7 +14,8 @@
 
   // ===================== preferências =====================
   var PREF_PADRAO = { anuncios: 'importantes', voz: false, vozVel: 1.1, sons: true, bolaSonora: false, contraste: false,
-                      textoGrande: false, menosMov: reduzMov, atalhos: true, cartoes: 'todos', visao: '3d', camera: 'tv' };
+                      textoGrande: false, menosMov: reduzMov, atalhos: true, cartoes: 'todos', visao: '3d', camera: 'tv',
+                      ceu: 'noite', efeitos: 'completo' };
   var pref = (function () {
     try { return Object.assign({}, PREF_PADRAO, JSON.parse(localStorage.getItem('ligaHubLab.pref') || '{}')); }
     catch (e) { return Object.assign({}, PREF_PADRAO); }
@@ -34,8 +35,11 @@
     fA: null, fB: null, fila: [], vistos: 0, framesVivo: [], bufferVivo: [], placar: [0, 0],
     extras: [], artes: {}, v3d: null, v2d: null, legenda: '', legendaAte: 0, tituloExtra: '',
     ultimoGol: null, golsLista: [], gravando: null, replay: null, es: null, servidor: '', ultimoAria: 0, ultimaSituacao: 0,
-    proxBola: 0, fimAnunciado: false
+    proxBola: 0, fimAnunciado: false,
+    eventosTodos: [], pausaAte: 0, intervaloSeg: 300, proxNotas: 0, proxPatro: 0, patroIdx: 0, ultimaVozPasse: 0, minutoPatro: 0
   };
+  // patrocinadores DA LIGA (provisórios, trocar quando o Everton fechar): placas, faixa e narração
+  function patrocinios() { return window.LIGA_PATROCINIOS && window.LIGA_PATROCINIOS.length ? window.LIGA_PATROCINIOS : ['Seu anúncio aqui', 'Patrocinador oficial', 'HubLab Agency']; }
 
   // ===================== anúncios (leitor de tela) =====================
   var polido = { ultimo: 0, pendente: '', timer: 0 };
@@ -289,166 +293,7 @@
     c.beginPath(); c.arc(X(f[1]), Y(f[2]), br, 0, Math.PI * 2); c.fill(); c.stroke();
   };
 
-  // ===================== visão 3D (three.js) =====================
-  function Visao3D(canvas) {
-    var T = window.THREE; this.T = T; this.canvas = canvas;
-    this.renderer = new T.WebGLRenderer({ canvas: canvas, antialias: true, preserveDrawingBuffer: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.cena = new T.Scene();
-    this.camera = new T.PerspectiveCamera(40, 16 / 9, 0.5, 800);
-    this.cena.add(new T.HemisphereLight(0xffffff, 0x335533, 1.2));
-    var sol = new T.DirectionalLight(0xffffff, 1.3); sol.position.set(30, 60, 25); this.cena.add(sol);
-    this.grupo = null; this.jog = []; this.camPos = new T.Vector3(0, 40, 60); this.camAlvo = new T.Vector3();
-    this.tempo = 0; this.montadoCom = '';
-  }
-  Visao3D.prototype.texturaCanvas = function (cv) {
-    var tx = new this.T.CanvasTexture(cv); tx.colorSpace = this.T.SRGBColorSpace; tx.anisotropy = 4; return tx;
-  };
-  Visao3D.prototype.redimensionar = function () {
-    var r = this.canvas.getBoundingClientRect();
-    if (r.width < 2) return;
-    this.renderer.setSize(r.width, r.height, false);
-    this.camera.aspect = r.width / r.height; this.camera.updateProjectionMatrix();
-  };
-  Visao3D.prototype.montar = function (info) {
-    var T = this.T, C = info.campo, W = C.w, H = C.h, MW = W / 2, MH = H / 2, hc = pref.contraste;
-    if (this.grupo) { this.cena.remove(this.grupo); this.grupo.traverse(function (o) { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }); }
-    var g = this.grupo = new T.Group(); this.cena.add(g);
-    this.cena.background = new T.Color(hc ? 0x000000 : 0x87b5d9);
-    this.info = info; this.C = C;
-    // gramado com linhas desenhadas numa textura
-    var px = 10, cv = document.createElement('canvas'); cv.width = Math.round((W + 8) * px); cv.height = Math.round((H + 8) * px);
-    var x = cv.getContext('2d'), X = function (v) { return (v + MW + 4) * px; }, Y = function (v) { return (v + MH + 4) * px; };
-    x.fillStyle = hc ? '#050505' : '#1d6b31'; x.fillRect(0, 0, cv.width, cv.height);
-    if (!hc) for (var k = 0; k < 12; k++) { x.fillStyle = k % 2 ? '#227a38' : '#1f7234'; x.fillRect(X(-MW + k * W / 12), Y(-MH), W / 12 * px + 1, H * px); }
-    x.strokeStyle = '#ffffff'; x.lineWidth = hc ? 6 : 3;
-    x.strokeRect(X(-MW), Y(-MH), W * px, H * px);
-    x.beginPath(); x.moveTo(X(0), Y(-MH)); x.lineTo(X(0), Y(MH)); x.stroke();
-    x.beginPath(); x.arc(X(0), Y(0), C.circulo * px, 0, Math.PI * 2); x.stroke();
-    [-1, 1].forEach(function (s) {
-      var ah = Math.min(C.area * 1.22, MH);
-      x.strokeRect(s < 0 ? X(-MW) : X(MW - C.area), Y(-ah), C.area * px, ah * 2 * px);
-      x.strokeRect(s < 0 ? X(-MW) : X(MW - C.area / 3), Y(-C.gol / 2 - 2), C.area / 3 * px, (C.gol + 4) * px);
-      x.fillStyle = '#fff'; x.beginPath(); x.arc(X(s * (MW - C.marcaPenal)), Y(0), 3, 0, Math.PI * 2); x.fill();
-    });
-    var campo = new T.Mesh(new T.PlaneGeometry(W + 8, H + 8), new T.MeshLambertMaterial({ map: this.texturaCanvas(cv) }));
-    campo.rotation.x = -Math.PI / 2; g.add(campo);
-    var chao = new T.Mesh(new T.PlaneGeometry(W + 80, H + 80), new T.MeshLambertMaterial({ color: hc ? 0x000000 : 0x2c3e2f }));
-    chao.rotation.x = -Math.PI / 2; chao.position.y = -0.02; g.add(chao);
-    // placas de publicidade com o nome da liga
-    var pl = document.createElement('canvas'); pl.width = 1024; pl.height = 64; var pc = pl.getContext('2d');
-    pc.fillStyle = hc ? '#000' : '#111827'; pc.fillRect(0, 0, 1024, 64); pc.fillStyle = hc ? '#ffd60a' : '#a78bfa';
-    pc.font = 'bold 40px system-ui, sans-serif'; pc.textBaseline = 'middle';
-    for (var q = 0; q < 3; q++) pc.fillText('LIGA HUBLAB RP', 20 + q * 345, 34);
-    var texPlaca = this.texturaCanvas(pl);
-    [-1, 1].forEach(function (s) {
-      var placa = new T.Mesh(new T.PlaneGeometry(W, 1), new T.MeshBasicMaterial({ map: texPlaca, side: T.DoubleSide }));
-      placa.position.set(0, 0.5, s * (MH + 3)); g.add(placa);
-    });
-    // traves e rede
-    var matTrave = new T.MeshStandardMaterial({ color: 0xffffff }), alt = C.alturaGol;
-    var matRede = new T.MeshBasicMaterial({ color: 0xffffff, wireframe: true, transparent: true, opacity: 0.35 });
-    [-1, 1].forEach(function (s) {
-      [-1, 1].forEach(function (lado) {
-        var poste = new T.Mesh(new T.CylinderGeometry(0.07, 0.07, alt, 10), matTrave);
-        poste.position.set(s * MW, alt / 2, lado * C.gol / 2); g.add(poste);
-      });
-      var trav = new T.Mesh(new T.CylinderGeometry(0.07, 0.07, C.gol, 10), matTrave);
-      trav.rotation.x = Math.PI / 2; trav.position.set(s * MW, alt, 0); g.add(trav);
-      var rede = new T.Mesh(new T.BoxGeometry(1.6, alt, C.gol, 3, 4, 8), matRede);
-      rede.position.set(s * (MW + 0.8), alt / 2, 0); g.add(rede);
-    });
-    // jogadores: corpo, calção, rosto com a foto (sempre virado pra câmera), cartão e marcador no chão
-    var self = this; this.jog = [];
-    var geoCorpo = new T.CapsuleGeometry(0.3, 0.8, 4, 10), geoCalcao = new T.CylinderGeometry(0.31, 0.28, 0.32, 12);
-    for (var i = 0; i < info.n * 2; i++) {
-      var t = i < info.n ? 0 : 1, Tm = info.times[t];
-      var corP = hc ? (t === 0 ? '#ffd60a' : '#00e5ff') : Tm.cores.primaria;
-      var gj = new T.Group();
-      var corpo = new T.Mesh(geoCorpo, new T.MeshStandardMaterial({ color: corP, roughness: 0.7 })); corpo.position.y = 0.75; gj.add(corpo);
-      var calcao = new T.Mesh(geoCalcao, new T.MeshStandardMaterial({ color: hc ? '#ffffff' : Tm.cores.secundaria })); calcao.position.y = 0.5; gj.add(calcao);
-      var rosto = new T.Sprite(new T.SpriteMaterial({ map: null })); rosto.scale.set(0.62, 0.62, 1); rosto.position.y = 1.55; gj.add(rosto);
-      var cartao = new T.Sprite(new T.SpriteMaterial({ map: null, depthTest: false })); cartao.scale.set(0.95, 1.31, 1); cartao.position.y = 2.75; cartao.renderOrder = 5; gj.add(cartao);
-      var mc = document.createElement('canvas'); mc.width = mc.height = 64; var m = mc.getContext('2d');
-      m.strokeStyle = corP; m.lineWidth = 7;
-      if (t === 0) { m.beginPath(); m.arc(32, 32, 26, 0, Math.PI * 2); m.stroke(); } else m.strokeRect(7, 7, 50, 50);
-      var marcador = new T.Mesh(new T.PlaneGeometry(1.5, 1.5), new T.MeshBasicMaterial({ map: this.texturaCanvas(mc), transparent: true, depthWrite: false }));
-      marcador.rotation.x = -Math.PI / 2; marcador.position.y = 0.03; gj.add(marcador);
-      g.add(gj);
-      this.jog.push({ g: gj, corpo: corpo, rosto: rosto, cartao: cartao, marcador: marcador, fase: 0, versaoArte: -1, chave: '' });
-    }
-    var raioBola = 0.26;
-    this.bola = new T.Mesh(new T.SphereGeometry(raioBola, 20, 14), new T.MeshStandardMaterial({ color: hc ? 0xffd60a : 0xffffff, emissive: hc ? 0x443300 : 0x222222 }));
-    g.add(this.bola);
-    var sc = document.createElement('canvas'); sc.width = sc.height = 64; var sx = sc.getContext('2d');
-    var gr = sx.createRadialGradient(32, 32, 2, 32, 32, 30); gr.addColorStop(0, 'rgba(0,0,0,.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-    sx.fillStyle = gr; sx.fillRect(0, 0, 64, 64);
-    this.sombra = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ map: this.texturaCanvas(sc), transparent: true, depthWrite: false }));
-    this.sombra.rotation.x = -Math.PI / 2; this.sombra.position.y = 0.025; g.add(this.sombra);
-    this.atualizarArtes();
-    this.montadoCom = (pref.contraste ? 'hc' : 'n') + info.n;
-  };
-  Visao3D.prototype.atualizarArtes = function () {
-    if (!this.info) return;
-    for (var i = 0; i < this.jog.length; i++) {
-      var t = i < this.info.n ? 0 : 1, s = i % this.info.n, a = arteDe(t, s), J = this.jog[i];
-      var j = app.info.times[t].escalacao[s];
-      if (!a) continue;
-      var chave = j.id + '|' + a.versao;
-      if (J.chave !== chave) {
-        if (J.rosto.material.map) J.rosto.material.map.dispose();
-        if (J.cartao.material.map) J.cartao.material.map.dispose();
-        J.rosto.material.map = this.texturaCanvas(a.rosto); J.rosto.material.needsUpdate = true;
-        J.cartao.material.map = this.texturaCanvas(a.cartao); J.cartao.material.needsUpdate = true;
-        J.chave = chave;
-      }
-      J.cartao.visible = pref.cartoes === 'todos' || (pref.cartoes === 'criados' && j.criado);
-      var e = j.criado ? 1.3 : 1;
-      J.cartao.scale.set(0.95 * e, 1.31 * e, 1); J.cartao.position.y = 2.75 + (e - 1) * 0.7;
-    }
-  };
-  Visao3D.prototype.desenhar = function (fA, fB, alfa, dt) {
-    if (!fB || !this.info) return;
-    var T = this.T, n = this.info.n, C = this.C, MW = C.w / 2, MH = C.h / 2, esc = C.w / 105;
-    fA = fA || fB;
-    this.tempo += dt;
-    for (var i = 0; i < n * 2; i++) {
-      var k = 5 + i * 2, J = this.jog[i];
-      var x = lerp(fA[k], fB[k], alfa), y = lerp(fA[k + 1], fB[k + 1], alfa);
-      var vx = (fB[k] - fA[k]) * 10, vy = (fB[k + 1] - fA[k + 1]) * 10, v = Math.sqrt(vx * vx + vy * vy);
-      J.g.position.set(x, 0, y);
-      if (v > 0.3) J.g.rotation.y = Math.atan2(vx, vy);
-      J.fase += dt * v * 2.2;
-      var pulo = pref.menosMov ? 0 : Math.abs(Math.sin(J.fase)) * 0.07 * Math.min(1, v / 3);
-      J.corpo.position.y = 0.75 + pulo; J.rosto.position.y = 1.55 + pulo;
-      J.corpo.rotation.x = pref.menosMov ? 0 : Math.min(0.25, v * 0.03);
-      var dono = fB[4] === i; J.marcador.scale.setScalar(dono ? 1.45 : 1);
-    }
-    var bx = lerp(fA[1], fB[1], alfa), by = lerp(fA[2], fB[2], alfa), bz = lerp(fA[3], fB[3], alfa);
-    this.bola.position.set(bx, 0.26 + bz, by);
-    this.bola.rotation.x += (fB[2] - fA[2]) * 2; this.bola.rotation.z -= (fB[1] - fA[1]) * 2;
-    this.sombra.position.set(bx, 0.025, by); this.sombra.scale.setScalar(0.9 + bz * 0.25);
-    // câmera
-    var modo = pref.camera, alvo = new T.Vector3(), pos = new T.Vector3();
-    if (modo === 'cima') {
-      var tan = Math.tan(this.camera.fov * Math.PI / 360);
-      var h = Math.max((MH + 6) / tan, (MW + 6) / (tan * this.camera.aspect));
-      pos.set(0, h, 0.01); alvo.set(0, 0, 0);
-    } else if (modo === 'bola') {
-      var dono = fB[4], tm = dono >= 0 ? (dono < n ? 0 : 1) : -1;
-      var tick = fB[0], seg = tick >= this.info.totalTicks / 2;
-      var dir = tm < 0 ? (this.dirAnt || 1) : ((tm === 0 ? 1 : -1) * (seg ? -1 : 1));
-      this.dirAnt = dir;
-      pos.set(bx - dir * 16 * esc, 9 * Math.max(esc, 0.6), by * 0.85); alvo.set(bx + dir * 10 * esc, 0, by * 0.9);
-    } else {
-      var cx = clamp(bx * 0.85, -MW * 0.75, MW * 0.75);
-      pos.set(cx, 22 * esc + 6, MH + 30 * esc + 6); alvo.set(cx, 0, by * 0.2);
-    }
-    var kk = 1 - Math.exp(-dt * (pref.menosMov ? 1.2 : 3));
-    this.camPos.lerp(pos, kk); this.camAlvo.lerp(alvo, kk);
-    this.camera.position.copy(this.camPos); this.camera.lookAt(this.camAlvo);
-    this.renderer.render(this.cena, this.camera);
-  };
+  // A visão 3D agora mora em visao3d.js (window.LigaVisao3D): corpo inteiro, estádio, torcida, refletores e brilho.
 
   // ===================== montar times e jogadores da torcida =====================
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -521,8 +366,12 @@
     app.fA = app.fB = app.partida.frames[0];
     app.acum = 0; app.vistos = 0; app.fila = []; app.placar = [0, 0]; app.golsLista = []; app.ultimoGol = null; app.fimAnunciado = false;
     app.rodando = false; app.comecou = false;
+    app.eventosTodos = []; app.pausaAte = 0; app.minutoPatro = 0; app.proxNotas = 0;
+    app.intervaloSeg = parseInt(op.intervalo || ($('sel-intervalo') ? $('sel-intervalo').value : 300), 10) || 0;
+    $('tv-intervalo').hidden = true;
     $('lances').innerHTML = '';
     montarVisual();
+    atualizarEscudosTV();
     puxarEventosLocais();
     processarEventos(app.fB[0], true);
     atualizarPlacar(); atualizarTreinador(); atualizarBotaoPlay();
@@ -549,18 +398,37 @@
   function processarEventos(tickAtual, silencioso) {
     while (app.fila.length && app.fila[0].k <= tickAtual) tratarEvento(app.fila.shift(), silencioso);
   }
+  function narrar(ev) {
+    if (!window.LigaNarrador || !app.info) return ev.texto;
+    try { return window.LigaNarrador.frase(ev, { times: app.info.times, patrocinios: patrocinios(), idPartida: String(app.partida ? app.partida.semente || $('in-semente').value : 'vivo') }) || ev.texto; }
+    catch (e) { return ev.texto; }
+  }
+  function linhaLance(minuto, texto, classe) {
+    var li = document.createElement('li'); li.className = classe;
+    var min = document.createElement('span'); min.className = 'min'; min.textContent = minuto + "'";
+    li.appendChild(min); li.appendChild(document.createTextNode(' ' + texto));
+    var lista = $('lances'); lista.insertBefore(li, lista.firstChild);
+    while (lista.children.length > 200) lista.removeChild(lista.lastChild);
+  }
   function tratarEvento(ev, silencioso) {
     if (ev.placar) app.placar = ev.placar.slice();
+    app.eventosTodos.push(ev);
+    var fala = narrar(ev);
     var li = document.createElement('li');
     li.className = 'p' + ev.prio;
     var min = document.createElement('span'); min.className = 'min'; min.textContent = ev.min + "'";
-    li.appendChild(min); li.appendChild(document.createTextNode(' ' + ev.texto + (ev.criado ? ' ★' : '')));
+    li.appendChild(min); li.appendChild(document.createTextNode(' ' + fala + (ev.criado ? ' ★' : '')));
     var lista = $('lances'); lista.insertBefore(li, lista.firstChild);
     while (lista.children.length > 200) lista.removeChild(lista.lastChild);
     if (ev.tipo === 'gol') {
       app.ultimoGol = { k: ev.k, texto: ev.texto, nome: ev.nome, min: ev.min };
       app.golsLista.push(ev.nome + ' aos ' + ev.min + ' minutos' + (app.info && app.info.times[ev.time] ? ' (' + app.info.times[ev.time].nome + ')' : ''));
       var pl = $('placar'); pl.classList.add('gol'); setTimeout(function () { pl.classList.remove('gol'); }, 4000);
+      var tv = $('tv-placar'); tv.classList.add('gol'); setTimeout(function () { tv.classList.remove('gol'); }, 4000);
+      if (app.v3d && !silencioso) app.v3d.comemorar(ev.time);
+    }
+    if (ev.tipo === 'intervalo' && app.modo === 'local' && !silencioso && app.intervaloSeg > 0) {
+      app.pausaAte = agora() + app.intervaloSeg * 1000; $('tv-intervalo').hidden = false;
     }
     if (ev.tipo === 'substituicao' || ev.tipo === 'mentalidade') {
       if (app.partida) app.info = app.partida.info();
@@ -568,11 +436,19 @@
       if (app.v3d) app.v3d.atualizarArtes();
       atualizarTreinador();
     }
-    if (ev.prio >= 1) { app.legenda = ev.texto; app.legendaAte = agora() + (ev.prio >= 3 ? 6000 : 3500); }
+    if (ev.prio >= 1) { app.legenda = fala; app.legendaAte = agora() + (ev.prio >= 3 ? 6000 : 3500); }
     atualizarPlacar();
     if (silencioso) return;
-    if (deveAnunciar(ev.prio)) anunciar(ev.texto, ev.prio >= 3);
-    Voz.falar(ev.texto, ev.prio);
+    if (deveAnunciar(ev.prio)) anunciar(fala, ev.prio >= 3);
+    if (ev.tipo === 'passe') { // narração de passe só no modo "todos" e sem atropelar (1 a cada ~4 s)
+      if (pref.anuncios === 'todos' && agora() - app.ultimaVozPasse > 4000) { app.ultimaVozPasse = agora(); Voz.falar(fala, 1); }
+    } else Voz.falar(fala, ev.prio);
+    var marco = Math.floor(ev.min / 15) * 15;
+    if (marco > 0 && marco !== 45 && marco < 90 && marco > app.minutoPatro && window.LigaNarrador) {
+      app.minutoPatro = marco;
+      var cp = window.LigaNarrador.chamadaPatrocinio(marco, { patrocinios: patrocinios() });
+      linhaLance(ev.min, cp, 'p1 patro'); Voz.falar(cp, 1);
+    }
     if (ev.tipo === 'gol') Som.gol();
     else if (ev.tipo === 'inicio' || ev.tipo === 'intervalo' || ev.tipo === 'fim') Som.apito();
     else if (ev.tipo === 'defesa' || ev.tipo === 'chute_fora' || ev.tipo === 'trave' || ev.tipo === 'espalmada') Som.chute(0);
@@ -600,6 +476,41 @@
     if (app.modo === 'aovivo') fase += ' • ao vivo';
     if (app.modo === 'replay') fase = 'Replay';
     $('fase').textContent = fase;
+    $('tv-gols').textContent = app.placar[0] + ' - ' + app.placar[1];
+    $('tv-relogio').textContent = app.fimAnunciado || tk >= tot ? 'FIM' : (app.pausaAte > agora() ? 'INT' : relogioDe(tk));
+  }
+  function escudoUrl(T) {
+    var V = window.LigaVisual; if (!V || !V.desenharEscudo) return '';
+    try {
+      var cv = document.createElement('canvas'); cv.width = cv.height = 64;
+      V.desenharEscudo(cv.getContext('2d'), 64, T.cores, T.sigla, T.uniforme && T.uniforme.modelo);
+      return cv.toDataURL('image/png');
+    } catch (e) { return ''; }
+  }
+  function atualizarEscudosTV() {
+    if (!app.info) return;
+    var T = app.info.times;
+    $('tv-sig-casa').textContent = T[0].sigla || T[0].nome.slice(0, 3).toUpperCase();
+    $('tv-sig-fora').textContent = T[1].sigla || T[1].nome.slice(0, 3).toUpperCase();
+    var a = escudoUrl(T[0]), b = escudoUrl(T[1]);
+    $('tv-esc-casa').hidden = !a; $('tv-esc-fora').hidden = !b;
+    if (a) $('tv-esc-casa').src = a; if (b) $('tv-esc-fora').src = b;
+  }
+  function placarTelao() {
+    if (!app.info) return { texto: '', sub: '' };
+    var T = app.info.times, tk = tickAtual(), tot = app.info.totalTicks;
+    var sub = app.fimAnunciado || tk >= tot ? 'FIM DE JOGO' : (app.pausaAte > agora() ? 'INTERVALO' : (!app.comecou ? 'ANTES DO JOGO' : relogioDe(tk)));
+    return { texto: (T[0].sigla || 'CAS') + ' ' + app.placar[0] + ' x ' + app.placar[1] + ' ' + (T[1].sigla || 'FOR'), sub: sub };
+  }
+  function direcaoAtaque(t) { // lado do gol que o time ataca agora (+1 direita, -1 esquerda)
+    var seg = app.info && tickAtual() >= app.info.totalTicks / 2;
+    return (t === 0 ? 1 : -1) * (seg ? -1 : 1);
+  }
+  function atualizarNotas() {
+    if (!window.LigaPainel || !app.info || !$('notas')) return;
+    var posse = null;
+    try { if (app.modo === 'local' && app.partida) posse = app.partida.estado().posse; } catch (e) { posse = null; }
+    try { window.LigaPainel.desenhar($('notas'), window.LigaPainel.calcular(app.eventosTodos, app.info), app.info, posse); } catch (e) { /* painel é extra */ }
   }
   function placarTexto() {
     var T = app.info.times;
@@ -628,7 +539,14 @@
   // ===================== laço principal =====================
   function quadro(t) {
     var dt = Math.min(0.1, Math.max(0, (t - app.ultimoT) / 1000)); app.ultimoT = t;
-    if (app.modo === 'local' && app.rodando && app.partida) {
+    var emIntervalo = app.pausaAte > 0;
+    if (emIntervalo) {
+      var falta = Math.ceil((app.pausaAte - agora()) / 1000);
+      if (falta <= 0) { app.pausaAte = 0; $('tv-intervalo').hidden = true; anunciar('Começa o segundo tempo.', true); Som.apito(); }
+      else { var mm = Math.floor(falta / 60), ss = falta % 60, txt = 'Volta em ' + mm + ':' + (ss < 10 ? '0' : '') + ss;
+        if ($('tv-intervalo-conta').textContent !== txt) $('tv-intervalo-conta').textContent = txt; }
+    }
+    if (app.modo === 'local' && app.rodando && app.partida && !(app.pausaAte > 0)) {
       app.acum += dt * 10 * app.vel;
       var guarda = 0;
       while (app.acum >= 1 && guarda++ < 60) {
@@ -657,6 +575,8 @@
     var leg = app.modo === 'replay' ? app.tituloExtra : (agora() < app.legendaAte ? app.legenda : '');
     if ($('legenda-tela').textContent !== leg) $('legenda-tela').textContent = leg;
     if (t - app.ultimaSituacao > 1000) { atualizarPlacar(); app.ultimaSituacao = t; }
+    if (t > app.proxPatro) { var ps = patrocinios(); $('tv-patrocinio').textContent = ps[app.patroIdx++ % ps.length]; app.proxPatro = t + 12000; }
+    if (t > app.proxNotas) { app.proxNotas = t + 2000; atualizarNotas(); }
     if (t - app.ultimoAria > 6000 && app.info) {
       app.ultimoAria = t; var s = situacao();
       var tela = pref.visao === '3d' && app.v3d ? $('tela3d') : $('tela2d');
@@ -708,13 +628,14 @@
     $('chk-contraste').checked = pref.contraste; $('chk-texto').checked = pref.textoGrande;
     $('chk-movimento').checked = pref.menosMov; $('chk-atalhos').checked = pref.atalhos;
     $('sel-anuncios').value = pref.anuncios; $('sel-cartoes').value = pref.cartoes; $('sel-camera').value = pref.camera;
+    $('sel-ceu').value = pref.ceu; $('sel-efeitos').value = pref.efeitos;
     $('rng-vozvel').value = pref.vozVel; $('rng-vozvel').setAttribute('aria-valuetext', String(pref.vozVel).replace('.', ','));
     var tem3d = !!app.v3d, em3d = pref.visao === '3d' && tem3d;
     $('tela3d').hidden = !em3d; $('tela2d').hidden = em3d;
     $('btn-visao').textContent = em3d ? 'Ver em bolinhas' : 'Ver em 3D';
     $('btn-visao').setAttribute('aria-pressed', String(!em3d));
     $('btn-visao').disabled = !tem3d;
-    $('sel-camera').disabled = !em3d;
+    $('sel-camera').disabled = !em3d; $('sel-ceu').disabled = !em3d; $('sel-efeitos').disabled = !em3d;
     if (app.v2d) app.v2d.redimensionar(); if (app.v3d) app.v3d.redimensionar();
   }
   function mudarPref(chave, valor, aviso) {
@@ -722,6 +643,11 @@
     pref[chave] = valor; salvarPref(); aplicarPref();
     if (chave === 'contraste' && estavaContraste !== valor && app.v3d && app.info) app.v3d.montar(app.info);
     if (chave === 'cartoes' && app.v3d) app.v3d.atualizarArtes();
+    if (chave === 'ceu' && app.v3d && app.info) app.v3d.montar(app.info);
+    if (chave === 'efeitos' && app.v3d) { // o brilho é montado junto com o 3D: refaz
+      try { app.v3d.limpar(); app.v3d.renderer.dispose(); } catch (e) { /* segue */ }
+      app.v3d = null; iniciar3D();
+    }
     if (aviso) anunciar(aviso, false);
   }
   function setStatus(id, texto, tipo) { var e = $(id); e.textContent = texto; e.className = 'status' + (tipo ? ' ' + tipo : ''); }
@@ -736,6 +662,16 @@
     $('btn-replay').addEventListener('click', function () { verReplay(false); });
     $('sel-vel').addEventListener('change', function () { app.vel = parseFloat(this.value) || 1; });
     $('sel-camera').addEventListener('change', function () { mudarPref('camera', this.value); });
+    $('sel-ceu').addEventListener('change', function () { mudarPref('ceu', this.value, this.value === 'dia' ? 'Jogo de dia.' : 'Jogo à noite.'); });
+    $('sel-efeitos').addEventListener('change', function () { mudarPref('efeitos', this.value); });
+    $('btn-pular-intervalo').addEventListener('click', function () { if (app.pausaAte) app.pausaAte = agora(); });
+    $('btn-tela-cheia').addEventListener('click', alternarTelaCheia);
+    document.addEventListener('fullscreenchange', function () {
+      var cheio = document.fullscreenElement === $('palco');
+      $('btn-tela-cheia').setAttribute('aria-pressed', String(cheio || document.body.classList.contains('tela-grande')));
+      $('btn-tela-cheia').textContent = cheio ? 'Sair da tela cheia' : 'Tela cheia';
+      if (app.v3d) app.v3d.redimensionar(); if (app.v2d) app.v2d.redimensionar();
+    });
     $('btn-novo').addEventListener('click', function () { novoJogo(); anunciar('Novo jogo pronto. Aperte Começar.', false); $('placar').focus(); });
     $('btn-sortear').addEventListener('click', function () { $('in-semente').value = novaSemente(); });
     $('sel-anuncios').addEventListener('change', function () { mudarPref('anuncios', this.value); });
@@ -775,6 +711,16 @@
     window.addEventListener('resize', function () { if (app.v2d) app.v2d.redimensionar(); if (app.v3d) app.v3d.redimensionar(); });
     if (window.ResizeObserver) new ResizeObserver(function () { if (app.v2d) app.v2d.redimensionar(); if (app.v3d) app.v3d.redimensionar(); }).observe($('palco'));
   }
+  function alternarTelaCheia() {
+    var palco = $('palco'), b = $('btn-tela-cheia');
+    if (document.fullscreenElement) { document.exitFullscreen(); return; }
+    if (document.body.classList.contains('tela-grande')) {
+      document.body.classList.remove('tela-grande'); b.textContent = 'Tela cheia'; b.setAttribute('aria-pressed', 'false');
+    } else if (palco.requestFullscreen) {
+      palco.requestFullscreen().catch(function () { document.body.classList.add('tela-grande'); b.textContent = 'Janela menor'; b.setAttribute('aria-pressed', 'true'); });
+    } else { document.body.classList.add('tela-grande'); b.textContent = 'Janela menor'; b.setAttribute('aria-pressed', 'true'); }
+    setTimeout(function () { if (app.v3d) app.v3d.redimensionar(); if (app.v2d) app.v2d.redimensionar(); }, 120);
+  }
   function abrirAjuda() { var d = $('dlg-ajuda'); if (d.showModal) d.showModal(); else d.setAttribute('open', ''); }
   function copiar(texto, aviso) {
     var ok = function () { anunciar(aviso, false); setStatus('status-export', aviso, 'ok'); };
@@ -809,6 +755,7 @@
       mudarMentalidade(m);
     }
     else if (k === '?' || k === 'h' || k === 'H') abrirAjuda();
+    else if (k === 'f' || k === 'F') alternarTelaCheia();
   }
   function mudarVel(d) {
     var ops = [0.5, 1, 2, 4], i = clamp(ops.indexOf(app.vel) + d, 0, 3);
@@ -1133,7 +1080,10 @@
   }
   function iniciar3D() {
     if (app.v3d || !window.THREE) return;
-    try { app.v3d = new Visao3D($('tela3d')); }
+    try {
+      if (!window.LigaVisao3D) throw new Error('visao3d.js não carregou');
+      app.v3d = new window.LigaVisao3D($('tela3d'), { pref: function () { return pref; }, arteDe: arteDe, placar: placarTelao, direcaoAtaque: direcaoAtaque });
+    }
     catch (e) { app.v3d = null; $('aviso-palco').textContent = 'Seu aparelho não abriu o 3D. Mostrando bolinhas.'; }
     if (app.v3d && app.info) { app.v3d.montar(app.info); }
     $('tela3d').setAttribute('aria-label', app.v3d ? 'Campo em 3D. ' + (app.info ? situacao() : '') : 'O 3D não abriu neste aparelho.');
@@ -1166,7 +1116,7 @@
     Promise.all(esperas).then(function () {
       if (partidaJson && partidaJson.casa && partidaJson.fora) {
         novoJogo({ times: { casa: partidaJson.casa, fora: partidaJson.fora }, semente: partidaJson.semente, n: String(partidaJson.jogadoresPorTime || 11),
-                   duracao: String(partidaJson.duracaoSeg || 600), comandos: partidaJson.comandos || [] });
+                   duracao: String(partidaJson.duracaoSeg || 1200), intervalo: String(partidaJson.intervaloTempoSeg === undefined ? 300 : partidaJson.intervaloTempoSeg), comandos: partidaJson.comandos || [] });
         setStatus('status-vivo', 'Partida gravada carregada: é o mesmo jogo, lance por lance.', 'ok');
       } else novoJogo();
       if (params.get('aovivo')) conectar(params.get('aovivo'));

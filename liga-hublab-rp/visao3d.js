@@ -1,0 +1,725 @@
+/*
+ * Liga HubLab RP — visão 3D (V2): jogador de corpo inteiro vestido do jeito que a pessoa montou,
+ * rosto com a foto (ou o rosto desenhado), estádio do time da casa com os setores comprados,
+ * torcida, refletores, placas de LED, telão e brilho. A bola sai de verdade e volta na mão de quem cobra.
+ * Usa o three.js que o index.html carrega (window.THREE). Sem three, o app segue nas bolinhas.
+ */
+(function (raiz) {
+  'use strict';
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function hexOk(c, padrao) { return /^#[0-9a-fA-F]{6}$/.test(c || '') ? c : padrao; }
+
+  function Visao3D(canvas, ctx) {
+    var T = raiz.THREE; this.T = T; this.canvas = canvas; this.ctx = ctx;
+    this.renderer = new T.WebGLRenderer({ canvas: canvas, antialias: true, preserveDrawingBuffer: true });
+    this.renderer.setPixelRatio(Math.min(raiz.devicePixelRatio || 1, 2));
+    if (this.renderer.shadowMap) { this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = T.PCFSoftShadowMap; }
+    this.renderer.toneMapping = T.ACESFilmicToneMapping; this.renderer.toneMappingExposure = 1.05;
+    this.cena = new T.Scene();
+    this.camera = new T.PerspectiveCamera(38, 16 / 9, 0.3, 900);
+    this.grupo = null; this.jog = []; this.camPos = new T.Vector3(0, 40, 60); this.camAlvo = new T.Vector3();
+    this.tempo = 0; this.festa = 0; this.festaTime = -1; this.placarTelao = '';
+    this.composer = null;
+    var A = raiz.THREE_ADDONS;
+    if (A && A.EffectComposer && ctx.pref().efeitos !== 'leve') {
+      try {
+        this.composer = new A.EffectComposer(this.renderer);
+        this.composer.addPass(new A.RenderPass(this.cena, this.camera));
+        this.bloom = new A.UnrealBloomPass(new T.Vector2(512, 512), 0.5, 0.45, 0.82);
+        this.composer.addPass(this.bloom);
+        if (A.OutputPass) this.composer.addPass(new A.OutputPass());
+      } catch (e) { this.composer = null; }
+    }
+  }
+  Visao3D.prototype.texturaCanvas = function (cv) {
+    var tx = new this.T.CanvasTexture(cv); tx.colorSpace = this.T.SRGBColorSpace; tx.anisotropy = 4; return tx;
+  };
+  Visao3D.prototype.redimensionar = function () {
+    var r = this.canvas.getBoundingClientRect();
+    if (r.width < 2) return;
+    this.renderer.setSize(r.width, r.height, false);
+    if (this.composer) this.composer.setSize(r.width, r.height);
+    this.camera.aspect = r.width / r.height; this.camera.updateProjectionMatrix();
+  };
+  Visao3D.prototype.limpar = function () {
+    if (!this.grupo) return;
+    this.cena.remove(this.grupo);
+    this.grupo.traverse(function (o) {
+      if (o.geometry) o.geometry.dispose();
+      var ms = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
+      ms.forEach(function (m) { if (m.map) m.map.dispose(); m.dispose(); });
+    });
+    this.grupo = null;
+  };
+
+  // ===================== montar tudo =====================
+  Visao3D.prototype.montar = function (info) {
+    var T = this.T, pref = this.ctx.pref(), hc = pref.contraste, noite = pref.ceu !== 'dia' && !hc;
+    this.limpar();
+    var g = this.grupo = new T.Group(); this.cena.add(g);
+    this.info = info; this.C = info.campo; this.hc = hc; this.noite = noite;
+    this.cena.background = new T.Color(hc ? 0x000000 : (noite ? 0x0b1224 : 0x8cc3ea));
+    this.cena.fog = hc ? null : new T.Fog(noite ? 0x0b1224 : 0x9fcbe8, 140, 420);
+    var est = (info.times[0] && info.times[0].estadio) || {};
+    this.est = est;
+    this.luzes(g, est);
+    this.gramado(g);
+    this.gols(g);
+    this.placas(g, info);
+    if (!hc) this.estadio(g, est, info);
+    this.jogadores(g, info);
+    this.bolaEsombra(g);
+    this.atualizarArtes();
+    this.montadoCom = (hc ? 'hc' : 'n') + (noite ? 'N' : 'D') + info.n + '|' + info.times[0].sigla;
+  };
+
+  Visao3D.prototype.luzes = function (g, est) {
+    var T = this.T, C = this.C, MW = C.w / 2, MH = C.h / 2, noite = this.noite, hc = this.hc;
+    g.add(new T.HemisphereLight(noite ? 0x8899cc : 0xffffff, 0x223322, noite ? 0.55 : 1.0));
+    var sol = new T.DirectionalLight(noite ? 0xf4f6ff : 0xfff4e0, noite ? 1.9 : 2.2);
+    sol.position.set(noite ? 20 : 35, 70, noite ? 30 : 25);
+    sol.castShadow = true;
+    var sc = sol.shadow; if (sc) {
+      sc.mapSize.set(2048, 2048); var lim = Math.max(MW, MH) + 6;
+      sc.camera.left = -lim; sc.camera.right = lim; sc.camera.top = lim; sc.camera.bottom = -lim; sc.camera.near = 10; sc.camera.far = 200;
+      sc.bias = -0.0005; sc.normalBias = 0.02;
+    }
+    g.add(sol); g.add(sol.target);
+    if (noite && !hc) { // segunda luz do outro lado, como refletor
+      var l2 = new T.DirectionalLight(0xe8eeff, 0.9); l2.position.set(-25, 55, -30); g.add(l2);
+    }
+  };
+
+  Visao3D.prototype.gramado = function (g) {
+    var T = this.T, C = this.C, W = C.w, H = C.h, MW = W / 2, MH = H / 2, hc = this.hc;
+    var px = 12, mg = 7, cv = document.createElement('canvas');
+    cv.width = Math.round((W + mg * 2) * px); cv.height = Math.round((H + mg * 2) * px);
+    var x = cv.getContext('2d'), X = function (v) { return (v + MW + mg) * px; }, Y = function (v) { return (v + MH + mg) * px; };
+    x.fillStyle = hc ? '#050505' : '#1c6a30'; x.fillRect(0, 0, cv.width, cv.height);
+    if (!hc) {
+      var faixas = 14;
+      for (var k = 0; k < faixas; k++) { x.fillStyle = k % 2 ? '#23803b' : '#1e7335'; x.fillRect(X(-MW - mg) + k * (W + mg * 2) / faixas * px, 0, (W + mg * 2) / faixas * px + 1, cv.height); }
+      // ruído de grama
+      var r = 12345;
+      for (var q = 0; q < 9000; q++) {
+        r = (r * 1103515245 + 12345) & 0x7fffffff; var a = r % cv.width;
+        r = (r * 1103515245 + 12345) & 0x7fffffff; var b = r % cv.height;
+        x.fillStyle = q % 2 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.05)'; x.fillRect(a, b, 2, 3);
+      }
+    }
+    x.strokeStyle = 'rgba(255,255,255,0.95)'; x.lineWidth = hc ? 7 : 3.2;
+    x.strokeRect(X(-MW), Y(-MH), W * px, H * px);
+    x.beginPath(); x.moveTo(X(0), Y(-MH)); x.lineTo(X(0), Y(MH)); x.stroke();
+    x.beginPath(); x.arc(X(0), Y(0), C.circulo * px, 0, Math.PI * 2); x.stroke();
+    x.fillStyle = '#fff'; x.beginPath(); x.arc(X(0), Y(0), 4, 0, Math.PI * 2); x.fill();
+    [-1, 1].forEach(function (s) {
+      var ah = Math.min(C.area * 1.22, MH);
+      x.strokeRect(s < 0 ? X(-MW) : X(MW - C.area), Y(-ah), C.area * px, ah * 2 * px);
+      x.strokeRect(s < 0 ? X(-MW) : X(MW - C.area / 3), Y(-C.gol / 2 - 2), C.area / 3 * px, (C.gol + 4) * px);
+      x.beginPath(); x.arc(X(s * (MW - C.marcaPenal)), Y(0), 4, 0, Math.PI * 2); x.fill();
+      x.beginPath(); x.arc(X(s * (MW - C.marcaPenal)), Y(0), C.circulo * px, s < 0 ? -0.93 : Math.PI - 0.93, s < 0 ? 0.93 : Math.PI + 0.93); x.stroke();
+      [-1, 1].forEach(function (u) { x.beginPath(); x.arc(X(s * MW), Y(u * MH), 1 * px, 0, Math.PI * 2); x.stroke(); });
+    });
+    var campo = new T.Mesh(new T.PlaneGeometry(W + mg * 2, H + mg * 2), new T.MeshStandardMaterial({ map: this.texturaCanvas(cv), roughness: 0.95 }));
+    campo.rotation.x = -Math.PI / 2; campo.receiveShadow = true; g.add(campo);
+    var chao = new T.Mesh(new T.PlaneGeometry(W + 400, H + 400), new T.MeshStandardMaterial({ color: hc ? 0x000000 : 0x1a2620, roughness: 1 }));
+    chao.rotation.x = -Math.PI / 2; chao.position.y = -0.03; chao.receiveShadow = true; g.add(chao);
+    // bandeirinhas de escanteio
+    var matB = new T.MeshStandardMaterial({ color: 0xffffff }), matF = new T.MeshStandardMaterial({ color: 0xff3b30, side: T.DoubleSide, emissive: 0x330000 });
+    [-1, 1].forEach(function (s) { [-1, 1].forEach(function (u) {
+      var haste = new T.Mesh(new T.CylinderGeometry(0.02, 0.02, 1.5, 6), matB); haste.position.set(s * MW, 0.75, u * MH); g.add(haste);
+      var band = new T.Mesh(new T.PlaneGeometry(0.4, 0.3), matF); band.position.set(s * MW + 0.2, 1.35, u * MH); g.add(band);
+    }); });
+  };
+
+  Visao3D.prototype.gols = function (g) {
+    var T = this.T, C = this.C, MW = C.w / 2, alt = C.alturaGol, larg = C.gol, fundo = Math.min(2, 1.2 + C.w / 105);
+    var matTrave = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25, metalness: 0.1, emissive: this.noite ? 0x222222 : 0x000000 });
+    var nc = document.createElement('canvas'); nc.width = nc.height = 128; var n = nc.getContext('2d');
+    n.strokeStyle = 'rgba(255,255,255,0.85)'; n.lineWidth = 2;
+    for (var i = 0; i <= 128; i += 16) { n.beginPath(); n.moveTo(i, 0); n.lineTo(i, 128); n.stroke(); n.beginPath(); n.moveTo(0, i); n.lineTo(128, i); n.stroke(); }
+    var texRede = this.texturaCanvas(nc); texRede.wrapS = texRede.wrapT = T.RepeatWrapping; texRede.repeat.set(larg * 2.5, alt * 2.5);
+    var matRede = new T.MeshStandardMaterial({ map: texRede, transparent: true, alphaTest: 0.2, side: T.DoubleSide, depthWrite: false, roughness: 1 });
+    var self = this;
+    [-1, 1].forEach(function (s) {
+      [-1, 1].forEach(function (lado) {
+        var poste = new T.Mesh(new T.CylinderGeometry(0.06, 0.06, alt, 12), matTrave);
+        poste.position.set(s * MW, alt / 2, lado * larg / 2); poste.castShadow = true; g.add(poste);
+        var lat = new T.Mesh(new T.PlaneGeometry(fundo, alt), matRede); lat.position.set(s * (MW + fundo / 2), alt / 2, lado * larg / 2); g.add(lat);
+      });
+      var trav = new T.Mesh(new T.CylinderGeometry(0.06, 0.06, larg + 0.12, 12), matTrave);
+      trav.rotation.x = Math.PI / 2; trav.position.set(s * MW, alt, 0); trav.castShadow = true; g.add(trav);
+      var tras = new T.Mesh(new T.PlaneGeometry(larg, alt), matRede); tras.rotation.y = Math.PI / 2; tras.position.set(s * (MW + fundo), alt / 2, 0); g.add(tras);
+      var teto = new T.Mesh(new T.PlaneGeometry(fundo, larg), matRede); teto.rotation.x = Math.PI / 2; teto.position.set(s * (MW + fundo / 2), alt, 0); g.add(teto);
+    });
+    this.fundoGol = fundo;
+  };
+
+  // placas de LED em volta do campo (brilham e correm)
+  Visao3D.prototype.placas = function (g, info) {
+    var T = this.T, C = this.C, MW = C.w / 2, MH = C.h / 2, hc = this.hc;
+    var pl = document.createElement('canvas'); pl.width = 2048; pl.height = 64; var pc = pl.getContext('2d');
+    // patrocínios DA LIGA (provisórios: troque em window.LIGA_PATROCINIOS) e os escudos dos dois times
+    var patro = (raiz.LIGA_PATROCINIOS && raiz.LIGA_PATROCINIOS.length ? raiz.LIGA_PATROCINIOS : ['SEU ANÚNCIO AQUI', 'PATROCINADOR OFICIAL', 'HUBLAB.AGENCY']).slice(0, 6);
+    var celulas = [{ esc: 0 }, { txt: 'LIGA HUBLAB RP', cor: '#a78bfa' }, { esc: 1 }];
+    patro.forEach(function (p, i) { celulas.push({ txt: String(p).toUpperCase().slice(0, 22), cor: ['#22d3ee', '#facc15', '#f472b6', '#4ade80'][i % 4] }); });
+    pc.fillStyle = hc ? '#000' : '#0a0f1e'; pc.fillRect(0, 0, 2048, 64);
+    pc.font = 'bold 34px system-ui, sans-serif'; pc.textBaseline = 'middle'; pc.textAlign = 'center';
+    var V = raiz.LigaVisual, largCel = 2048 / 8;
+    for (var q = 0; q < 8; q++) {
+      var cel = celulas[q % celulas.length], cx = q * largCel;
+      if (cel.esc !== undefined && V && V.desenharEscudo) {
+        var Tm = info.times[cel.esc]; pc.save(); pc.translate(cx + largCel / 2 - 90, 4); V.desenharEscudo(pc, 56, Tm.cores, Tm.sigla, (Tm.uniforme || {}).modelo); pc.restore();
+        pc.fillStyle = hc ? '#ffd60a' : '#ffffff'; pc.fillText(Tm.sigla, cx + largCel / 2 + 30, 34);
+      } else { pc.fillStyle = hc ? '#ffd60a' : cel.cor; pc.fillText(cel.txt, cx + largCel / 2, 34); }
+    }
+    var tex = this.texturaCanvas(pl); tex.wrapS = T.RepeatWrapping;
+    var mat = new T.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: hc ? 1 : 0.9, side: T.DoubleSide });
+    this.texLed = tex;
+    var self = this;
+    [-1, 1].forEach(function (s) {
+      var p = new T.Mesh(new T.BoxGeometry(C.w + 6, 0.9, 0.12), mat); p.position.set(0, 0.45, s * (MH + 2.6)); g.add(p);
+      [-1, 1].forEach(function (u) {
+        var q = new T.Mesh(new T.BoxGeometry(0.12, 0.9, MH - C.gol / 2 - 1), mat);
+        q.position.set(s * (MW + self.fundoGol + 1.6), 0.45, u * (C.gol / 2 + 1 + (MH - C.gol / 2 - 1) / 2)); g.add(q);
+      });
+    });
+    // bancos de reservas
+    var matBanco = new T.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.5 }), matVidro = new T.MeshStandardMaterial({ color: 0x9cc9ff, transparent: true, opacity: 0.35, roughness: 0.1 });
+    [-1, 1].forEach(function (s) {
+      var b = new T.Mesh(new T.BoxGeometry(6, 0.5, 1.2), matBanco); b.position.set(s * 8, 0.25, MH + 4.2); g.add(b);
+      var v = new T.Mesh(new T.BoxGeometry(6, 1.6, 0.05), matVidro); v.position.set(s * 8, 1.3, MH + 4.8); g.add(v);
+      var t = new T.Mesh(new T.BoxGeometry(6, 0.06, 1.4), matVidro); t.position.set(s * 8, 2.1, MH + 4.2); g.add(t);
+    });
+  };
+
+  // ===================== estádio do time da casa =====================
+  var LUGARES = { norte: [0, 1500, 3500, 6000, 9000, 12000], sul: [0, 1500, 3500, 6000, 9000, 12000],
+                  leste: [0, 2500, 6000, 10000, 15000, 21000], oeste: [0, 2500, 6000, 10000, 15000, 21000] };
+  Visao3D.prototype.estadio = function (g, est, info) {
+    var T = this.T, C = this.C, MW = C.w / 2, MH = C.h / 2;
+    var cor1 = hexOk(est.corAssento, info.times[0].cores.primaria), cor2 = hexOk(est.corAssento2, info.times[0].cores.secundaria);
+    var mosaico = est.mosaico || 'listras';
+    var lados = [
+      { k: 'leste', comp: C.w + 14, base: MH + 6.5, eixo: 'z', s: 1 },
+      { k: 'oeste', comp: C.w + 14, base: MH + 6.5, eixo: 'z', s: -1 },
+      { k: 'norte', comp: C.h + 8, base: MW + this.fundoGol + 5, eixo: 'x', s: 1 },
+      { k: 'sul', comp: C.h + 8, base: MW + this.fundoGol + 5, eixo: 'x', s: -1 }
+    ];
+    var matConcreto = new T.MeshStandardMaterial({ color: 0x8a8f98, roughness: 0.9 });
+    var mat1 = new T.MeshStandardMaterial({ color: cor1, roughness: 0.6 }), mat2 = new T.MeshStandardMaterial({ color: cor2, roughness: 0.6 });
+    var assentos = []; // onde a torcida senta: {x,y,z,ry}
+    var maiorAltura = 6;
+    var self = this;
+    lados.forEach(function (L) {
+      var nivel = clamp(est[L.k] === undefined ? 1 : est[L.k] | 0, 0, 5);
+      if (!nivel) return;
+      var fileiras = 5 + nivel * 4, prof = 0.85, sobe = 0.48;
+      var grupoLado = new T.Group();
+      for (var f = 0; f < fileiras; f++) {
+        var m;
+        if (mosaico === 'lisa') m = mat1;
+        else if (mosaico === 'xadrez') m = f % 2 ? mat2 : mat1;
+        else m = Math.floor(f / 3) % 2 ? mat2 : mat1;
+        var degrau = new T.Mesh(new T.BoxGeometry(L.comp + f * 0.6, sobe, prof), m);
+        degrau.position.set(0, f * sobe + sobe / 2, f * prof);
+        degrau.receiveShadow = true; grupoLado.add(degrau);
+        for (var a = 0; a < L.comp + f * 0.6 - 1; a += 0.62) assentos.push({ lado: L, d: f * prof + 0.15, h: (f + 1) * sobe, a: a - (L.comp + f * 0.6) / 2 + 0.3 });
+      }
+      var alturaTopo = fileiras * sobe;
+      maiorAltura = Math.max(maiorAltura, alturaTopo);
+      var muro = new T.Mesh(new T.BoxGeometry(L.comp + fileiras * 0.6, alturaTopo + 1.5, 0.6), matConcreto);
+      muro.position.set(0, (alturaTopo + 1.5) / 2, fileiras * prof + 0.3); grupoLado.add(muro);
+      // cobertura
+      var cob = est.cobertura | 0;
+      if (cob > 0) {
+        var largCob = fileiras * prof * (0.45 + cob * 0.2);
+        var teto = new T.Mesh(new T.BoxGeometry(L.comp + fileiras * 0.6 + 2, 0.25, largCob),
+                              new T.MeshStandardMaterial({ color: 0xd9dde3, roughness: 0.4, metalness: 0.4, transparent: true, opacity: 0.92 }));
+        teto.position.set(0, alturaTopo + 4.5, fileiras * prof - largCob / 2 + 0.5); teto.rotation.x = -0.08; teto.castShadow = true; grupoLado.add(teto);
+        for (var c = -1; c <= 1; c += 2) {
+          var pil = new T.Mesh(new T.CylinderGeometry(0.25, 0.3, alturaTopo + 5, 8), matConcreto);
+          pil.position.set(c * (L.comp / 2), (alturaTopo + 5) / 2, fileiras * prof + 0.3); grupoLado.add(pil);
+        }
+      }
+      // posição: a frente da arquibancada olha pro campo
+      if (L.eixo === 'z') { grupoLado.position.set(0, 0, L.s * L.base); grupoLado.rotation.y = L.s > 0 ? 0 : Math.PI; }
+      else { grupoLado.position.set(L.s * L.base, 0, 0); grupoLado.rotation.y = L.s > 0 ? Math.PI / 2 : -Math.PI / 2; }
+      L.grupo = grupoLado;
+      g.add(grupoLado);
+    });
+    this.alturaEstadio = maiorAltura;
+    this.torcida(g, assentos, info, est);
+    this.refletores(g, est, maiorAltura);
+    if ((est.telao | 0) > 0) this.telao(g, est, maiorAltura);
+    if ((est.bandeiras === undefined ? 1 : est.bandeiras | 0) > 0) this.bandeiras(g, est, info);
+  };
+
+  Visao3D.prototype.torcida = function (g, assentos, info, est) {
+    var T = this.T;
+    var lugares = 0; ['norte', 'sul', 'leste', 'oeste'].forEach(function (k) { lugares += LUGARES[k][clamp(est[k] === undefined ? 1 : est[k] | 0, 0, 5)]; });
+    var ocupacao = clamp(0.55 + ((est.nivel | 0) || 1) * 0.06, 0.5, 0.92);
+    var max = Math.min(assentos.length, 7000);
+    var total = Math.min(max, Math.round(assentos.length * ocupacao));
+    if (!total) { this.povo = null; return; }
+    var geo = new T.CapsuleGeometry(0.17, 0.38, 2, 6);
+    var mat = new T.MeshStandardMaterial({ roughness: 0.8 });
+    var povo = new T.InstancedMesh(geo, mat, total);
+    var cA = new T.Color(info.times[0].cores.primaria), cA2 = new T.Color(info.times[0].cores.secundaria),
+        cB = new T.Color(info.times[1].cores.primaria), neutro = [new T.Color(0x334155), new T.Color(0xe5e7eb), new T.Color(0x7c2d12), new T.Color(0x1e3a8a)];
+    var r = 987654, passo = assentos.length / total, dummy = new T.Object3D(), base = [];
+    for (var i = 0; i < total; i++) {
+      var s = assentos[Math.floor(i * passo)];
+      r = (r * 1103515245 + 12345) & 0x7fffffff; var sorte = (r % 1000) / 1000;
+      // mandante enche a casa; visitante fica num canto (setor sul)
+      var visitante = s.lado.k === 'sul' && sorte < 0.75;
+      var cor = visitante ? cB : (sorte < 0.62 ? cA : sorte < 0.8 ? cA2 : neutro[r % 4]);
+      var w = new T.Vector3(s.a, s.h + 0.35, s.d); // coordenadas no grupo do lado
+      s.lado.grupo.updateMatrixWorld(true);
+      w.applyMatrix4(s.lado.grupo.matrix);
+      dummy.position.copy(w); dummy.rotation.set(0, 0, 0); dummy.updateMatrix();
+      povo.setMatrixAt(i, dummy.matrix); povo.setColorAt(i, cor);
+      base.push({ x: w.x, y: w.y, z: w.z, fase: (r % 628) / 100, time: visitante ? 1 : 0 });
+    }
+    povo.instanceMatrix.needsUpdate = true; if (povo.instanceColor) povo.instanceColor.needsUpdate = true;
+    g.add(povo);
+    this.povo = povo; this.povoBase = base; this.dummy = dummy;
+  };
+
+  Visao3D.prototype.refletores = function (g, est, alturaEstadio) {
+    var T = this.T, C = this.C, MW = C.w / 2, MH = C.h / 2, nivel = clamp(est.iluminacao === undefined ? 1 : est.iluminacao | 0, 0, 3);
+    if (!nivel) return;
+    var altura = alturaEstadio + 10 + nivel * 4;
+    var gc = document.createElement('canvas'); gc.width = gc.height = 128; var x = gc.getContext('2d');
+    var gr = x.createRadialGradient(64, 64, 2, 64, 64, 62); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, 'rgba(220,235,255,0.55)'); gr.addColorStop(1, 'rgba(160,190,255,0)');
+    x.fillStyle = gr; x.fillRect(0, 0, 128, 128);
+    var texBrilho = this.texturaCanvas(gc);
+    var matTorre = new T.MeshStandardMaterial({ color: 0x6b7280, metalness: 0.6, roughness: 0.4 });
+    var matLampada = new T.MeshStandardMaterial({ color: 0xffffff, emissive: 0xf8fbff, emissiveIntensity: this.noite ? 3 : 0.6 });
+    this.brilhos = [];
+    var self = this;
+    [-1, 1].forEach(function (s) { [-1, 1].forEach(function (u) {
+      var px = s * (MW + 14), pz = u * (MH + 16);
+      var torre = new T.Mesh(new T.CylinderGeometry(0.35, 0.6, altura, 8), matTorre); torre.position.set(px, altura / 2, pz); g.add(torre);
+      var painel = new T.Group(); painel.position.set(px, altura, pz); painel.lookAt(0, 0, 0);
+      for (var a = 0; a < 3 + nivel; a++) for (var b = 0; b < 3; b++) {
+        var lamp = new T.Mesh(new T.BoxGeometry(0.9, 0.9, 0.3), matLampada); lamp.position.set((a - (2 + nivel) / 2) * 1.05, (b - 1) * 1.05, 0); painel.add(lamp);
+      }
+      g.add(painel);
+      if (self.noite) {
+        var sp = new T.Sprite(new T.SpriteMaterial({ map: texBrilho, color: 0xdfe9ff, transparent: true, blending: T.AdditiveBlending, depthWrite: false }));
+        sp.position.set(px, altura, pz); sp.scale.setScalar(10 + nivel * 3); g.add(sp); self.brilhos.push(sp);
+      }
+    }); });
+  };
+
+  Visao3D.prototype.telao = function (g, est, alturaEstadio) {
+    var T = this.T, C = this.C, MW = C.w / 2;
+    var cv = document.createElement('canvas'); cv.width = 512; cv.height = 256; this.cvTelao = cv;
+    this.texTelao = this.texturaCanvas(cv);
+    var tam = (est.telao | 0) >= 2 ? 1.5 : 1;
+    var tela = new T.Mesh(new T.PlaneGeometry(16 * tam, 8 * tam),
+      new T.MeshStandardMaterial({ map: this.texTelao, emissiveMap: this.texTelao, emissive: 0xffffff, emissiveIntensity: 1 }));
+    tela.position.set(MW + this.fundoGol + 5 + 4, alturaEstadio + 5 * tam + 2, 0); tela.rotation.y = -Math.PI / 2; g.add(tela);
+    var moldura = new T.Mesh(new T.BoxGeometry(0.4, 8 * tam + 0.6, 16 * tam + 0.6), new T.MeshStandardMaterial({ color: 0x111827 }));
+    moldura.position.copy(tela.position); moldura.position.x += 0.25; g.add(moldura);
+    this.placarTelao = '';
+  };
+  Visao3D.prototype.atualizarTelao = function (texto, sub) {
+    if (!this.cvTelao || this.placarTelao === texto + sub) return;
+    this.placarTelao = texto + sub;
+    var x = this.cvTelao.getContext('2d');
+    x.fillStyle = '#020617'; x.fillRect(0, 0, 512, 256);
+    x.fillStyle = '#a78bfa'; x.font = 'bold 30px system-ui, sans-serif'; x.textAlign = 'center'; x.fillText('LIGA HUBLAB RP', 256, 44);
+    x.fillStyle = '#ffffff'; x.font = 'bold 86px system-ui, sans-serif'; x.fillText(texto, 256, 150);
+    x.fillStyle = '#facc15'; x.font = 'bold 34px system-ui, sans-serif'; x.fillText(sub, 256, 214);
+    this.texTelao.needsUpdate = true;
+  };
+
+  Visao3D.prototype.bandeiras = function (g, est, info) {
+    var T = this.T, C = this.C, MH = C.h / 2;
+    var cv = document.createElement('canvas'); cv.width = 512; cv.height = 256; var x = cv.getContext('2d');
+    var c1 = info.times[0].cores.primaria, c2 = info.times[0].cores.secundaria;
+    x.fillStyle = c1; x.fillRect(0, 0, 512, 256); x.fillStyle = c2;
+    for (var i = 0; i < 512; i += 64) x.fillRect(i, 0, 32, 256);
+    x.fillStyle = c1; x.fillRect(96, 70, 320, 116);
+    x.fillStyle = c2; x.font = 'bold 84px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(info.times[0].sigla, 256, 130);
+    var mat = new T.MeshStandardMaterial({ map: this.texturaCanvas(cv), side: T.DoubleSide, roughness: 0.9 });
+    this.panos = [];
+    var qtd = clamp(est.bandeiras | 0, 1, 3);
+    for (var k = 0; k < qtd; k++) {
+      var geo = new T.PlaneGeometry(10, 5, 16, 4);
+      var pano = new T.Mesh(geo, mat);
+      pano.position.set((k - (qtd - 1) / 2) * 18, 4.5, MH + 6.5 + 4.5); pano.rotation.x = -0.75; g.add(pano);
+      this.panos.push({ m: pano, base: geo.attributes.position.array.slice() });
+    }
+  };
+
+  // ===================== jogadores de corpo inteiro =====================
+  var MODELOS = ['lisa', 'listras', 'faixa', 'metade', 'gola', 'aros'];
+  function camisaCanvas(j, time, goleiro) {
+    var cv = document.createElement('canvas'); cv.width = 256; cv.height = 256; var x = cv.getContext('2d');
+    var u = time.uniforme || {}, c1 = goleiro ? hexOk(u.goleiro, '#f97316') : time.cores.primaria, c2 = goleiro ? '#111827' : time.cores.secundaria;
+    var modelo = goleiro ? 'lisa' : (MODELOS.indexOf(u.modelo) >= 0 ? u.modelo : 'lisa');
+    x.fillStyle = c1; x.fillRect(0, 0, 256, 256); x.fillStyle = c2;
+    if (modelo === 'listras') for (var i = 8; i < 256; i += 32) x.fillRect(i, 0, 14, 256);
+    if (modelo === 'aros') for (var k = 30; k < 256; k += 50) x.fillRect(0, k, 256, 20);
+    if (modelo === 'metade') x.fillRect(128, 0, 128, 256);
+    if (modelo === 'faixa') { x.save(); x.translate(40, 128); x.rotate(-0.6); x.fillRect(-60, -18, 160, 36); x.restore(); x.save(); x.translate(216, 128); x.rotate(0.6); x.fillRect(-100, -18, 160, 36); x.restore(); }
+    x.fillRect(0, 0, 256, modelo === 'gola' ? 22 : 10); // gola
+    // número e nome nas costas (u = 0,5 é as costas)
+    var num = String(j.numero || ''), corNum = modelo === 'listras' || modelo === 'metade' ? '#ffffff' : c2;
+    x.fillStyle = corNum; x.strokeStyle = 'rgba(0,0,0,0.55)'; x.lineWidth = 5;
+    x.font = 'bold 96px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.strokeText(num, 128, 150); x.fillText(num, 128, 150);
+    x.font = 'bold 26px system-ui, sans-serif'; var nome = String(j.nome || '').split(' ')[0].toUpperCase().slice(0, 10);
+    x.strokeText(nome, 128, 70); x.fillText(nome, 128, 70);
+    // escudo e número pequeno na frente (perto de u = 0 e u = 1)
+    x.font = 'bold 30px system-ui, sans-serif';
+    x.strokeText(num, 232, 96); x.fillText(num, 232, 96);
+    x.beginPath(); x.arc(26, 70, 13, 0, Math.PI * 2); x.fillStyle = c2; x.fill(); x.strokeStyle = c1; x.lineWidth = 3; x.stroke();
+    return cv;
+  }
+  function rostoCanvas3D(j, cores, img, V) {
+    var cv = document.createElement('canvas'); cv.width = cv.height = 256; var x = cv.getContext('2d');
+    if (img) { // foto gerada por IA (ou enviada): recortada no oval do rosto, borda suave
+      x.save(); x.beginPath(); x.ellipse(128, 124, 92, 116, 0, 0, Math.PI * 2); x.clip();
+      var r = Math.max(184 / img.width, 232 / img.height), sw = 184 / r, sh = 232 / r;
+      x.drawImage(img, (img.width - sw) / 2, Math.max(0, (img.height - sh) * 0.18), sw, sh, 36, 8, 184, 232);
+      x.restore();
+      return cv;
+    }
+    var tmp = document.createElement('canvas'); tmp.width = tmp.height = 256;
+    V.desenharRosto(tmp.getContext('2d'), 256, j.visual, cores.primaria, cores.secundaria, { soRosto: true });
+    x.drawImage(tmp, 48, 30, 160, 160, 0, 0, 256, 256); // corta só a cabeça
+    return cv;
+  }
+
+  Visao3D.prototype.jogadores = function (g, info) {
+    var T = this.T, V = raiz.LigaVisual, hc = this.hc;
+    var geo = this.geo = {
+      tronco: new T.CylinderGeometry(0.2, 0.16, 0.56, 16, 1),
+      ombro: new T.SphereGeometry(0.075, 10, 8),
+      manga: new T.CylinderGeometry(0.068, 0.062, 0.16, 10),
+      braco: new T.CylinderGeometry(0.048, 0.042, 0.3, 8),
+      antebraco: new T.CylinderGeometry(0.042, 0.036, 0.27, 8),
+      mao: new T.SphereGeometry(0.048, 8, 6),
+      luva: new T.BoxGeometry(0.1, 0.12, 0.06),
+      calcao: new T.CylinderGeometry(0.105, 0.095, 0.2, 10),
+      cintura: new T.CylinderGeometry(0.165, 0.17, 0.12, 14),
+      coxa: new T.CylinderGeometry(0.072, 0.06, 0.42, 8),
+      canela: new T.CylinderGeometry(0.058, 0.042, 0.42, 8),
+      meiao: new T.CylinderGeometry(0.062, 0.047, 0.42, 8),
+      meiaoBaixo: new T.CylinderGeometry(0.05, 0.047, 0.14, 8),
+      chuteira: new T.BoxGeometry(0.1, 0.075, 0.25),
+      canoAlto: new T.CylinderGeometry(0.052, 0.05, 0.08, 8),
+      pescoco: new T.CylinderGeometry(0.05, 0.055, 0.1, 8),
+      cabeca: new T.SphereGeometry(0.115, 18, 14),
+      rosto: new T.SphereGeometry(0.1185, 20, 14, Math.PI / 2 - 0.95, 1.9, Math.PI * 0.16, Math.PI * 0.62),
+      capCurto: new T.SphereGeometry(0.123, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.42),
+      capRaspado: new T.SphereGeometry(0.117, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.38),
+      black: new T.SphereGeometry(0.17, 14, 10),
+      cacho: new T.SphereGeometry(0.045, 6, 5),
+      dread: new T.CylinderGeometry(0.016, 0.014, 0.22, 5),
+      moicano: new T.BoxGeometry(0.04, 0.07, 0.24),
+      longo: new T.BoxGeometry(0.22, 0.26, 0.06),
+      coque: new T.SphereGeometry(0.05, 8, 6),
+      faixa: new T.CylinderGeometry(0.121, 0.121, 0.03, 16, 1, true),
+      marcador: new T.RingGeometry(0.42, 0.55, 28)
+    };
+    this.jog = [];
+    for (var i = 0; i < info.n * 2; i++) {
+      var t = i < info.n ? 0 : 1, s = i % info.n, Tm = info.times[t], j = Tm.escalacao[s];
+      this.jog.push(this.montarBoneco(g, Tm, t, j, s === 0, V, hc));
+    }
+  };
+
+  Visao3D.prototype.montarBoneco = function (g, Tm, t, j, goleiro, V, hc) {
+    var T = this.T, G = this.geo;
+    var v = j.visual || (V ? V.gerarVisual(j.nome, j.pos) : {});
+    var cor = V ? V.cores(v) : { pele: '#c18a5e', cabelo: '#141110', chuteira: '#121212' };
+    var u = Tm.uniforme || {};
+    var corCamisa = hc ? (t === 0 ? '#ffd60a' : '#00e5ff') : (goleiro ? hexOk(u.goleiro, '#f97316') : Tm.cores.primaria);
+    var corCalcao = hc ? '#ffffff' : (goleiro ? '#111827' : hexOk(u.calcao, Tm.cores.secundaria));
+    var corMeiao = hc ? corCamisa : (goleiro ? hexOk(u.goleiro, '#f97316') : hexOk(u.meiao, Tm.cores.primaria));
+    var M = function (c, r) { return new T.MeshStandardMaterial({ color: c, roughness: r === undefined ? 0.7 : r }); };
+    var mPele = M(cor.pele, 0.55), mCamisa = hc ? M(corCamisa) : new T.MeshStandardMaterial({ map: this.texturaCanvas(camisaCanvas(j, Tm, goleiro)), roughness: 0.62 });
+    var mManga = M(corCamisa, 0.62), mCalcao = M(corCalcao, 0.6), mMeiao = M(corMeiao, 0.8), mChuteira = M(cor.chuteira, 0.3), mCabelo = M(cor.cabelo, 0.85);
+    var mLuva = M(goleiro || v.luva === 'sim' ? '#f1f5f9' : cor.pele, 0.5);
+    var largura = v.porte === 'forte' ? 1.12 : v.porte === 'magro' ? 0.9 : 1;
+    var escala = clamp((v.altura || 178) / 180, 0.85, 1.15);
+    var raizB = new T.Group(); raizB.scale.set(escala * (0.94 + largura * 0.06), escala, escala * (0.94 + largura * 0.06));
+    var corpo = new T.Group(); raizB.add(corpo);
+    function add(pai, geo, mat, x, y, z, sx, sy, sz) {
+      var m = new T.Mesh(geo, mat); m.position.set(x || 0, y || 0, z || 0);
+      if (sx) m.scale.set(sx, sy || sx, sz || sx); m.castShadow = true; pai.add(m); return m;
+    }
+    // tronco e quadril
+    var tronco = add(corpo, G.tronco, mCamisa, 0, 1.27, 0, largura, 1, largura * 0.72);
+    add(corpo, G.cintura, mCalcao, 0, 0.98, 0, largura, 1, largura * 0.75);
+    add(corpo, G.pescoco, mPele, 0, 1.59, 0);
+    // cabeça
+    var cabeca = new T.Group(); cabeca.position.set(0, 1.72, 0.01); corpo.add(cabeca);
+    add(cabeca, G.cabeca, mPele, 0, 0, 0, 1, 1.08, 1);
+    var mRosto = new T.MeshStandardMaterial({ transparent: true, alphaTest: 0.35, roughness: 0.6 });
+    var rosto = add(cabeca, G.rosto, mRosto, 0, 0, 0, 1, 1.08, 1); rosto.castShadow = false;
+    this.cabelo(cabeca, v, mCabelo, G, add, Tm);
+    // braços
+    var bracos = [];
+    [-1, 1].forEach(function (lado) {
+      var ombro = new T.Group(); ombro.position.set(lado * 0.235 * largura, 1.5, 0); corpo.add(ombro);
+      add(ombro, G.ombro, mManga, 0, 0, 0, largura);
+      var longa = v.manga === 'longa' || goleiro;
+      add(ombro, G.manga, mManga, 0, -0.08, 0);
+      add(ombro, G.braco, longa ? mManga : mPele, 0, -0.16, 0, largura);
+      var cotovelo = new T.Group(); cotovelo.position.set(0, -0.31, 0); ombro.add(cotovelo);
+      add(cotovelo, G.antebraco, longa ? mManga : mPele, 0, -0.135, 0, largura);
+      if (goleiro || v.luva === 'sim') add(cotovelo, G.luva, mLuva, 0, -0.3, 0); else add(cotovelo, G.mao, mPele, 0, -0.3, 0);
+      bracos.push({ ombro: ombro, cotovelo: cotovelo, lado: lado });
+    });
+    // pernas
+    var pernas = [];
+    [-1, 1].forEach(function (lado) {
+      var quadril = new T.Group(); quadril.position.set(lado * 0.095 * largura, 0.95, 0); corpo.add(quadril);
+      add(quadril, G.calcao, mCalcao, 0, -0.08, 0, largura);
+      add(quadril, G.coxa, mPele, 0, -0.22, 0, largura);
+      var joelho = new T.Group(); joelho.position.set(0, -0.44, 0); quadril.add(joelho);
+      if (v.meiao === 'baixo') { add(joelho, G.canela, mPele, 0, -0.21, 0); add(joelho, G.meiaoBaixo, mMeiao, 0, -0.36, 0); }
+      else add(joelho, G.meiao, mMeiao, 0, -0.21, 0);
+      add(joelho, G.chuteira, mChuteira, 0, -0.45, 0.045);
+      if (v.cano === 'alto') add(joelho, G.canoAlto, mChuteira, 0, -0.39, 0);
+      pernas.push({ quadril: quadril, joelho: joelho, lado: lado });
+    });
+    // marcador no chão (círculo mandante, quadrado visitante) e cartão com foto em cima
+    var mc = document.createElement('canvas'); mc.width = mc.height = 64; var m = mc.getContext('2d');
+    m.strokeStyle = hc ? corCamisa : Tm.cores.primaria; m.lineWidth = 7;
+    if (t === 0) { m.beginPath(); m.arc(32, 32, 26, 0, Math.PI * 2); m.stroke(); } else m.strokeRect(7, 7, 50, 50);
+    var marcador = new T.Mesh(new T.PlaneGeometry(1.4, 1.4), new T.MeshBasicMaterial({ map: this.texturaCanvas(mc), transparent: true, depthWrite: false, opacity: 0.85 }));
+    marcador.rotation.x = -Math.PI / 2; marcador.position.y = 0.03;
+    var cartao = new T.Sprite(new T.SpriteMaterial({ map: null, depthTest: false })); cartao.scale.set(0.8, 1.1, 1); cartao.position.y = 2.75; cartao.renderOrder = 5;
+    var pos = new T.Group(); pos.add(raizB); pos.add(marcador); pos.add(cartao); g.add(pos);
+    return { g: pos, raiz: raizB, corpo: corpo, tronco: tronco, cabeca: cabeca, bracos: bracos, pernas: pernas, rosto: rosto, mRosto: mRosto,
+             marcador: marcador, cartao: cartao, fase: Math.random() * 6, chave: '', chaveRosto: '', goleiro: goleiro, visual: v, escala: escala,
+             dir: t === 0 ? Math.PI / 2 : -Math.PI / 2, vel: 0 };
+  };
+
+  Visao3D.prototype.cabelo = function (cab, v, mat, G, add, Tm) {
+    var T = this.T;
+    switch (v.cabelo) {
+      case 'careca': break;
+      case 'raspado': add(cab, G.capRaspado, mat, 0, 0.01, -0.005).rotation.x = -0.3; break;
+      case 'black': add(cab, G.black, mat, 0, 0.07, -0.03, 1, 0.82, 1); break;
+      case 'cacheado':
+        add(cab, G.capCurto, mat, 0, 0.01, -0.01).rotation.x = -0.25;
+        for (var k = 0; k < 10; k++) { var a = k / 10 * Math.PI * 2; add(cab, G.cacho, mat, Math.cos(a) * 0.1, 0.08 + (k % 2) * 0.02, Math.sin(a) * 0.1 - 0.01); }
+        break;
+      case 'dreads': case 'trancas':
+        add(cab, G.capCurto, mat, 0, 0.005, -0.01).rotation.x = -0.25;
+        var n = v.cabelo === 'dreads' ? 9 : 7;
+        for (var d = 0; d < n; d++) { var b = Math.PI * (0.15 + d / (n - 1) * 0.7); var m = add(cab, G.dread, mat, Math.cos(b) * 0.11, -0.06, -Math.sin(b) * 0.1); m.rotation.x = 0.25; if (v.cabelo === 'trancas') m.scale.y = 0.7; }
+        break;
+      case 'moicano': add(cab, G.capRaspado, mat, 0, 0.005, -0.005).rotation.x = -0.3; add(cab, G.moicano, mat, 0, 0.13, -0.01); break;
+      case 'longo': add(cab, G.capCurto, mat, 0, 0.012, -0.01).rotation.x = -0.25; add(cab, G.longo, mat, 0, -0.1, -0.09); break;
+      case 'coque': add(cab, G.capCurto, mat, 0, 0.01, -0.01).rotation.x = -0.25; add(cab, G.coque, mat, 0, 0.1, -0.1); break;
+      case 'topete': add(cab, G.capCurto, mat, 0, 0.012, -0.01).rotation.x = -0.25; add(cab, G.cacho, mat, 0.02, 0.12, 0.06, 1.5, 0.8, 1.2); break;
+      default: add(cab, G.capCurto, mat, 0, 0.01, -0.01).rotation.x = -0.25;
+    }
+    if (v.faixa === 'testeira') add(cab, G.faixa, new T.MeshStandardMaterial({ color: Tm.cores.secundaria }), 0, 0.045, 0);
+  };
+
+  // rosto (foto ou desenhado) e cartão em cima da cabeça
+  Visao3D.prototype.atualizarArtes = function () {
+    if (!this.info) return;
+    var pref = this.ctx.pref(), V = raiz.LigaVisual;
+    for (var i = 0; i < this.jog.length; i++) {
+      var t = i < this.info.n ? 0 : 1, s = i % this.info.n, J = this.jog[i];
+      var j = this.info.times[t].escalacao[s], a = this.ctx.arteDe(t, s);
+      if (!a) continue;
+      var chave = j.id + '|' + a.versao;
+      if (J.chave !== chave) {
+        if (J.cartao.material.map) J.cartao.material.map.dispose();
+        J.cartao.material.map = this.texturaCanvas(a.cartao); J.cartao.material.needsUpdate = true;
+        if (J.mRosto.map) J.mRosto.map.dispose();
+        if (V || a.img) { J.mRosto.map = this.texturaCanvas(rostoCanvas3D({ nome: j.nome, visual: J.visual }, this.info.times[t].cores, a.img, V)); J.mRosto.needsUpdate = true; }
+        J.chave = chave;
+      }
+      J.cartao.visible = pref.cartoes === 'todos' || (pref.cartoes === 'criados' && j.criado);
+      var e = j.criado ? 1.25 : 1;
+      J.cartao.scale.set(0.8 * e, 1.1 * e, 1); J.cartao.position.y = 2.6 * J.escala + (e - 1) * 0.6;
+    }
+  };
+
+  Visao3D.prototype.bolaEsombra = function (g) {
+    var T = this.T, hc = this.hc;
+    var bc = document.createElement('canvas'); bc.width = 256; bc.height = 128; var b = bc.getContext('2d');
+    b.fillStyle = hc ? '#ffd60a' : '#f8fafc'; b.fillRect(0, 0, 256, 128);
+    b.fillStyle = hc ? '#000' : '#111827';
+    for (var q = 0; q < 12; q++) { var cx = (q % 6) * 44 + (q < 6 ? 10 : 32), cy = q < 6 ? 36 : 92; b.beginPath();
+      for (var k = 0; k < 5; k++) { var a = k / 5 * Math.PI * 2 - Math.PI / 2; b.lineTo(cx + Math.cos(a) * 12, cy + Math.sin(a) * 12); } b.closePath(); b.fill(); }
+    this.raioBola = 0.17;
+    this.bola = new T.Mesh(new T.SphereGeometry(this.raioBola, 24, 16),
+      new T.MeshStandardMaterial({ map: this.texturaCanvas(bc), roughness: 0.28, metalness: 0.05, emissive: hc ? 0x443300 : 0x111111 }));
+    this.bola.castShadow = true; g.add(this.bola);
+    var sc = document.createElement('canvas'); sc.width = sc.height = 64; var sx = sc.getContext('2d');
+    var gr = sx.createRadialGradient(32, 32, 2, 32, 32, 30); gr.addColorStop(0, 'rgba(0,0,0,.5)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    sx.fillStyle = gr; sx.fillRect(0, 0, 64, 64);
+    this.sombra = new T.Mesh(new T.PlaneGeometry(0.7, 0.7), new T.MeshBasicMaterial({ map: this.texturaCanvas(sc), transparent: true, depthWrite: false }));
+    this.sombra.rotation.x = -Math.PI / 2; this.sombra.position.y = 0.025; g.add(this.sombra);
+    // rastro de luz da bola em chute forte
+    this.rastro = [];
+    for (var r = 0; r < 6; r++) {
+      var m = new T.Mesh(new T.SphereGeometry(this.raioBola * (0.9 - r * 0.12), 8, 6), new T.MeshBasicMaterial({ color: 0xfff7cc, transparent: true, opacity: 0, depthWrite: false, blending: T.AdditiveBlending }));
+      g.add(m); this.rastro.push(m);
+    }
+    this.histBola = [];
+    // confete do gol
+    var n = 600, pos = new Float32Array(n * 3), cor = new Float32Array(n * 3);
+    var geo = new T.BufferGeometry(); geo.setAttribute('position', new T.BufferAttribute(pos, 3)); geo.setAttribute('color', new T.BufferAttribute(cor, 3));
+    this.confete = new T.Points(geo, new T.PointsMaterial({ size: 0.35, vertexColors: true, transparent: true, opacity: 0.95, depthWrite: false }));
+    this.confete.visible = false; this.confeteVel = new Float32Array(n * 3); g.add(this.confete);
+  };
+
+  // chamado pelo app quando sai gol: torcida pula, confete e flash
+  Visao3D.prototype.comemorar = function (time) {
+    if (!this.info) return;
+    this.festa = 6; this.festaTime = time;
+    var T = this.T, C = this.C, MW = C.w / 2, info = this.info;
+    var pos = this.confete.geometry.attributes.position.array, cor = this.confete.geometry.attributes.color.array, vel = this.confeteVel;
+    var c1 = new T.Color(info.times[time].cores.primaria), c2 = new T.Color(info.times[time].cores.secundaria);
+    var lado = (this.ctx.direcaoAtaque ? this.ctx.direcaoAtaque(time) : 1);
+    for (var i = 0; i < pos.length / 3; i++) {
+      var r1 = Math.random(), r2 = Math.random(), r3 = Math.random();
+      pos[i * 3] = lado * (MW + 4 + r1 * 8); pos[i * 3 + 1] = 6 + r2 * 10; pos[i * 3 + 2] = (r3 - 0.5) * C.h * 0.8;
+      vel[i * 3] = (Math.random() - 0.5) * 3; vel[i * 3 + 1] = 2 + Math.random() * 5; vel[i * 3 + 2] = (Math.random() - 0.5) * 3;
+      var c = i % 2 ? c1 : c2; cor[i * 3] = c.r; cor[i * 3 + 1] = c.g; cor[i * 3 + 2] = c.b;
+    }
+    this.confete.geometry.attributes.position.needsUpdate = true; this.confete.geometry.attributes.color.needsUpdate = true;
+    this.confete.visible = !this.ctx.pref().menosMov;
+  };
+
+  // ===================== desenhar um quadro =====================
+  Visao3D.prototype.desenhar = function (fA, fB, alfa, dt) {
+    if (!fB || !this.info) return;
+    var T = this.T, n = this.info.n, C = this.C, MW = C.w / 2, MH = C.h / 2, esc = C.w / 105, pref = this.ctx.pref(), calmo = pref.menosMov;
+    fA = fA || fB;
+    this.tempo += dt;
+    var donoB = fB[4], carregador = donoB <= -2 ? -donoB - 2 : -1;
+    var bx = lerp(fA[1], fB[1], alfa), by = lerp(fA[2], fB[2], alfa), bz = lerp(fA[3], fB[3], alfa);
+    for (var i = 0; i < n * 2; i++) {
+      var k = 5 + i * 2, J = this.jog[i];
+      var x = lerp(fA[k], fB[k], alfa), y = lerp(fA[k + 1], fB[k + 1], alfa);
+      var vx = (fB[k] - fA[k]) * 10, vy = (fB[k + 1] - fA[k + 1]) * 10, v = Math.sqrt(vx * vx + vy * vy);
+      J.vel = lerp(J.vel, v, 1 - Math.exp(-dt * 8));
+      J.g.position.set(x, 0, y);
+      // pra onde olha: correndo, pra frente; parado, pra bola
+      var alvoDir = v > 0.6 ? Math.atan2(vx, vy) : Math.atan2(bx - x, by - y);
+      var dd = alvoDir - J.dir; while (dd > Math.PI) dd -= Math.PI * 2; while (dd < -Math.PI) dd += Math.PI * 2;
+      J.dir += dd * (1 - Math.exp(-dt * 7));
+      J.raiz.rotation.y = J.dir;
+      this.animar(J, dt, calmo, i === carregador, i === donoB);
+      J.marcador.scale.setScalar(donoB === i || carregador === i ? 1.35 : 1);
+    }
+    // bola (na mão do cobrador quando ele busca e traz)
+    var raio = this.raioBola;
+    this.bola.position.set(bx, raio + bz, by);
+    if (carregador < 0) { this.bola.rotation.x += (fB[2] - fA[2]) * 1.2; this.bola.rotation.z -= (fB[1] - fA[1]) * 1.2; }
+    this.sombra.position.set(bx, 0.025, by); this.sombra.scale.setScalar(0.9 + bz * 0.3);
+    var velBola = Math.sqrt(Math.pow(fB[1] - fA[1], 2) + Math.pow(fB[2] - fA[2], 2)) * 10;
+    this.histBola.unshift([bx, raio + bz, by]); if (this.histBola.length > 14) this.histBola.pop();
+    for (var r = 0; r < this.rastro.length; r++) {
+      var h = this.histBola[(r + 1) * 2], m = this.rastro[r];
+      if (h && velBola > 13 && !calmo) { m.position.set(h[0], h[1], h[2]); m.material.opacity = 0.32 - r * 0.05; } else m.material.opacity = 0;
+    }
+    // torcida, bandeiras, placas e refletores
+    this.festa = Math.max(0, this.festa - dt);
+    if (this.povo && !calmo) this.animarTorcida();
+    if (this.panos && !calmo) this.animarPanos();
+    if (this.texLed && !calmo) this.texLed.offset.x = (this.tempo * 0.03) % 1;
+    if (this.confete.visible) this.animarConfete(dt);
+    for (var b = 0; this.brilhos && b < this.brilhos.length; b++) this.brilhos[b].material.opacity = 0.8 + Math.sin(this.tempo * 3 + b) * 0.04 + (this.festa > 0 ? 0.15 : 0);
+    if (this.cvTelao && this.ctx.placar) { var p = this.ctx.placar(); this.atualizarTelao(p.texto, p.sub); }
+    this.camera3D(fA, fB, bx, by, dt, esc, MW, MH, n, carregador);
+    if (this.composer && !pref.contraste) this.composer.render(dt); else this.renderer.render(this.cena, this.camera);
+  };
+
+  Visao3D.prototype.animar = function (J, dt, calmo, carregando, comBola) {
+    var v = J.vel, corre = clamp(v / 7, 0, 1);
+    J.fase += dt * (4 + v * 1.25);
+    var A = calmo ? 0 : 0.15 + corre * 0.75, s = Math.sin(J.fase), c = Math.cos(J.fase);
+    if (v < 0.25) A = 0;
+    J.pernas[0].quadril.rotation.x = -s * A; J.pernas[1].quadril.rotation.x = s * A;
+    J.pernas[0].joelho.rotation.x = Math.max(0, c) * A * 1.4; J.pernas[1].joelho.rotation.x = Math.max(0, -c) * A * 1.4;
+    var pulo = calmo ? 0 : Math.abs(s) * 0.06 * corre;
+    J.corpo.position.y = pulo - (A > 0 ? 0.02 * corre : 0);
+    J.corpo.rotation.x = calmo ? 0 : corre * 0.18;
+    if (carregando) { // braços pra frente segurando a bola
+      J.bracos.forEach(function (b) { b.ombro.rotation.x = -1.15; b.ombro.rotation.z = -b.lado * 0.25; b.cotovelo.rotation.x = -0.35; });
+    } else if (J.goleiro && v < 0.8) { // goleiro pronto, braços abertos
+      J.bracos.forEach(function (b) { b.ombro.rotation.x = -0.35; b.ombro.rotation.z = b.lado * 0.55; b.cotovelo.rotation.x = -0.5; });
+    } else {
+      J.bracos[0].ombro.rotation.x = s * A * 0.9; J.bracos[1].ombro.rotation.x = -s * A * 0.9;
+      J.bracos.forEach(function (b) { b.ombro.rotation.z = b.lado * 0.1; b.cotovelo.rotation.x = -0.25 - corre * 0.9; });
+    }
+    if (this.festa > 0 && this.festaTime >= 0) { // quem fez o gol comemora, braço pra cima
+      var meu = (this.jog.indexOf(J) < this.info.n ? 0 : 1) === this.festaTime;
+      if (meu && !calmo) { J.bracos.forEach(function (b) { b.ombro.rotation.x = -2.6; b.ombro.rotation.z = b.lado * 0.3; b.cotovelo.rotation.x = 0; }); }
+    }
+    J.cabeca.rotation.x = comBola ? 0.25 : 0;
+  };
+
+  Visao3D.prototype.animarTorcida = function () {
+    var base = this.povoBase, d = this.dummy, t = this.tempo, festa = this.festa, ft = this.festaTime;
+    // atualiza um pedaço por quadro pra não pesar
+    var lote = Math.ceil(base.length / 2), ini = (this.loteTorcida = ((this.loteTorcida || 0) + 1) % 2) * lote;
+    for (var i = ini; i < Math.min(base.length, ini + lote); i++) {
+      var b = base[i], amp = 0.03;
+      if (festa > 0 && b.time === ft) amp = 0.32;
+      var y = b.y + Math.max(0, Math.sin(t * (festa > 0 ? 9 : 2.2) + b.fase)) * amp;
+      d.position.set(b.x, y, b.z); d.updateMatrix(); this.povo.setMatrixAt(i, d.matrix);
+    }
+    this.povo.instanceMatrix.needsUpdate = true;
+  };
+  Visao3D.prototype.animarPanos = function () {
+    for (var p = 0; p < this.panos.length; p++) {
+      var P = this.panos[p], arr = P.m.geometry.attributes.position.array;
+      for (var i = 0; i < arr.length; i += 3) arr[i + 2] = P.base[i + 2] + Math.sin(this.tempo * 2.5 + P.base[i] * 0.7 + p) * 0.25;
+      P.m.geometry.attributes.position.needsUpdate = true;
+    }
+  };
+  Visao3D.prototype.animarConfete = function (dt) {
+    var pos = this.confete.geometry.attributes.position.array, vel = this.confeteVel;
+    for (var i = 0; i < pos.length; i += 3) {
+      vel[i + 1] -= 3.5 * dt; pos[i] += vel[i] * dt; pos[i + 1] += vel[i + 1] * dt; pos[i + 2] += vel[i + 2] * dt;
+      if (pos[i + 1] < 0) pos[i + 1] = 0;
+    }
+    this.confete.geometry.attributes.position.needsUpdate = true;
+    if (this.festa <= 0) this.confete.visible = false;
+  };
+
+  Visao3D.prototype.camera3D = function (fA, fB, bx, by, dt, esc, MW, MH, n, carregador) {
+    var T = this.T, pref = this.ctx.pref(), modo = pref.camera, alvo = new T.Vector3(), pos = new T.Vector3();
+    if (modo === 'cima') {
+      var tan = Math.tan(this.camera.fov * Math.PI / 360);
+      var h = Math.max((MH + 6) / tan, (MW + 6) / (tan * this.camera.aspect));
+      pos.set(0, h, 0.01); alvo.set(0, 0, 0);
+    } else if (modo === 'bola') {
+      var dono = fB[4] >= 0 ? fB[4] : carregador, tm = dono >= 0 ? (dono < n ? 0 : 1) : -1;
+      var seg = fB[0] >= this.info.totalTicks / 2;
+      var dir = tm < 0 ? (this.dirAnt || 1) : ((tm === 0 ? 1 : -1) * (seg ? -1 : 1));
+      this.dirAnt = dir;
+      pos.set(bx - dir * 13 * esc, 6.5 * Math.max(esc, 0.6), by * 0.85); alvo.set(bx + dir * 9 * esc, 0.8, by * 0.9);
+    } else { // transmissão de TV, do alto da arquibancada lateral
+      var cx = clamp(bx * 0.88, -MW * 0.78, MW * 0.78);
+      var alt = (this.alturaEstadio || 8) * 0.55 + 10 * esc + 3;
+      pos.set(cx, alt, MH + 24 * esc + 9); alvo.set(cx, 0, by * 0.25);
+      var zoom = clamp(1 - Math.abs(by) / MH * 0.12, 0.85, 1);
+      pos.lerp(alvo, 1 - zoom);
+    }
+    var kk = 1 - Math.exp(-dt * (pref.menosMov ? 1.2 : 2.6));
+    this.camPos.lerp(pos, kk); this.camAlvo.lerp(alvo, kk);
+    this.camera.position.copy(this.camPos); this.camera.lookAt(this.camAlvo);
+  };
+
+  raiz.LigaVisao3D = Visao3D;
+})(typeof window !== 'undefined' ? window : this);

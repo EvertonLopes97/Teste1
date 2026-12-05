@@ -1,20 +1,47 @@
-# Liga HubLab RP: primeiro esboço do jogo
+# Liga HubLab RP: esboço V2 do jogo
 
 Esboço do jogo simulado da Liga HubLab RP: partidas em 3D ou em bolinhas, narração em português, jogador criado pela torcida entrando em campo com a própria foto, treinador mexendo no time durante o jogo, clipe vertical e card prontos pras redes, e um servidor que roda jogo ao vivo 24 horas.
 
 Tudo aqui é arquivo. Nada foi publicado, nada subiu pro site nem pro seu servidor, e nenhuma conta foi criada.
+
+## O que mudou na V2
+
+- **3D novo**: jogador de corpo inteiro com a camisa do time (nome e número nas costas), manga, chuteira, meião e cabelo do jeito que foi montado, rosto com a foto da pessoa (ou o rosto desenhado). Estádio do time da casa com arquibancada, cobertura, torcida, refletores, telão, bandeiras e brilho. Dá pra escolher jogo à noite ou de dia, e efeitos leves pra computador mais fraco.
+- **A bola sai de verdade**: no lateral, escanteio e tiro de meta a bola rola pra fora, quem cobra vai buscar, traz na mão (ou no pé) e recomeça.
+- **Duração**: padrão de 2 tempos de 10 minutos com 5 minutos de intervalo (uns 25 min por jogo). Dá pra escolher 2x5, 2x10, 2x15, 2x20 ou 2x45, e intervalo de 0 a 6 minutos. No servidor, 6 minutos entre um jogo e outro pra sua live.
+- **Transmissão estilo TV**: placar no alto com escudos (desenho próprio, não é o da Globo), faixa de patrocínio girando, placas de LED com os patrocinadores **da liga** e os escudos dos dois times, tela cheia ou janela menor (botão ou tecla F).
+- **Notas estilo Sofascore** (desenho próprio): nota de cada jogador ao vivo, quem entrou e saiu, posse, finalizações, passes, desarmes.
+- **Narração com falas prontas**, tipo as do eFootball e EA FC mas escritas do zero: gol que abre, empata, vira, goleada, defesa, trave, passe, e chamada de patrocinador a cada 15 minutos. As falas encaixam time, jogador, placar, minuto, estádio e patrocinador.
+- **Força justa**: time com elenco melhor ganha mais, mas cada jogo é um jogo. Veja "Força e zebra" abaixo.
+- **Gestão estilo Top Eleven** (`liga.js`, só o motor por enquanto): caixa, ingresso, prêmio, salário, compra e venda, estádio com setores e personalização, amistoso aceito pelos dois clubes, cansaço, lesão, vitamina, time de fantasia com cartas compradas com fichas virtuais.
+- **Times por estado**, com nome provisório que você troca à vontade: TRB (MG), GAR (SP), MAR (RJ), DEN (BA), FRE (PE), CHI (RS), PIN (PR), PEQ (GO).
+
+### O que ainda é marcador (não está pronto)
+
+- Painel de gestão na tela (comprar, vender, melhorar estádio): o motor existe em `liga.js`, a tela ainda não.
+- Calendário de rodadas, intervalo e partida de amistoso no servidor ao vivo.
+- Patrocinadores: os nomes são de mentira ("Seu anúncio aqui", "Patrocinador oficial"). Troque em `window.LIGA_PATROCINIOS` quando fechar.
+- Narração com a sua voz do Voice Studio: as falas estão prontas pra gravar, falta ligar o áudio.
+- Rosto 3D moldado a partir da foto: hoje a foto vai no rosto do boneco, o formato da cabeça ainda é o padrão.
+- Instagram dos times, jogadores e notícias da liga: só plano. Criar conta e postar é com você.
 
 ## O que tem na pasta
 
 | Arquivo | Pra que serve |
 |---|---|
 | `index.html` | A página do jogo. Abre direto no navegador. |
-| `app.js` | Tela 3D, bolinhas, narração, acessibilidade, treinador, exportação, ao vivo. |
+| `app.js` | Junta tudo: placar de TV, bolinhas, narração, acessibilidade, treinador, exportação, ao vivo. |
+| `visao3d.js` | O 3D novo: jogadores, estádio, torcida, refletores, placas de LED, telão. |
+| `narrador.js` | As falas prontas da narração (dá pra listar todas pra gravar com voz própria). |
+| `painel-jogo.js` | Notas dos jogadores e estatísticas ao vivo. |
+| `liga.js` | Gestão da liga: dinheiro, estádio, mercado, amistoso, lesão, fantasia. |
+| `dados/visual.js` | Rosto, cabelo, uniforme e escudo desenhados. |
 | `sim.js` | O motor da partida. O mesmo arquivo roda no navegador e no servidor. |
-| `dados/times.js` | Os 8 times fictícios da liga, com 18 jogadores cada. |
+| `dados/times.js` | Os 8 times provisórios (um por estado), com 20 jogadores cada. |
 | `servidor/servidor.js` | Servidor dos jogos ao vivo, pro seu servidor 24h. |
 | `servidor/*.exemplo.json` | Modelos dos códigos dos treinadores e da lista de jogadores da torcida. |
 | `teste/teste-sim.js` | 7 testes do motor. |
+| `teste/teste-forca.js` | Roda vários jogos e mostra quanto o favorito ganha e quanto dá zebra. |
 
 ## Jeito 1: abrir no computador (mais fácil)
 
@@ -47,8 +74,8 @@ Configurações (todas opcionais):
 |---|---|---|
 | `PORT` | 8787 | Porta. |
 | `HOST` | 127.0.0.1 | Só o próprio servidor enxerga. Use `0.0.0.0` pra abrir pra internet, de preferência atrás de um proxy com https (Nginx ou Caddy). |
-| `DURACAO_SEG` | 600 | Duração de cada partida em segundos reais (mínimo 60). |
-| `INTERVALO_SEG` | 120 | Pausa entre uma partida e outra. |
+| `DURACAO_SEG` | 1200 | Duração de cada partida em segundos reais (mínimo 60). 1200 = 2 tempos de 10 min. |
+| `INTERVALO_SEG` | 360 | Pausa entre uma partida e outra (6 min pra sua live). |
 | `JOGADORES` | 11 | 11, 7 ou 5 por time. |
 | `TOKEN_TREINADOR` | vazio | Código mestre, comanda qualquer time. |
 | `TOKEN_ADMIN` | vazio | Código pra cadastrar jogador da torcida pelo `POST /jogador`. |
@@ -72,7 +99,7 @@ Exemplos de comando:
 ```
 curl -X POST http://localhost:8787/comando -H "Authorization: Bearer SEU_CODIGO" -d '{"time":0,"mentalidade":"ofensivo"}'
 curl -X POST http://localhost:8787/comando -H "Authorization: Bearer SEU_CODIGO" -d '{"time":1,"substituir":{"sai":4,"entra":0}}'
-curl -X POST http://localhost:8787/jogador -H "Authorization: Bearer SEU_ADMIN" -d '{"nome":"Zé da Laje","pos":"MEI","time":"UAI","numero":10,"img":"https://.../foto.png","alt":"Rapaz de cabelo black power"}'
+curl -X POST http://localhost:8787/jogador -H "Authorization: Bearer SEU_ADMIN" -d '{"nome":"Zé da Laje","pos":"MEI","time":"GAR","numero":10,"img":"https://.../foto.png","alt":"Rapaz de cabelo black power"}'
 ```
 
 `time` 0 é o mandante e 1 é o visitante. As posturas são `defensivo`, `equilibrado` e `ofensivo`. São até 5 trocas por jogo.
@@ -90,11 +117,11 @@ index.html?jogador=Nome;POSIÇÃO;link-da-imagem;SIGLA-DO-TIME;número;descriç�
 Exemplo:
 
 ```
-index.html?jogador=Zé da Laje;MEI;https://exemplo.com/ze.png;UAI;10;Rapaz de cabelo black power, camisa verde
+index.html?jogador=Zé da Laje;MEI;https://exemplo.com/ze.png;GAR;10;Rapaz de cabelo black power, camisa verde
 ```
 
 - Posições: `GOL`, `ZAG`, `LAT`, `VOL`, `MEI`, `ATA` (também aceita goleiro, zagueiro, atacante…).
-- Times: `TRB` Trem Bão FC, `UAI` Uai Sô EC, `PDQ` Pão de Queijo AC, `TRO` Tropeiro FC, `SAZ` Serra Azul FC, `CAF` Cafezal EC, `HUB` HubLab Stars, `QUI` Quintal FC.
+- Times (nomes provisórios): `TRB` Trem Bão FC (MG), `GAR` Garoa FC (SP), `MAR` Maré Alta EC (RJ), `DEN` Dendê FC (BA), `FRE` Frevo AC (PE), `CHI` Chimarrão FC (RS), `PIN` Pinhão EC (PR), `PEQ` Pequi FC (GO).
 - Pode repetir `jogador=` várias vezes no mesmo link, ou usar `?jogadores=https://.../lista.json` com uma lista igual ao `jogadores-extra.exemplo.json`.
 - O jogador da torcida entra sempre no time titular, ganha a narração de estreia e fica com o número que pediu (o do elenco troca de camisa).
 - A descrição vira o texto alternativo, que é o que o leitor de tela lê pra quem não enxerga a foto.
@@ -147,13 +174,28 @@ Outros parâmetros do link: `casa=` e `fora=` (siglas), `n=` (11, 7 ou 5), `dura
 
 ```
 node teste/teste-sim.js
+node teste/teste-forca.js
 ```
 
-Os 7 testes passam: jogo igual com a mesma semente, comando do treinador repetível, jogador da torcida entrando, 100 jogos com média de 2,6 gols, fut7 e futsal.
+Os 7 testes passam: jogo igual com a mesma semente, comando do treinador repetível, jogador da torcida entrando, 100 jogos com placar de futebol, fut7 e futsal. O teste de força confere que o favorito ganha mais e que zebra acontece.
 
 Também testei, num navegador sem tela, uma partida inteira, a troca e a postura do treinador, o card, o replay, o formulário de jogador, o 3D montando os 22 jogadores com foto, o servidor rodando um jogo até o fim e começando o próximo, e a página assistindo ao vivo e mandando troca pro servidor.
 
-**Ainda não vi o 3D numa tela de verdade**, nem gravei um clipe real. Isso é a primeira coisa pra conferir no seu PC.
+Na V2 testei, num navegador sem tela, uma partida inteira no 3D novo: placar de TV, intervalo com contagem e botão de pular, faixa de patrocínio, notas, narração com patrocinador, troca de céu e de efeitos, tela cheia e jogo novo.
+
+**Ainda não vi o 3D numa tela de verdade.** Isso é a primeira coisa pra conferir no seu PC. Se ficar pesado, escolha "Efeitos leves".
+
+## Força e zebra
+
+Cada jogador tem atributos (velocidade, passe, chute, drible, defesa, goleiro). Time com atributos melhores leva vantagem de verdade. Mas todo time tem o seu dia: cada partida sorteia uma "forma do dia" pra cada lado, e a sorte do lance faz o resto. Rodando 160 jogos por confronto (2 tempos de 10 min):
+
+| Confronto | Mandante vence | Empate | Visitante vence |
+|---|---|---|---|
+| Times iguais | 45% | 23% | 33% |
+| Mandante um pouco melhor | 58% | 23% | 19% |
+| Mandante bem melhor | 72% | 15% | 13% |
+
+No futebol de verdade das ligas grandes fica perto de 45% / 26% / 29% entre times parelhos, e o favoritão perde por volta de 1 em cada 10 jogos. Pra conferir de novo: `node teste/teste-forca.js 160`. Os dois números que regulam isso ficam no começo do `sim.js` (`PESO_FORCA` e `FORMA_DIA`).
 
 ## Custo
 
@@ -163,7 +205,7 @@ Zero. Node e three.js são gratuitos e de código aberto, e o servidor roda na m
 
 1. Você abrir no PC e me falar o que achou do 3D e da narração.
 2. Testar com leitor de tela e com pessoas com deficiência visual.
-3. Bonecos 3D de verdade (modelos gratuitos animados, tipo Mixamo) no lugar das cápsulas.
+3. Painel de gestão na tela, usando o `liga.js`.
 4. Deixar o servidor ligado no seu servidor do bot, com https.
 5. O bot ler o `/estado` e montar post. Só posta com o seu ok.
 6. Mais pra frente: a própria pessoa controlar o jogador dela, estilo Pro Clubs.
