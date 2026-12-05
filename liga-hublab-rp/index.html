@@ -107,7 +107,11 @@
   .tv-sub { position: absolute; left: .8rem; bottom: 3.2rem; background: rgba(11,18,32,.92); color: #fff; border-radius: .4rem; padding: .4em .8em; font-weight: 700; font-size: clamp(.7rem, 1.5vw, 1rem); border-left: .35rem solid #22c55e; pointer-events: none; display: grid; gap: .15em; }
   .tv-sub[hidden] { display: none; }
   .tv-sub .sai { color: #f87171; } .tv-sub .entra { color: #4ade80; }
-  .tv-entrevista { position: absolute; inset: auto .8rem .8rem .8rem; background: rgba(2,6,23,.94); color: #fff; border-radius: .6rem; padding: .8rem 1rem; display: grid; gap: .5rem; border-top: .3rem solid #facc15; max-height: 80%; overflow: auto; }
+  .tv-entrevista { position: absolute; inset: .5rem; background: rgba(2,6,23,.96); color: #fff; border-radius: .6rem; padding: .6rem .8rem; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(14rem, 1fr); gap: .4rem .9rem; align-content: start; border-top: .3rem solid #facc15; overflow: auto; }
+  .tv-entrevista .ent-cena-box { grid-row: span 6; }
+  .tv-entrevista canvas#ent-cena { width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: .4rem; display: block; background: #f1f5f9; }
+  .tv-entrevista.respondido .ent-form { display: none; }
+  @media (max-width: 700px) { .tv-entrevista { grid-template-columns: 1fr; } .tv-entrevista .ent-cena-box { grid-row: auto; } }
   .tv-entrevista[hidden] { display: none; }
   .tv-entrevista .op { text-align: left; }
   .tv-entrevista textarea { width: 100%; min-height: 3em; font: inherit; }
@@ -134,7 +138,7 @@
 <header class="topo">
   <h1>Liga HubLab RP <span class="selo">protótipo</span></h1>
   <p class="aviso-ia">Jogo simulado por computador. Times e jogadores são fictícios, alguns criados pela torcida.</p>
-  <nav class="paginas" aria-label="Páginas da liga"><a href="escudo.html">Escudos dos times</a></nav>
+  <nav class="paginas" aria-label="Páginas da liga"><a href="liga.html">Painel do time</a> <a href="escudo.html">Escudos dos times</a></nav>
 </header>
 
 <main id="principal">
@@ -156,13 +160,17 @@
       <div id="tv-intervalo" class="tv-intervalo" hidden><span>INTERVALO</span><span id="tv-intervalo-conta"></span><button type="button" id="btn-pular-intervalo">Pular intervalo</button></div>
       <div id="tv-sub" class="tv-sub" aria-hidden="true" hidden><span id="tv-sub-time">SUBSTITUIÇÃO</span><span class="sai" id="tv-sub-sai"></span><span class="entra" id="tv-sub-entra"></span></div>
       <div id="tv-entrevista" class="tv-entrevista" role="dialog" aria-labelledby="ent-titulo" hidden>
+        <div class="ent-cena-box"><canvas id="ent-cena" width="960" height="540" role="img" aria-label="Entrevista na beira do campo"></canvas></div>
         <strong id="ent-titulo">Entrevista</strong>
         <p id="ent-pergunta"></p>
-        <p class="ajuda" id="ent-quem"></p>
-        <div id="ent-opcoes" class="grupo-botoes"></div>
-        <label for="ent-texto">Ou escreva a sua resposta</label>
-        <textarea id="ent-texto" maxlength="280"></textarea>
-        <div class="grupo-botoes"><button type="button" id="ent-enviar">Responder</button><span id="ent-conta" aria-live="off"></span></div>
+        <div class="ent-form">
+          <p class="ajuda" id="ent-quem"></p>
+          <div id="ent-opcoes" class="grupo-botoes"></div>
+          <label for="ent-texto">Ou escreva a sua resposta</label>
+          <textarea id="ent-texto" maxlength="280"></textarea>
+          <div class="grupo-botoes"><button type="button" id="ent-enviar">Responder</button><span id="ent-conta" aria-live="off"></span></div>
+        </div>
+        <p id="ent-resposta" aria-live="polite"></p>
       </div>
       <button type="button" id="btn-tela-cheia" class="btn-tela-cheia" aria-pressed="false">Tela cheia</button>
     </div>
@@ -424,6 +432,7 @@
 <script src="painel-jogo.js"></script>
 <script src="narrador.js"></script>
 <script src="entrevista.js"></script>
+<script src="cena-entrevista.js"></script>
 <script src="vozgravada.js"></script>
 <script src="audio/narracao/manifesto.js" onerror="this.remove()"></script>
 <script src="modelos/boneco-quaternius.js" onerror="this.remove()"></script>

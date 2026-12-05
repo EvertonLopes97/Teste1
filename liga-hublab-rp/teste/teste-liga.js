@@ -102,4 +102,70 @@ teste('rodada rápida: joga os 4 jogos, soma estatística e metas respondem', ()
   assert.ok(L.editarTreinador(l, s, { nome: 'Everton <b>' }).treinador.nome === 'Everton b');
   assert.strictEqual(L.editarTreinador(l, s, { img: 'http://x' }).ok, false);
 });
+teste('overall cai fora da posição, e o treino de posição e de atributo ajudam (estilo carta)', () => {
+  const l = L.criarLiga({}), sig = Object.keys(l.clubes)[0], c = l.clubes[sig];
+  const ata = c.elenco.find(j => j.pos === 'ATA');
+  const op = L.ovrPosicoes(ata);
+  assert.strictEqual(op.ATA.ovr, L.geral(ata));
+  assert.ok(op.MEI.ovr < op.ATA.ovr, 'atacante no meio tem que cair');
+  assert.ok(op.LAT.ovr < op.MEI.ovr, 'atacante de lateral cai mais que no meio');
+  assert.ok(op.GOL.ovr < 40);
+  // escala fixa: o atacante vai pro lugar do lateral e joga ali
+  const slots = Sim.FORMACOES[c.formacao], latIdx = slots.findIndex(s => s[0] === 'LAT');
+  const ids = L.melhores11(c).slice(); const ia = ids.indexOf(ata.id); if (ia >= 0) ids.splice(ia, 1);
+  const ordem = slots.map((s, k) => k === latIdx ? ata.id : '');
+  let resto = ids.filter(id => id !== ata.id); for (let k = 0; k < ordem.length; k++) if (!ordem[k]) ordem[k] = resto.shift();
+  assert.ok(L.escalar(l, sig, ordem, c.formacao, true).ok);
+  const esc = L.escalacaoAtual(l, sig);
+  assert.strictEqual(esc[latIdx].id, ata.id);
+  assert.strictEqual(esc[latIdx].ovr, op.LAT.ovr);
+  assert.notStrictEqual(esc[latIdx].encaixe, 'natural');
+  // treino de posição: 6 sessões e ele aprende lateral
+  for (let r = 0; r < 2; r++) { l.rodadaAtual = 50 + r; for (let k = 0; k < 3; k++) assert.ok(L.treinarPosicao(l, sig, ata.id, 'LAT').ok); }
+  assert.ok(ata.posicoes.includes('LAT'));
+  const depois = L.ovrPosicoes(ata).LAT.ovr;
+  assert.ok(depois > op.LAT.ovr, 'aprendeu a posição: sobe');
+  // treino individual sobe marcação (atributo de lateral) e melhora o overall de lateral
+  ata.energia = 100; const defAntes = ata.atributos.defesa;
+  for (let r = 0; r < 10; r++) { l.rodadaAtual = 60 + r; ata.energia = 100; for (let k = 0; k < 3; k++) L.treinarJogador(l, sig, ata.id, 'defesa'); }
+  assert.ok(ata.atributos.defesa > defAntes);
+  assert.ok(L.ovrPosicoes(ata).LAT.ovr >= depois);
+  assert.strictEqual(L.treinarPosicao(l, sig, ata.id, 'XYZ').ok, false);
+});
+teste('jogador de cada pessoa: entra com ok do dono do time, e outro dono só leva com o sim do jogador e do clube', () => {
+  const l = L.criarLiga({}), [A, B] = Object.keys(l.clubes);
+  l.clubes[A].dono = 'everton'; l.clubes[B].dono = 'nathan';
+  assert.strictEqual(L.criarMeuJogador(l, { dono: 'everton', nome: 'Detto', pos: 'ATA' }).ok, false, 'sem autorização não cria');
+  const r = L.criarMeuJogador(l, { dono: 'everton', nome: 'Detto', pos: 'ATA', numero: 9, consentimento: true, clube: A });
+  assert.ok(r.ok && r.entrada.entrou, 'no próprio time entra direto');
+  assert.strictEqual(L.criarMeuJogador(l, { dono: 'everton', nome: 'Outro', pos: 'MEI', consentimento: true }).ok, false, 'um por pessoa');
+  // amigo cria o dele e pede pra entrar no time do Everton: espera o ok
+  L.criarMeuJogador(l, { dono: 'amigo', nome: 'Amigo FC', pos: 'ZAG', consentimento: true });
+  const ped = L.pedirEntrada(l, 'amigo', A);
+  assert.ok(ped.esperando);
+  assert.strictEqual(L.pendenciasDe(l, 'everton').entradas.length, 1);
+  assert.ok(L.responderEntrada(l, A, ped.pedido.id, true).entrou);
+  assert.ok(l.clubes[A].elenco.some(j => j.nome === 'Amigo FC'));
+  // não dá pra comprar da lista de livres nem vender pra liga jogador de pessoa
+  const dettoId = L.meuJogador(l, 'everton').j.id;
+  assert.strictEqual(L.venderParaLiga(l, A, dettoId).ok, false);
+  // Nathan quer o Detto: precisa do clube (Everton) e do jogador (Everton também, como jogador)
+  l.clubes[B].caixa = 50e6;
+  const pr = L.fazerProposta(l, B, dettoId, 3e6, 'compra');
+  assert.ok(pr.ok && pr.proposta.precisaJogador);
+  assert.ok(L.responderProposta(l, A, pr.proposta.id, true).esperandoJogador, 'clube aceitou, falta o jogador');
+  assert.ok(l.clubes[A].elenco.some(j => j.id === dettoId), 'ainda não foi');
+  assert.strictEqual(L.responderComoJogador(l, 'nathan', pr.proposta.id, true).ok, false, 'só o dono do jogador responde');
+  assert.ok(L.responderComoJogador(l, 'everton', pr.proposta.id, true).ok);
+  assert.ok(l.clubes[B].elenco.some(j => j.id === dettoId), 'com os dois sim, foi pro Nathan');
+});
+teste('identidade do clube: uniforme, bandeira e camisa da torcida', () => {
+  const l = L.criarLiga({}), sg = Object.keys(l.clubes)[0];
+  const r = L.editarIdentidade(l, sg, { uniforme: { modelo: 'listras', calcao: '#ffffff', meiao: '#000000', patrocinio: 'Detto TV' },
+    bandeira: { desenho: 'diagonal', cor1: '#000000', cor2: '#ffffff', texto: '<b>Galo</b>' }, torcida: { estilo: 'retro', frase: 'Vamo!', numero: 12, cor1: '#111111' } });
+  assert.ok(r.ok);
+  assert.strictEqual(l.clubes[sg].uniforme.modelo, 'listras');
+  assert.strictEqual(r.identidade.bandeira.texto, 'bGalo/b');
+  assert.strictEqual(L.resumoClube(l, sg).identidade.torcida.numero, 12);
+});
 console.log('\n' + ok + ' testes passaram.');

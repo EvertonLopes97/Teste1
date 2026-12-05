@@ -268,3 +268,23 @@ rodando na faixa do canto, nas placas de LED e na chamada a cada 15 minutos. Pat
 - **Força**: time bem melhor em casa ganha uns 68% e perde uns 15%, como no futebol de verdade (`node teste/teste-forca.js`).
 - **Patrocínios nas placas**: o nome encolhe até caber na placa e as bordas finas ficam pretas (era lá que as letras apareciam empilhadas).
 - **Gestão (motor, no `liga.js`)**: treino com 3 sessões por rodada (coletivo, finalização, drible, passe, marcação, goleiros, físico), peneira na base, renovação de contrato, proposta com negociação e comissão, empréstimo de 5 rodadas, oferta dos outros clubes pelos seus reservas, metas da diretoria, perfil do treinador, forma e estatística de cada jogador, e "jogar a rodada" rápido.
+
+## Painel do time e passo a passo (05/12, tarde)
+
+Abra o **liga.html** com dois cliques (ou pelo link "Painel do time" no jogo). Tudo fica salvo neste aparelho; nada é publicado.
+
+1. **Diga quem você é**: no Início, escreva seu nome. Na primeira vez os 8 times ficam no seu nome.
+2. **Escolha o time** em "Time que estou gerindo", lá em cima.
+3. **Clube e uniforme**: nome, cores, @ do Instagram (só o nome, nada é postado), escudo, uniforme (6 modelos de camisa, calção, meião, goleiro, patrocínio e reserva), bandeira (6 desenhos e frase) e camisa da torcida (4 estilos, frase e número 12). Cada arte tem "Baixar imagem".
+4. **Elenco e escalação**: escolha a formação, toque numa posição do campo e depois no jogador. O número é o overall dele **naquela posição**: verde na posição dele, amarelo parecida ou aprendida, vermelho fora de posição (cai de 7% a 16%).
+5. **Treino**: 3 treinos por rodada. Coletivo e por foco, treino individual de atributo (dá pra subir atributo de outra posição) e treino de posição: em 6 treinos o jogador aprende a posição nova e lá cai só 2%. Até 3 posições a mais. Peneira na base.
+6. **Como o time joga**: postura, pressão, passe curto/misto/longo e linha. No curto o time troca passe e o goleiro sai jogando; no longo, mais lançamento.
+7. **Mercado**: livres, anúncios, propostas e empréstimos com os outros times, propostas recebidas.
+8. **Meu jogador**: cada pessoa cria um jogador (nome, posição, número, rosto desenhado ou foto com autorização). Entra direto em time seu ou sem dono; em time de outra pessoa, o dono precisa deixar. Pra outro time contratar, o clube aceita a oferta **e** o jogador precisa topar.
+9. **Jogos**: "Assistir em 3D" abre a partida com os times da liga e, no fim, o placar entra na tabela sozinho. "Simular" joga na hora.
+10. **Entregar time pra amigo**: em Treinador e dono, "Passar o time". Depois disso só o novo dono mexe nele.
+11. **Cópia da liga**: no Passo a passo dá pra baixar e carregar a liga em arquivo.
+
+Por enquanto cada aparelho tem a sua liga. Pra cada amigo mexer no próprio time do celular dele, a liga precisa rodar no servidor, e isso só vai ao ar quando você liberar.
+
+Também nesta leva: passe longo só quando a tática manda (curto 4,5% de lançamentos, misto 7%, longo 20%), sete tipos de drible escolhidos pelo atributo de drible (quem tem drible alto tenta os mais bonitos e erra menos), goleiro que mergulha pro canto certo e fica caído, gandulas que devolvem a bola, e a entrevista com o repórter, o microfone e o painel de patrocínio atrás.

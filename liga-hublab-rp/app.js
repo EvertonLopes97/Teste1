@@ -478,6 +478,32 @@
     if (app.fimAnunciado) return;
     app.fimAnunciado = true; app.rodando = false; atualizarBotaoPlay();
     setStatus('status-export', 'Jogo encerrado. Dá pra baixar o card do placar ou gravar o replay dos gols.', 'ok');
+    salvarJogoDaLiga();
+  }
+  // jogo da liga aberto pelo painel (index.html?ligaJogo=ID): no fim, o placar vai pra liga salva neste aparelho
+  function ligaSalva() { try { return JSON.parse(localStorage.getItem('ligaHubLab.liga') || 'null'); } catch (e) { return null; } }
+  function abrirJogoDaLiga(id) {
+    var G = window.LigaGestao, liga = ligaSalva();
+    if (!G || !liga || !liga.jogos) { setStatus('status-vivo', 'Não achei a liga neste aparelho. Abra o painel (liga.html) primeiro.', 'erro'); return false; }
+    var jogo = liga.jogos.filter(function (j) { return j.id === id; })[0];
+    if (!jogo) { setStatus('status-vivo', 'Esse jogo não existe na liga.', 'erro'); return false; }
+    if (jogo.placar) { setStatus('status-vivo', 'Esse jogo já foi jogado: ' + jogo.casa + ' ' + jogo.placar[0] + ' x ' + jogo.placar[1] + ' ' + jogo.fora + '. Mostrando de novo, sem mudar a tabela.', 'ok'); }
+    var op = G.opcoesPartida(liga, jogo);
+    novoJogo({ times: { casa: op.casa, fora: op.fora }, semente: op.semente, n: String(op.jogadoresPorTime), duracao: String(op.duracaoSeg), comandos: op.comandos });
+    app.ligaJogo = jogo.placar ? null : id;
+    if (app.ligaJogo) setStatus('status-vivo', 'Jogo da liga: rodada ' + jogo.rodada + '. No fim o placar entra na tabela sozinho.', 'ok');
+    return true;
+  }
+  function salvarJogoDaLiga() {
+    if (!app.ligaJogo || app.modo !== 'local' || !app.partida) return;
+    var G = window.LigaGestao, liga = ligaSalva(), id = app.ligaJogo; app.ligaJogo = null;
+    if (!G || !liga) return;
+    var esc = null;
+    try { esc = app.partida.info().times.map(function (T) { return T.escalacao.map(function (j) { return j.id; }); }); } catch (e) { esc = null; }
+    var rel = G.registrarResultado(liga, id, app.partida.resumo(), esc);
+    if (!rel) { setStatus('status-export', 'Esse jogo já estava com placar na liga.', 'erro'); return; }
+    try { localStorage.setItem('ligaHubLab.liga', JSON.stringify(liga)); } catch (e) { setStatus('status-export', 'Não deu pra salvar o placar na liga (sem espaço).', 'erro'); return; }
+    setStatus('status-export', 'Placar salvo na liga. Volte pro painel pra ver a tabela.', 'ok');
   }
 
   // ===================== placar, situação e descrição do campo =====================
@@ -766,7 +792,12 @@
     var notas = null;
     try { notas = window.LigaPainel ? window.LigaPainel.calcular(app.eventosTodos, app.info) : null; } catch (e) { notas = null; }
     var E = window.LigaEntrevista.montar(momento, app.eventosTodos, app.info, notas);
-    app.entrevista = { dados: E, ate: agora() + PRAZO_ENTREVISTA * 1000 };
+    app.entrevista = { dados: E, ate: agora() + PRAZO_ENTREVISTA * 1000, t0: agora(), quemFala: 'reporter', legenda: E.pergunta, foto: null, fechaEm: 0 };
+    $('tv-entrevista').classList.remove('respondido'); $('ent-resposta').textContent = '';
+    var tEnt = app.info.times[E.time] || app.info.times[0];
+    if (E.jogador && E.jogador.img) carregarImg(E.jogador.img).then(function (im) { if (app.entrevista && app.entrevista.dados === E) app.entrevista.foto = im; }).catch(function () {});
+    if (window.LigaCenaEntrevista) $('ent-cena').setAttribute('aria-label', window.LigaCenaEntrevista.descrever(dadosCena(app.entrevista, tEnt)));
+    setTimeout(function () { if (app.entrevista && app.entrevista.dados === E && app.entrevista.quemFala === 'reporter') app.entrevista.quemFala = ''; }, 4500);
     $('ent-titulo').textContent = (momento === 'fim' ? 'Entrevista no fim de jogo' : 'Entrevista no intervalo') + ' • ' + E.reporter;
     $('ent-pergunta').textContent = E.pergunta;
     var jg = E.jogador;
@@ -781,8 +812,17 @@
     anunciar('Entrevista. ' + E.pergunta + ' Escolha uma resposta ou escreva a sua.', true);
     Voz.falar(E.pergunta, 3);
   }
+  function dadosCena(e, T) {
+    return { jogador: e.dados.jogador || { nome: e.dados.nome }, time: { nome: T.nome, sigla: T.sigla, cores: T.cores }, reporter: e.dados.reporter,
+             patrocinios: patroConfig(), quemFala: e.quemFala, legenda: e.legenda, t: (agora() - e.t0) / 1000, foto: e.foto, contraste: !!pref.contraste };
+  }
   function tickEntrevista() {
-    var e = app.entrevista, falta = Math.ceil((e.ate - agora()) / 1000);
+    var e = app.entrevista;
+    if (window.LigaCenaEntrevista && !$('tv-entrevista').hidden) {
+      try { window.LigaCenaEntrevista.desenhar($('ent-cena'), dadosCena(e, app.info.times[e.dados.time] || app.info.times[0])); } catch (er) { /* cena é só enfeite */ }
+    }
+    if (e.fechaEm) { if (agora() >= e.fechaEm) fecharEntrevista(false); return; }
+    var falta = Math.ceil((e.ate - agora()) / 1000);
     var txt = falta > 0 ? 'Resposta automática em ' + falta + ' s' : '';
     if ($('ent-conta').textContent !== txt) $('ent-conta').textContent = txt;
     if (falta <= 0) responderEntrevista(e.dados.opcoes[e.dados.automatica], true);
@@ -795,7 +835,10 @@
     linhaLance(e.dados.momento === 'fim' ? 90 : 45, 'Entrevista. ' + linha, 'p2');
     app.legenda = linha; app.legendaAte = agora() + 7000;
     anunciar(linha, false); Voz.falar(e.dados.nome + ' responde: ' + r, 2);
-    fecharEntrevista(false);
+    // o jogador fala na frente do painel de patrocinadores por uns segundos e a entrevista fecha sozinha
+    e.quemFala = 'jogador'; e.legenda = '"' + r + '"'; e.fechaEm = agora() + Math.min(9000, 3500 + r.length * 55);
+    $('tv-entrevista').classList.add('respondido'); $('ent-resposta').textContent = linha;
+    setTimeout(function () { if (app.entrevista === e) e.quemFala = ''; }, Math.min(8000, 2500 + r.length * 50));
   }
   function fecharEntrevista(silencioso) { app.entrevista = null; $('tv-entrevista').hidden = true; $('ent-conta').textContent = ''; }
 
@@ -1269,7 +1312,7 @@
         novoJogo({ times: { casa: partidaJson.casa, fora: partidaJson.fora }, semente: partidaJson.semente, n: String(partidaJson.jogadoresPorTime || 11),
                    duracao: String(partidaJson.duracaoSeg || 1200), intervalo: String(partidaJson.intervaloTempoSeg === undefined ? 300 : partidaJson.intervaloTempoSeg), comandos: partidaJson.comandos || [] });
         setStatus('status-vivo', 'Partida gravada carregada: é o mesmo jogo, lance por lance.', 'ok');
-      } else novoJogo();
+      } else if (!(params.get('ligaJogo') && abrirJogoDaLiga(params.get('ligaJogo')))) novoJogo();
       if (params.get('aovivo')) conectar(params.get('aovivo'));
       if (params.get('autoplay') === '1') alternarPlay();
     });

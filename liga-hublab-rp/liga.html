@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Liga HubLab RP — painel do time (protótipo)</title>
+<meta name="description" content="Painel da Liga HubLab RP: gerir o time, o elenco, o treino, as contratações, o estádio, o uniforme e o seu jogador.">
+<style>
+  :root {
+    --fundo: #0f172a; --painel: #1e293b; --painel2: #273449; --texto: #f8fafc; --texto2: #cbd5e1;
+    --borda: #475569; --destaque: #fbbf24; --foco: #ffd60a; --ok: #4ade80; --erro: #fca5a5; --meio: #facc15;
+    --fonte: 1.0625rem;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--fundo); color: var(--texto); font: 400 var(--fonte)/1.5 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  body.texto-grande { --fonte: 1.3rem; }
+  body.alto-contraste { --fundo: #000; --painel: #000; --painel2: #111; --texto: #fff; --texto2: #fff; --borda: #fff; --destaque: #ffd60a; --foco: #00e5ff; }
+  a { color: var(--destaque); }
+  :focus-visible { outline: 3px solid var(--foco); outline-offset: 2px; }
+  .sr-only { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .pular { position: absolute; left: .5rem; top: -4rem; background: var(--foco); color: #000; padding: .6rem 1rem; z-index: 10; font-weight: 700; border-radius: .4rem; }
+  .pular:focus { top: .5rem; }
+  header.topo { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .6rem 1rem; border-bottom: 1px solid var(--borda); }
+  header.topo h1 { margin: 0; font-size: 1.3em; }
+  .meu-clube { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+  .meu-clube canvas { width: 40px; height: 40px; }
+  header .links { margin-left: auto; display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
+  nav.abas { display: flex; flex-wrap: wrap; gap: .35rem; padding: .5rem 1rem; border-bottom: 1px solid var(--borda); background: var(--painel); position: sticky; top: 0; z-index: 5; }
+  nav.abas button { min-height: 44px; }
+  nav.abas button[aria-selected="true"] { background: var(--destaque); color: #000; border-color: var(--destaque); font-weight: 700; }
+  main { max-width: 1200px; margin: 0 auto; padding: 1rem; }
+  h2 { margin: .2rem 0 .8rem; font-size: 1.35em; }
+  h3 { margin: 1rem 0 .4rem; font-size: 1.1em; }
+  .grade { display: grid; gap: .8rem; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); }
+  .cartao { background: var(--painel); border: 1px solid var(--borda); border-radius: .6rem; padding: .8rem 1rem; }
+  .cartao h3 { margin-top: 0; }
+  .grande { font-size: 1.6em; font-weight: 800; }
+  .ajuda { color: var(--texto2); font-size: .92em; margin: .2rem 0; }
+  button, .botao, select, input, textarea { font: inherit; color: inherit; }
+  button, .botao { min-height: 44px; padding: .4rem .85rem; border-radius: .45rem; border: 1px solid var(--borda); background: var(--painel2); color: var(--texto); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: .35rem; }
+  button:hover, .botao:hover { border-color: var(--destaque); }
+  button.principal, .botao.principal { background: var(--destaque); color: #000; border-color: var(--destaque); font-weight: 700; }
+  button.perigo { border-color: var(--erro); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  select, input[type=text], input[type=number], textarea { background: var(--fundo); border: 1px solid var(--borda); border-radius: .4rem; padding: .4rem .55rem; min-height: 44px; max-width: 100%; }
+  input[type=color] { width: 3.2rem; height: 44px; border: 1px solid var(--borda); border-radius: .4rem; background: var(--fundo); padding: 2px; }
+  label { display: inline-flex; flex-direction: column; gap: .15rem; font-size: .92em; color: var(--texto2); }
+  label.linha { flex-direction: row; align-items: center; gap: .45rem; color: var(--texto); }
+  .campos { display: flex; flex-wrap: wrap; gap: .6rem; align-items: flex-end; margin: .4rem 0; }
+  .botoes { display: flex; flex-wrap: wrap; gap: .45rem; margin: .5rem 0; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: .35rem .45rem; border-bottom: 1px solid var(--borda); vertical-align: middle; }
+  th { color: var(--texto2); font-weight: 600; font-size: .9em; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .tabela-rolagem { overflow-x: auto; }
+  tr.meu td { background: rgba(251,191,36,.12); }
+  .ovr { display: inline-block; min-width: 2.3em; text-align: center; font-weight: 800; border-radius: .35rem; padding: 0 .3rem; background: #14532d; color: #fff; }
+  .ovr.parecida, .ovr.aprendida { background: #854d0e; }
+  .ovr.fora, .ovr.gol { background: #7f1d1d; }
+  body.alto-contraste .ovr { background: #fff; color: #000; }
+  .barra { height: .55rem; background: var(--painel2); border-radius: .3rem; overflow: hidden; min-width: 6rem; }
+  .barra > span { display: block; height: 100%; background: var(--ok); }
+  #aviso { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); background: #111827; color: #fff; border: 2px solid var(--destaque); padding: .6rem 1rem; border-radius: .5rem; max-width: 92vw; z-index: 20; font-weight: 600; }
+  #aviso:empty { display: none; }
+  #aviso.erro { border-color: var(--erro); }
+  /* campinho da escalação */
+  .campinho { position: relative; width: 100%; max-width: 560px; aspect-ratio: 68 / 100; background: repeating-linear-gradient(0deg, #166534 0 10%, #15803d 10% 20%); border: 3px solid #e2e8f0; border-radius: .5rem; margin: .4rem 0; }
+  body.alto-contraste .campinho { background: #000; }
+  .campinho::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; border-top: 2px solid rgba(255,255,255,.7); }
+  .campinho .lugar { position: absolute; transform: translate(-50%, -50%); width: 6.4rem; min-height: 3.4rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; padding: .15rem .2rem; font-size: .8em; line-height: 1.15; background: rgba(2,6,23,.82); }
+  .campinho .lugar[aria-pressed="true"] { outline: 3px solid var(--foco); background: #1e3a8a; }
+  .campinho .lugar .nome { max-width: 6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dois { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; }
+  @media (max-width: 860px) { .dois { grid-template-columns: 1fr; } }
+  .previa { background: var(--painel2); border-radius: .5rem; display: block; max-width: 100%; height: auto; }
+  .rosto { border-radius: 50%; width: 96px; height: 96px; background: var(--painel2); }
+  dialog { background: var(--painel); color: var(--texto); border: 2px solid var(--destaque); border-radius: .7rem; max-width: min(760px, 96vw); width: 100%; padding: 1rem; }
+  dialog::backdrop { background: rgba(0,0,0,.7); }
+  .ficha { display: grid; grid-template-columns: auto 1fr; gap: 1rem; align-items: start; }
+  .posicoes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .3rem; text-align: center; margin: .4rem 0; }
+  .posicoes div { background: var(--painel2); border-radius: .4rem; padding: .25rem; font-size: .85em; }
+  .passos li { margin: .35rem 0; }
+  .pill { display: inline-block; padding: .05rem .5rem; border-radius: 1rem; background: var(--painel2); border: 1px solid var(--borda); font-size: .85em; }
+  .pill.ok { border-color: var(--ok); } .pill.ruim { border-color: var(--erro); }
+  details > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 700; }
+</style>
+</head>
+<body>
+<a class="pular" href="#conteudo">Pular para o conteúdo</a>
+<header class="topo">
+  <h1>Painel da Liga HubLab RP</h1>
+  <div class="meu-clube">
+    <canvas id="escudo-topo" width="80" height="80" aria-hidden="true"></canvas>
+    <label for="sel-clube" class="linha">Time que estou gerindo
+      <select id="sel-clube"></select>
+    </label>
+  </div>
+  <div class="links">
+    <label for="in-pessoa" class="linha">Você é <input id="in-pessoa" type="text" maxlength="40" size="10" autocomplete="nickname"></label>
+    <a class="botao" href="index.html">Partida 3D</a>
+    <a class="botao" id="link-escudo" href="escudo.html">Escudo</a>
+    <button type="button" id="btn-contraste" aria-pressed="false">Alto contraste</button>
+    <button type="button" id="btn-texto" aria-pressed="false">Letra grande</button>
+  </div>
+</header>
+<nav class="abas" aria-label="Partes do painel" role="tablist" id="abas"></nav>
+<main id="conteudo" tabindex="-1"></main>
+<div id="aviso" role="status" aria-live="polite"></div>
+<dialog id="dlg-jogador" aria-labelledby="dlg-titulo"><div id="dlg-corpo"></div></dialog>
+
+<script src="dados/visual.js"></script>
+<script src="escudos.js"></script>
+<script src="sim.js"></script>
+<script src="dados/times.js"></script>
+<script src="liga.js"></script>
+<script src="arte-clube.js"></script>
+<script src="painel-liga.js"></script>
+</body>
+</html>

@@ -68,7 +68,7 @@ teste('100 jogos sem números quebrados e com placares de futebol', () => {
 teste('fut7 e futsal (5) também rodam', () => {
   for (const n of [5, 7]) {
     const p = Sim.simularCompleta({ casa: TIMES[0], fora: TIMES[1], semente: 9, jogadoresPorTime: n });
-    assert.strictEqual(p.frames[0].length, 5 + n * 4);
+    assert.strictEqual(p.frames[0].length, 5 + n * 4 + 3); // + estado dos 2 goleiros + gandula
   }
 });
 

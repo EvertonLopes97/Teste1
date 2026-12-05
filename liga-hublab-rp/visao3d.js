@@ -77,6 +77,7 @@
     this.placas(g, info);
     if (!hc) this.estadio(g, est, info);
     this.jogadores(g, info);
+    this.gandulas(g, info);
     this.bolaEsombra(g);
     this.atualizarArtes();
     this.montadoCom = (hc ? 'hc' : 'n') + (noite ? 'N' : 'D') + info.n + '|' + info.times[0].sigla;
@@ -843,6 +844,27 @@
   };
 
   // ===================== desenhar um quadro =====================
+  // gandulas atrás das placas: o mais perto joga a bola pro cobrador (o jogo diz qual, no fim de cada quadro)
+  Visao3D.prototype.gandulas = function (g, info) {
+    var T = this.T, self = this; this.listaGandulas = [];
+    if (!info.gandulas) return;
+    var colete = new T.MeshStandardMaterial({ color: this.hc ? 0xffffff : 0xf97316, roughness: 0.7 });
+    var pele = new T.MeshStandardMaterial({ color: 0x8d5524, roughness: 0.8 });
+    var calca = new T.MeshStandardMaterial({ color: 0x111827, roughness: 0.9 });
+    info.gandulas.forEach(function (p) {
+      var gg = new T.Group(); gg.position.set(p[0], 0, p[1]); gg.lookAt(0, 0, 0);
+      var perna = new T.Mesh(new T.CylinderGeometry(0.16, 0.14, 0.85, 8), calca); perna.position.y = 0.43; gg.add(perna);
+      var tronco = new T.Mesh(new T.CylinderGeometry(0.22, 0.2, 0.6, 8), colete); tronco.position.y = 1.15; gg.add(tronco);
+      var cab = new T.Mesh(new T.SphereGeometry(0.13, 10, 8), pele); cab.position.y = 1.6; gg.add(cab);
+      var bracos = [-1, 1].map(function (l) {
+        var om = new T.Group(); om.position.set(l * 0.26, 1.4, 0); gg.add(om);
+        var b = new T.Mesh(new T.CylinderGeometry(0.05, 0.05, 0.55, 6), colete); b.position.y = -0.27; om.add(b);
+        return om;
+      });
+      g.add(gg); self.listaGandulas.push({ g: gg, bracos: bracos, joga: 0 });
+    });
+  };
+
   Visao3D.prototype.desenhar = function (fA, fB, alfa, dt) {
     if (!fB || !this.info) return;
     var T = this.T, n = this.info.n, C = this.C, MW = C.w / 2, MH = C.h / 2, esc = C.w / 105, pref = this.ctx.pref(), calmo = pref.menosMov;
@@ -863,7 +885,25 @@
       J.dir += dd * (1 - Math.exp(-dt * 7));
       J.raiz.rotation.y = J.dir;
       this.animar(J, dt, calmo, i === carregador, i === donoB);
+      if (i === 0 || i === n) { // goleiro: mergulha pro lado da bola e fica caído no canto um instante
+        var est = fB[5 + n * 4 + (i === 0 ? 0 : 1)] || 0, lado = est > 0 ? 1 : est < 0 ? -1 : 0;
+        var alvoRol = Math.abs(est) === 1 ? lado * 1.2 : Math.abs(est) === 2 ? lado * 1.45 : 0;
+        var alvoAlt = Math.abs(est) === 1 ? 0.45 : Math.abs(est) === 2 ? 0.12 : 0;
+        if (calmo) { J.g.rotation.x = alvoRol; J.g.position.y = 0; }
+        else {
+          J.rol = lerp(J.rol || 0, alvoRol, 1 - Math.exp(-dt * (alvoRol ? 14 : 5)));
+          J.alt = lerp(J.alt || 0, alvoAlt, 1 - Math.exp(-dt * 10));
+          J.g.rotation.x = J.rol; J.g.position.y = J.alt;
+        }
+      }
       J.marcador.scale.setScalar(donoB === i || carregador === i ? 1.35 : 1);
+    }
+    // gandula que está jogando a bola levanta os braços
+    var gd = fB[5 + n * 4 + 2];
+    for (var q = 0; this.listaGandulas && q < this.listaGandulas.length; q++) {
+      var G = this.listaGandulas[q], alvoB = gd === q ? -2.6 : 0;
+      G.joga = lerp(G.joga, alvoB, 1 - Math.exp(-dt * 9));
+      G.bracos[0].rotation.x = G.joga; G.bracos[1].rotation.x = G.joga;
     }
     // bola (na mão do cobrador quando ele busca e traz)
     var raio = this.raioBola;
