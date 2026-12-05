@@ -229,6 +229,10 @@
   .previa-fixa { position: sticky; top: 4.2rem; align-self: start; }
   @media (max-width: 860px) { .previa-fixa { position: static; } }
   details.dobra-reserva > summary { font-weight: 700; min-height: 44px; }
+  .mapa-estadio { width: 100%; max-width: 700px; height: auto; border-radius: .6rem; display: block; background: #0b1220; }
+  .abas-estadio { display: flex; flex-wrap: wrap; gap: .4rem; margin: .6rem 0; }
+  .abas-estadio button { min-height: 48px; font-size: 1.05rem; }
+  .abas-estadio button[aria-pressed="true"] { outline: 3px solid var(--foco); background: #1e3a8a; }
   /* nada encavalado: texto quebra, nada passa da tela, o aviso não cobre o fim da página */
   .confronto > div, .botoes > span, .ficha > div, .chip { min-width: 0; overflow-wrap: anywhere; }
   main { padding-bottom: 5rem; }
@@ -288,6 +292,7 @@
 <script src="liga.js"></script>
 <script src="uniformes.js"></script>
 <script src="arte-clube.js"></script>
+<script src="estadio-pecas.js"></script>
 <script src="painel-liga.js"></script>
 </body>
 </html>

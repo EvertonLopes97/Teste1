@@ -230,38 +230,86 @@
     ];
     var matConcreto = new T.MeshStandardMaterial({ color: 0x8a8f98, roughness: 0.9 });
     var mat1 = new T.MeshStandardMaterial({ color: cor1, roughness: 0.6 }), mat2 = new T.MeshStandardMaterial({ color: cor2, roughness: 0.6 });
-    var assentos = []; // onde a torcida senta: {x,y,z,ry}
+    var assentos = []; // onde a torcida senta: {lado, a, h, d} em coordenadas do grupo do lado
     var maiorAltura = 6;
     var self = this;
+    var EP = window.LigaEstadio || null, pecas = EP ? EP.pecasDe(est) : {}, cantos = EP ? EP.cantosDe(est) : {};
+    var vidro = new T.MeshStandardMaterial({ color: 0x7dd3fc, emissive: 0x0c4a6e, emissiveIntensity: 0.5, metalness: 0.5, roughness: 0.15, transparent: true, opacity: 0.85 });
+    var matAco = new T.MeshStandardMaterial({ color: 0xe5e7eb, metalness: 0.7, roughness: 0.3 });
+    // muitas caixas viram poucas peças pra placa de vídeo: uma InstancedMesh por material
+    function Caixas() { this.l = []; }
+    Caixas.prototype.add = function (mat, x, y, z, sx, sy, sz, ry) { this.l.push([mat, x, y, z, sx, sy, sz, ry || 0]); };
+    Caixas.prototype.montar = function (grupo) {
+      var por = new Map();
+      this.l.forEach(function (c) { if (!por.has(c[0])) por.set(c[0], []); por.get(c[0]).push(c); });
+      var geo = new T.BoxGeometry(1, 1, 1), d = new T.Object3D();
+      por.forEach(function (lista, mat) {
+        var im = new T.InstancedMesh(geo, mat, lista.length);
+        lista.forEach(function (c, i) { d.position.set(c[1], c[2], c[3]); d.rotation.set(0, c[7], 0); d.scale.set(c[4], c[5], c[6]); d.updateMatrix(); im.setMatrixAt(i, d.matrix); });
+        im.instanceMatrix.needsUpdate = true; im.receiveShadow = true; im.castShadow = mat !== vidro; grupo.add(im);
+      });
+    };
+    function corFila(f) { return mosaico === 'lisa' ? mat1 : mosaico === 'xadrez' ? (f % 2 ? mat2 : mat1) : (Math.floor(f / 3) % 2 ? mat2 : mat1); }
     lados.forEach(function (L) {
       var nivel = clamp(est[L.k] === undefined ? 1 : est[L.k] | 0, 0, 5);
       if (!nivel) return;
-      var fileiras = 5 + nivel * 4, prof = 0.85, sobe = 0.48;
-      var grupoLado = new T.Group();
-      for (var f = 0; f < fileiras; f++) {
-        var m;
-        if (mosaico === 'lisa') m = mat1;
-        else if (mosaico === 'xadrez') m = f % 2 ? mat2 : mat1;
-        else m = Math.floor(f / 3) % 2 ? mat2 : mat1;
-        var degrau = new T.Mesh(new T.BoxGeometry(L.comp + f * 0.6, sobe, prof), m);
-        degrau.position.set(0, f * sobe + sobe / 2, f * prof);
-        degrau.receiveShadow = true; grupoLado.add(degrau);
-        for (var a = 0; a < L.comp + f * 0.6 - 1; a += 0.62) assentos.push({ lado: L, d: f * prof + 0.15, h: (f + 1) * sobe, a: a - (L.comp + f * 0.6) / 2 + 0.3 });
+      var p = EP ? EP.perfil(pecas[L.k], nivel) : { fileiras: 5 + nivel * 4, sobe: 0.48, prof: 0.85, curva: 0, recuo: 0, extraComp: 0, vao: 0, camarote: false, meio: 1, pontas: 1, arco: false };
+      var prof = p.prof, sobe = p.sobe, comp = L.comp + p.extraComp;
+      var grupoLado = new T.Group(), cx = new Caixas();
+      var nSeg = (p.curva || p.meio !== 1 || p.pontas !== 1) ? 18 : 1;
+      var alturaTopo = 0, fundoMax = 0;
+      for (var sg = 0; sg < nSeg; sg++) {
+        var u0 = -1 + 2 * sg / nSeg, u1 = -1 + 2 * (sg + 1) / nSeg, um = (u0 + u1) / 2;
+        var filas = EP ? EP.fileirasEm(p, um) : p.fileiras;
+        var z0 = p.recuo - (EP ? EP.dobra(p, u0) : 0), z1 = p.recuo - (EP ? EP.dobra(p, u1) : 0);
+        var xA = u0 * comp / 2, xB = u1 * comp / 2, segX = (xA + xB) / 2, segZ = (z0 + z1) / 2;
+        var ry = -Math.atan2(z1 - z0, xB - xA); // gira o pedaço pra seguir a curva
+        var largSeg = Math.hypot(xB - xA, z1 - z0) + 0.15;
+        // nas curvas, os degraus de trás precisam ser mais largos pra não abrir fresta entre um pedaço e outro
+        var giro = 0;
+        if (nSeg > 1 && EP) { var du = 2 / nSeg, zz = function (u) { return p.recuo - EP.dobra(p, Math.max(-1, Math.min(1, u))); };
+          var rA = -Math.atan2(zz(u0) - zz(u0 - du), comp / nSeg), rB = -Math.atan2(zz(u1 + du) - zz(u1), comp / nSeg); giro = Math.abs(rB - rA) / 2; }
+        var rCam = p.vao ? Math.round(filas * 0.55) : (p.camarote ? Math.round(filas * 0.5) : -1);
+        var cs = Math.cos(ry), sn = Math.sin(ry);
+        function noGrupo(lx, lz) { return [segX + lx * cs + lz * sn, segZ - lx * sn + lz * cs]; }
+        var extraY = 0, extraZ = 0;
+        for (var f = 0; f < filas; f++) {
+          if (f === rCam) {
+            var altV = p.vao ? p.vao * 1.4 : sobe * 2.2, fundV = p.vao ? p.vao : 0.4;
+            var q = noGrupo(0, f * prof + extraZ + fundV / 2);
+            cx.add(p.camarote ? vidro : matConcreto, q[0], f * sobe + extraY + altV / 2, q[1], (nSeg === 1 ? comp + f * 0.6 : largSeg), altV, fundV, ry);
+            extraY += altV; extraZ += fundV;
+          }
+          var largF = nSeg === 1 ? comp + f * 0.6 : largSeg + (f * prof + extraZ) * giro * 2;
+          var pq = noGrupo(0, f * prof + extraZ);
+          cx.add(corFila(f), pq[0], f * sobe + extraY + sobe / 2, pq[1], largF, sobe, prof, ry);
+          for (var a = 0.3; a < largF - 0.7; a += 0.62) {
+            var ps = noGrupo(a - largF / 2, f * prof + extraZ + 0.15);
+            assentos.push({ lado: L, d: ps[1], h: (f + 1) * sobe + extraY, a: ps[0] });
+          }
+        }
+        var topo = filas * sobe + extraY, fundo = filas * prof + extraZ;
+        alturaTopo = Math.max(alturaTopo, topo); fundoMax = Math.max(fundoMax, fundo + segZ);
+        var pm = noGrupo(0, fundo + 0.3);
+        cx.add(matConcreto, pm[0], (topo + 1.5) / 2, pm[1], (nSeg === 1 ? comp + filas * 0.6 : largSeg), topo + 1.5, 0.6, ry);
       }
-      var alturaTopo = fileiras * sobe;
+      cx.montar(grupoLado);
       maiorAltura = Math.max(maiorAltura, alturaTopo);
-      var muro = new T.Mesh(new T.BoxGeometry(L.comp + fileiras * 0.6, alturaTopo + 1.5, 0.6), matConcreto);
-      muro.position.set(0, (alturaTopo + 1.5) / 2, fileiras * prof + 0.3); grupoLado.add(muro);
+      // arco de aço por cima
+      if (p.arco) {
+        var arco = new T.Mesh(new T.TorusGeometry(comp / 2, 0.45, 8, 40, Math.PI), matAco);
+        arco.scale.set(1, 0.42, 1); arco.position.set(0, alturaTopo * 0.55, fundoMax * 0.55); arco.castShadow = true; grupoLado.add(arco);
+      }
       // cobertura
       var cob = est.cobertura | 0;
       if (cob > 0) {
-        var largCob = fileiras * prof * (0.45 + cob * 0.2);
-        var teto = new T.Mesh(new T.BoxGeometry(L.comp + fileiras * 0.6 + 2, 0.25, largCob),
+        var largCob = fundoMax * (0.45 + cob * 0.2);
+        var teto = new T.Mesh(new T.BoxGeometry(comp + p.fileiras * 0.6 + 2, 0.25, largCob),
                               new T.MeshStandardMaterial({ color: 0xd9dde3, roughness: 0.4, metalness: 0.4, transparent: true, opacity: 0.92 }));
-        teto.position.set(0, alturaTopo + 4.5, fileiras * prof - largCob / 2 + 0.5); teto.rotation.x = -0.08; teto.castShadow = true; grupoLado.add(teto);
+        teto.position.set(0, alturaTopo + 4.5, fundoMax - largCob / 2 + 0.5); teto.rotation.x = -0.08; teto.castShadow = true; grupoLado.add(teto);
         for (var c = -1; c <= 1; c += 2) {
           var pil = new T.Mesh(new T.CylinderGeometry(0.25, 0.3, alturaTopo + 5, 8), matConcreto);
-          pil.position.set(c * (L.comp / 2), (alturaTopo + 5) / 2, fileiras * prof + 0.3); grupoLado.add(pil);
+          pil.position.set(c * (comp / 2), (alturaTopo + 5) / 2, fundoMax + 0.3); grupoLado.add(pil);
         }
       }
       // posição: a frente da arquibancada olha pro campo
@@ -270,6 +318,53 @@
       L.grupo = grupoLado;
       g.add(grupoLado);
     });
+    // cantos: ligam uma arquibancada na outra
+    if (EP) {
+      var porK = {}; lados.forEach(function (L) { porK[L.k] = L; });
+      var sinais = { ne: [1, 1], no: [1, -1], se: [-1, 1], so: [-1, -1] };
+      Object.keys(sinais).forEach(function (k) {
+        var t = cantos[k]; if (t === 'aberto') return;
+        var sx = sinais[k][0], sz = sinais[k][1], la = EP.CANTOS_LADO[k];
+        var niv = Math.min(clamp(est[la[0]] === undefined ? 1 : est[la[0]] | 0, 0, 5), clamp(est[la[1]] === undefined ? 1 : est[la[1]] | 0, 0, 5));
+        var px = sx * (MW + self.fundoGol + 5), pz = sz * (MH + 6.5);
+        var grupoC = new T.Group(), cc = new Caixas(), Lc = { k: 'canto', grupo: grupoC };
+        if ((t === 'reto' || t === 'curvo') && niv) {
+          var fil = 5 + niv * 4, pr = 0.85, sb = 0.48;
+          for (var f = 0; f < fil; f++) {
+            var r = f * pr + pr / 2 + 0.5, y = f * sb + sb / 2;
+            if (t === 'reto') {
+              cc.add(corFila(f), px + sx * r / 2, y, pz + sz * r, r, sb, pr, 0);
+              cc.add(corFila(f), px + sx * r, y, pz + sz * r / 2, pr, sb, r, 0);
+              for (var a = 0.3; a < r; a += 0.62) {
+                assentos.push({ lado: Lc, a: px + sx * a, h: (f + 1) * sb, d: pz + sz * (r + 0.15) });
+                assentos.push({ lado: Lc, a: px + sx * (r + 0.15), h: (f + 1) * sb, d: pz + sz * a });
+              }
+            } else {
+              var nArc = Math.max(3, Math.round(r * 1.2));
+              for (var i = 0; i < nArc; i++) {
+                var th = (i + 0.5) / nArc * Math.PI / 2, ax = Math.cos(th) * r, az = Math.sin(th) * r;
+                var larg = r * Math.PI / 2 / nArc + 0.12;
+                cc.add(corFila(f), px + sx * ax, y, pz + sz * az, larg, sb, pr, -Math.atan2(sz * Math.cos(th), -sx * Math.sin(th)));
+                if (i % 2 === 0) assentos.push({ lado: Lc, a: px + sx * ax, h: (f + 1) * sb, d: pz + sz * az });
+              }
+            }
+          }
+          maiorAltura = Math.max(maiorAltura, fil * sb);
+        } else if (t === 'torre') {
+          var alt = 26;
+          cc.add(matConcreto, px + sx * 4, alt / 2, pz + sz * 4, 2.2, alt, 2.2, 0);
+          cc.add(matAco, px + sx * 4, alt + 0.6, pz + sz * 4, 5, 1.2, 5, Math.PI / 4);
+        } else if (t === 'placar') {
+          var cv = document.createElement('canvas'); cv.width = 256; cv.height = 96; var x2 = cv.getContext('2d');
+          x2.fillStyle = '#0b0f19'; x2.fillRect(0, 0, 256, 96); x2.fillStyle = '#fbbf24'; x2.font = 'bold 34px system-ui, sans-serif'; x2.textAlign = 'center'; x2.textBaseline = 'middle';
+          x2.fillText((info.times[0].sigla || 'CASA') + '  x  ' + (info.times[1].sigla || 'FORA'), 128, 48);
+          var tela = new T.Mesh(new T.PlaneGeometry(9, 3.4), new T.MeshBasicMaterial({ map: self.texturaCanvas ? self.texturaCanvas(cv) : null, side: T.DoubleSide }));
+          tela.position.set(px + sx * 5, 9, pz + sz * 5); tela.lookAt(0, 6, 0); grupoC.add(tela);
+          cc.add(matConcreto, px + sx * 5 - 3, 3.8, pz + sz * 5, 0.4, 7.6, 0.4, 0); cc.add(matConcreto, px + sx * 5 + 3, 3.8, pz + sz * 5, 0.4, 7.6, 0.4, 0);
+        }
+        cc.montar(grupoC); g.add(grupoC);
+      });
+    }
     this.alturaEstadio = maiorAltura;
     this.torcida(g, assentos, info, est);
     this.refletores(g, est, maiorAltura);

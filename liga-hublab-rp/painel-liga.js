@@ -1029,12 +1029,68 @@
         o.custo > 0 ? botao('Melhorar (' + dinheiro(o.custo) + ')', function () { acao(G.melhorarEstadio(liga, c.sigla, o.setor), 'Obra feita.'); }, '', { disabled: !pode }) : h('span', { class: 'pill ok' }, 'no máximo')));
     });
     m.appendChild(cartao('Obras', ul));
-    var nome = entrada('text', e.nome, { maxlength: 40 }), c1 = entrada('color', e.corAssento || c.cores.primaria), c2 = entrada('color', e.corAssento2 || c.cores.secundaria);
+    var EP = window.LigaEstadio;
+    var nome = entrada('text', e.nome, { maxlength: 40 }), c1 = corVisual(e.corAssento || c.cores.primaria), c2 = corVisual(e.corAssento2 || c.cores.secundaria);
     var mos = selecao([['lisa', 'Lisa'], ['listras', 'Listras'], ['xadrez', 'Xadrez'], ['sigla', 'Sigla do time']], e.mosaico || 'lisa');
     var band = selecao([[0, 'Nenhuma'], [1, '1'], [2, '2'], [3, '3']], e.bandeiras || 0);
+    var rasc = { pecas: EP ? EP.pecasDe(e) : {}, cantos: EP ? EP.cantosDe(e) : {} };
+    function salvarTudo() {
+      acao(G.personalizarEstadio(liga, c.sigla, { nome: nome.value, corAssento: c1.value, corAssento2: c2.value, mosaico: mos.value, bandeiras: +band.value,
+        pecas: rasc.pecas, cantos: rasc.cantos }), 'Estádio salvo. Aparece no jogo 3D.');
+    }
+    if (EP) {
+      var parte = 'leste';
+      var mapa = h('canvas', { width: 700, height: 540, class: 'mapa-estadio', role: 'img', 'aria-label': 'Desenho do estádio visto de cima' });
+      var descMapa = h('p', { class: 'dica', 'aria-live': 'polite' });
+      function estRasc() { return Object.assign({}, e, { pecas: rasc.pecas, cantos: rasc.cantos, corAssento: c1.value, corAssento2: c2.value }); }
+      function desenharMapa() {
+        try { EP.desenharMapa(mapa.getContext('2d'), mapa.width, mapa.height, estRasc(), { destaque: parte === 'cantos' ? null : parte }); } catch (er) { /* sem canvas */ }
+        var nomes = {}; EP.FORMAS.forEach(function (f) { nomes[f.id] = f.nome; }); var nc = {}; EP.CANTOS.forEach(function (f) { nc[f.id] = f.nome; });
+        descMapa.textContent = EP.LADOS.map(function (l) { return l.charAt(0).toUpperCase() + l.slice(1) + ': ' + nomes[rasc.pecas[l]] + ' (nível ' + (e[l] | 0) + ')'; }).join('. ') +
+          '. Cantos: ' + Object.keys(EP.CANTOS_LADO).map(function (k) { return nc[rasc.cantos[k]]; }).join(', ') + '.';
+      }
+      var abas = h('div', { class: 'abas-estadio', role: 'group', 'aria-label': 'Qual parte do estádio' });
+      var area = h('div', {});
+      function mostrar() {
+        abas.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.parte === parte ? 'true' : 'false'); });
+        area.innerHTML = '';
+        if (parte !== 'cantos') {
+          var nivel = e[parte] | 0, nomesF = {}, descF = {}; EP.FORMAS.forEach(function (f) { nomesF[f.id] = f.nome; descF[f.id] = f.desc; });
+          var info = h('p', { class: 'dica' });
+          var esc = escolhaVisual(EP.FORMAS.map(function (f) { return f.id; }), rasc.pecas[parte], nomesF,
+            function (ctx, w, hh, id) { EP.miniatura(ctx, w, hh, id, Math.max(1, nivel), c1.value, c2.value); }, 'Formato da arquibancada ' + parte, 96);
+          function dizer() { info.textContent = nomesF[esc.value] + ': ' + descF[esc.value] + (nivel ? '' : ' Esse lado ainda está no nível 0: faça a obra pra ele aparecer.'); }
+          esc.addEventListener('change', function () { rasc.pecas[parte] = esc.value; dizer(); desenharMapa(); });
+          dizer();
+          area.appendChild(h('h4', {}, EP.NOMES_LADO[parte] + ', nível ' + nivel));
+          area.appendChild(esc); area.appendChild(info);
+        } else {
+          var nomesC = {}; EP.CANTOS.forEach(function (f) { nomesC[f.id] = f.nome; });
+          var idsC = EP.CANTOS.map(function (f) { return f.id; }), primeiro = null;
+          Object.keys(EP.CANTOS_LADO).forEach(function (k) {
+            var ec = escolhaVisual(idsC, rasc.cantos[k], nomesC, function (ctx, w, hh, id) { EP.miniaturaCanto(ctx, w, hh, id, c1.value); }, 'Canto ' + EP.NOMES_CANTO[k], 72);
+            ec.addEventListener('change', function () { rasc.cantos[k] = ec.value; desenharMapa(); });
+            if (!primeiro) primeiro = ec;
+            area.appendChild(h('h4', {}, 'Canto ' + EP.NOMES_CANTO[k])); area.appendChild(ec);
+          });
+          area.appendChild(h('div', { class: 'botoes' }, botao('Usar o do primeiro canto nos 4', function () {
+            Object.keys(EP.CANTOS_LADO).forEach(function (k) { rasc.cantos[k] = primeiro.value; }); mostrar(); desenharMapa();
+          })));
+        }
+      }
+      EP.LADOS.concat(['cantos']).forEach(function (l) {
+        abas.appendChild(h('button', { type: 'button', 'data-parte': l, onclick: function () { parte = l; mostrar(); desenharMapa(); } }, l === 'cantos' ? 'Cantos' : l.charAt(0).toUpperCase() + l.slice(1)));
+      });
+      [c1, c2].forEach(function (x) { x.addEventListener('change', function () { desenharMapa(); mostrar(); }); });
+      mostrar(); desenharMapa();
+      m.appendChild(cartao('Montar o estádio por peças (de graça)',
+        h('p', { class: 'dica' }, 'Escolha o formato de cada arquibancada e dos cantos, que vão se encaixando no desenho. O nível de cada lado (obras) dá o tamanho; o formato muda o desenho, em todo nível.'),
+        h('div', { class: 'previa-fixa' }, mapa), descMapa, abas, area,
+        h('div', { class: 'botoes' }, botao('Salvar estádio', salvarTudo, 'principal'))));
+    }
     m.appendChild(cartao('Deixar com a cara do time (de graça)',
       h('div', { class: 'campos' }, campo('Nome do estádio', nome), campo('Cor das cadeiras', c1), campo('Segunda cor', c2), campo('Mosaico', mos), campo('Bandeirões', band)),
-      botao('Salvar estádio', function () { acao(G.personalizarEstadio(liga, c.sigla, { nome: nome.value, corAssento: c1.value, corAssento2: c2.value, mosaico: mos.value, bandeiras: +band.value }), 'Estádio salvo. Aparece no jogo 3D.'); }, 'principal')));
+      botao('Salvar estádio', salvarTudo, 'principal')));
   }
 
   // =================== CLUBE: dados, uniforme, bandeira e camisa da torcida ===================

@@ -51,8 +51,12 @@
     return { nome: nome || 'Estádio Municipal', nivel: 1, norte: 1, sul: 1, leste: 1, oeste: 1, cobertura: 0, iluminacao: 1,
              telao: 0, camarote: 0, gramado: 1, loja: 0,
              corAssento: (cores && cores.primaria) || '#1d4ed8', corAssento2: (cores && cores.secundaria) || '#ffffff',
-             mosaico: 'listras', bandeiras: 1 };
+             mosaico: 'listras', bandeiras: 1,
+             pecas: { norte: 'reta', sul: 'reta', leste: 'reta', oeste: 'reta' }, cantos: { ne: 'aberto', no: 'aberto', se: 'aberto', so: 'aberto' } };
   }
+  // estádio por peças (desenho em estadio-pecas.js): o formato é só visual, a capacidade continua vindo do nível
+  var FORMAS_ESTADIO = ['reta', 'curva', 'ferradura', 'ingreme', 'baixaLarga', 'doisAneis', 'camarote', 'centroAlto', 'pontasAltas', 'arco'];
+  var CANTOS_ESTADIO = ['aberto', 'reto', 'curvo', 'torre', 'placar'];
   function capacidade(e) {
     var c = 0;
     ['norte', 'sul', 'leste', 'oeste'].forEach(function (s) { c += SETORES[s].lugares[clamp(e[s] | 0, 0, 5)]; });
@@ -235,6 +239,7 @@
     var est = { nome: e.nome, nivel: nivelEstadio(e), capacidade: capacidade(e) };
     for (var s in SETORES) est[s] = e[s] | 0;
     est.corAssento = e.corAssento; est.corAssento2 = e.corAssento2; est.mosaico = e.mosaico; est.bandeiras = e.bandeiras;
+    est.pecas = clone(e.pecas || {}); est.cantos = clone(e.cantos || {});
     return { nome: c.nome, sigla: c.sigla, cidade: c.cidade, estado: c.estado, cores: c.cores, uniforme: c.uniforme, insta: c.insta,
              formacao: c.formacao, jogadores: jogs, titulares: c.titulares.slice(), slotsFixos: !!c.slotsFixos, estadio: est,
              mentalidade: c.tatica.mentalidade, pressao: c.tatica.pressao, estiloPasse: c.tatica.estiloPasse, linha: c.tatica.linha };
@@ -375,6 +380,14 @@
     if (cor.test(p.corAssento2 || '')) e.corAssento2 = p.corAssento2;
     if (['lisa', 'listras', 'xadrez', 'sigla'].indexOf(p.mosaico) >= 0) e.mosaico = p.mosaico;
     if (p.bandeiras !== undefined) e.bandeiras = clamp(p.bandeiras | 0, 0, 3);
+    if (p.pecas && typeof p.pecas === 'object') {
+      e.pecas = e.pecas || {};
+      ['norte', 'sul', 'leste', 'oeste'].forEach(function (l) { if (FORMAS_ESTADIO.indexOf(p.pecas[l]) >= 0) e.pecas[l] = p.pecas[l]; });
+    }
+    if (p.cantos && typeof p.cantos === 'object') {
+      e.cantos = e.cantos || {};
+      ['ne', 'no', 'se', 'so'].forEach(function (k) { if (CANTOS_ESTADIO.indexOf(p.cantos[k]) >= 0) e.cantos[k] = p.cantos[k]; });
+    }
     return { ok: true, estadio: clone(e) };
   }
   function comprarLivre(liga, sigla, id) {
