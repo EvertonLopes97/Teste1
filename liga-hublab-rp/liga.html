@@ -177,6 +177,61 @@
     .avatar-previa { width: 96px; height: 96px; flex: none; }
     .avatar-lado .ajuda:last-child, .avatar-desc { display: none; }
   }
+  /* ---- tabela de classificação, jogos em linha e ranking de jogadores (05/12) ---- */
+  table.classificacao { font-variant-numeric: tabular-nums; }
+  table.classificacao thead th { position: sticky; top: 0; background: var(--painel); z-index: 1; text-transform: uppercase; font-size: .78em; letter-spacing: .04em; }
+  table.classificacao td, table.classificacao th { padding: .45rem .5rem; }
+  table.classificacao tbody tr:nth-child(odd) td, table.classificacao tbody tr:nth-child(odd) th { background: rgba(255,255,255,.025); }
+  table.classificacao th.time-col { font-weight: 600; color: var(--texto); font-size: 1em; }
+  .time-cel { display: flex; align-items: center; gap: .55rem; min-width: 0; }
+  .time-cel canvas { width: 30px; height: 30px; flex: none; }
+  .time-cel small { display: block; color: var(--texto2); font-size: .78em; }
+  .nome-time { overflow-wrap: anywhere; }
+  .pos-n { display: inline-flex; align-items: center; justify-content: center; width: 1.9rem; height: 1.9rem; border-radius: 50%; background: var(--painel2); font-weight: 800; }
+  tr.lider .pos-n { background: var(--destaque); color: #000; }
+  tr.lider td:first-child { box-shadow: inset 4px 0 0 var(--destaque); }
+  tr.meu td:first-child { box-shadow: inset 4px 0 0 var(--ok); }
+  td.pts { font-weight: 900; font-size: 1.12em; color: var(--destaque); }
+  .forma { display: inline-flex; gap: .2rem; }
+  .forma span[class^="f-"] { width: 1.35rem; height: 1.35rem; border-radius: .3rem; display: inline-flex; align-items: center; justify-content: center; font-size: .72em; font-weight: 800; color: #000; }
+  .forma .f-V { background: var(--ok); } .forma .f-E { background: #94a3b8; } .forma .f-D { background: #f87171; }
+  body.alto-contraste .forma span[class^="f-"] { background: #fff; color: #000; }
+  .jogos-lista { display: flex; flex-direction: column; gap: .45rem; }
+  .linha-jogo { display: grid; grid-template-columns: 2.4rem minmax(0, 1fr) 5.5rem minmax(0, 1fr) auto; align-items: center; gap: .5rem; background: var(--painel2); border-radius: .55rem; padding: .45rem .6rem; }
+  .linha-jogo .rod { color: var(--texto2); font-size: .85em; font-weight: 700; }
+  .linha-jogo .lado { display: flex; align-items: center; gap: .45rem; min-width: 0; font-weight: 700; }
+  .linha-jogo .lado.casa { justify-content: flex-end; text-align: right; }
+  .linha-jogo canvas { width: 30px; height: 30px; flex: none; }
+  .linha-jogo .placar { text-align: center; font-size: 1.25em; font-weight: 900; color: var(--destaque); }
+  .linha-jogo .hora { text-align: center; font-size: .85em; color: var(--texto2); }
+  .linha-jogo .botao { justify-self: end; }
+  .grade-rank { display: grid; gap: .8rem; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); align-items: start; }
+  ol.ranking { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .3rem; }
+  ol.ranking li { display: grid; grid-template-columns: 2.1rem 28px minmax(0, 1fr) auto; align-items: center; gap: .5rem; padding: .3rem .2rem; border-bottom: 1px solid var(--borda); }
+  ol.ranking li:first-child .pos-n { background: var(--destaque); color: #000; }
+  ol.ranking canvas { width: 28px; height: 28px; }
+  ol.ranking .quem small { display: block; color: var(--texto2); font-size: .8em; }
+  ol.ranking .valor { font-weight: 900; font-size: 1.15em; white-space: nowrap; }
+  /* nada encavalado: texto quebra, nada passa da tela, o aviso não cobre o fim da página */
+  .confronto > div, .botoes > span, .ficha > div, .chip { min-width: 0; overflow-wrap: anywhere; }
+  main { padding-bottom: 5rem; }
+  .cartao, .hero { min-width: 0; overflow-wrap: anywhere; }
+  @media (max-width: 700px) {
+    .opc { display: none; }
+    table.classificacao td, table.classificacao th { padding: .35rem .3rem; }
+    .linha-jogo { grid-template-columns: minmax(0, 1fr) 4.6rem minmax(0, 1fr); }
+    .linha-jogo .rod { display: none; }
+    .linha-jogo .botao { grid-column: 1 / -1; justify-self: stretch; justify-content: center; }
+    .linha-jogo .lado { flex-direction: column; gap: .15rem; font-size: .88em; }
+    .linha-jogo .lado.casa { flex-direction: column-reverse; align-items: center; text-align: center; }
+    .linha-jogo .lado.fora { align-items: center; text-align: center; }
+    .ficha { grid-template-columns: 1fr; }
+    .campinho .lugar { width: 4.8rem; font-size: .7em; } .campinho .lugar .nome { max-width: 4.5rem; }
+  }
+  @media (max-width: 420px) {
+    .botao-jog { width: 3.6rem; } .botao-jog .disco { width: 2.1rem; height: 2.1rem; font-size: .85em; } .botao-jog .nome { font-size: .62em; max-width: 3.6rem; }
+    .botao-jog .ovr { display: none; }
+  }
 </style>
 </head>
 <body>

@@ -15,7 +15,7 @@
   var NOME_ENC = { natural: 'posição dele', aprendida: 'aprendeu no treino', parecida: 'posição parecida', fora: 'fora de posição', gol: 'fora de posição (gol)' };
   // cada perfil vê só os botões dele; a gestão da liga é só de quem organiza
   var NOMES_ABAS = { inicio: 'Início', elenco: 'Escalação', treino: 'Treino', mercado: 'Mercado', jogos: 'Jogos', estadio: 'Estádio',
-                     clube: 'Clube', jogador: 'Meu jogador', treinador: 'Dono e caixa', gestao: 'Gestão da liga', ajuda: 'Ajuda' };
+                     clube: 'Clube', jogador: 'Meu jogador', treinador: 'Dono e caixa', gestao: 'Gestão da liga', ajuda: 'Ajuda', jogadores: 'Jogadores' };
   var ABAS = [];
   var liga, pref, abaAtual = 'inicio', lugarEscolhido = -1;
   var CHAVE_CODIGO = 'ligaHubLab.codigo', servidor = null, precisaCodigo = false, temAoVivo = false; // servidor: { pessoa, admin } quando a liga mora no servidor do bot
@@ -91,6 +91,8 @@
   function carregar() {
     try { liga = JSON.parse(localStorage.getItem(CHAVE) || 'null'); } catch (e) { liga = null; }
     if (!liga || !liga.clubes || !liga.ordem) { liga = G.criarLiga({}); liga.novaNoPainel = true; salvar(); }
+    // jogo cujo horário já passou entra na tabela sozinho (no servidor, quem fecha é o servidor)
+    else if (G.fecharVencidos && G.fecharVencidos(liga) > 0) salvar();
     try { pref = JSON.parse(localStorage.getItem(CHAVE_PREF) || '{}') || {}; } catch (e) { pref = {}; }
     if (!pref.sigla || !liga.clubes[pref.sigla]) pref.sigla = liga.ordem[0];
   }
@@ -186,10 +188,11 @@
   // ---------- cabeçalho ----------
   function souAdmin() { if (servidor) return !!servidor.admin; return !liga.organizador || liga.organizador === pessoa(); }
   function abasDoPerfil() {
-    var l = pref.modo === 'sozinho' ? ['inicio', 'jogador', 'jogos']
-      : pref.modo === 'assistir' ? ['inicio', 'jogos']
-      : ['inicio', 'elenco', 'treino', 'mercado', 'jogos', 'clube', 'estadio', 'treinador'];
-    if (souAdmin()) l.push('gestao');
+    // quem só assiste: só a liga (jogos, tabela e jogadores) e o 3D; quem joga sozinho: o jogador dele e a liga; dono de time: o time todo
+    var l = pref.modo === 'sozinho' ? ['inicio', 'jogador', 'jogos', 'jogadores']
+      : pref.modo === 'assistir' ? ['inicio', 'jogos', 'jogadores']
+      : ['inicio', 'elenco', 'treino', 'mercado', 'jogos', 'jogadores', 'clube', 'estadio', 'treinador'];
+    if (souAdmin() && pref.modo !== 'assistir') l.push('gestao');
     return l;
   }
   function clubesDoSeletor() {
@@ -236,7 +239,7 @@
     main.setAttribute('aria-labelledby', abaAtual === 'ajuda' ? '' : 'aba-' + abaAtual);
     var f = TELAS[abaAtual] || TELAS.inicio;
     f(main);
-    if (abaAtual !== 'inicio' && abaAtual !== 'elenco') dobrar(main);
+    if (['inicio', 'elenco', 'jogos', 'jogadores'].indexOf(abaAtual) < 0) dobrar(main);
   }
   // deixa aberta só a primeira parte de cada aba; o resto vira botão que abre (pra caber na tela sem rolar)
   function dobrar(main) {
@@ -306,7 +309,7 @@
   function trocarPerfil() { pref.entrou = false; pref.passoEntrada = 3; salvarPref(); $('menu').open = false; render(); }
 
   // =================== INÍCIO (limpo, estilo telão) ===================
-  var ICONES = { elenco: '⚽', treino: '🏋', mercado: '💰', jogos: '📅', clube: '🛡', estadio: '🏟', treinador: '💼', jogador: '👤', gestao: '⚙' };
+  var ICONES = { elenco: '⚽', treino: '🏋', mercado: '💰', jogos: '📅', jogadores: '🥇', clube: '🛡', estadio: '🏟', treinador: '💼', jogador: '👤', gestao: '⚙' };
   function escudoCanvas(sigla, tam) {
     var c = liga.clubes[sigla], cv = h('canvas', { width: tam || 96, height: tam || 96, 'aria-hidden': 'true' }), ctx = cv.getContext('2d');
     if (!(ESC && ESC.desenharDoTime(ctx, cv.width, sigla)) && V && c) V.desenharEscudo(ctx, cv.width, c.cores, sigla);
@@ -319,7 +322,12 @@
       h('div', { class: 'x', 'aria-hidden': 'true' }, j.placar ? j.placar[0] + ' x ' + j.placar[1] : 'x'),
       h('div', {}, escudoCanvas(j.fora), h('div', { class: 'time' }, fora.sigla), h('div', { class: 'ajuda' }, fora.nome)));
   }
-  function botaoAssistir(j, cls) { return h('a', { class: 'botao ' + (cls || ''), href: 'index.html?ligaJogo=' + encodeURIComponent(j.id) }, 'Assistir em 3D'); }
+  // o botão diz o que vai acontecer: esperar o horário, entrar ao vivo ou ver a reprise
+  function botaoAssistir(j, cls) {
+    var est = G.estadoHorario ? G.estadoHorario(liga, j) : (j.placar ? 'encerrado' : 'livre');
+    var txt = est === 'aovivo' ? '🔴 Ao vivo agora' : est === 'encerrado' ? 'Ver a reprise' : est === 'antes' ? 'Assistir (começa ' + G.horaLocal(j.inicio, liga.config.fuso) + ')' : 'Assistir em 3D';
+    return h('a', { class: 'botao ' + (est === 'aovivo' ? 'principal ' : '') + (cls || ''), href: 'index.html?ligaJogo=' + encodeURIComponent(j.id) }, txt);
+  }
   function telaInicio(m) {
     var modo = pref.modo || 'time';
     var nots = (liga.noticias || []).slice(-10).reverse();
@@ -348,8 +356,7 @@
     if (prox) {
       hero.appendChild(confronto(prox));
       hero.appendChild(h('p', { style: 'text-align:center;margin:0' }, G.horaLocal(prox.inicio, liga.config.fuso)));
-      hero.appendChild(h('div', { class: 'botoes', style: 'justify-content:center' }, botaoAssistir(prox, 'principal'),
-        souAdmin() ? botao('Simular agora', function () { simular(prox.id); }) : null));
+      hero.appendChild(h('div', { class: 'botoes', style: 'justify-content:center' }, botaoAssistir(prox, 'principal')));
     }
     hero.appendChild(h('div', { class: 'chips' },
       h('span', { class: 'chip' }, h('b', {}, pos + 'º'), ' lugar'), h('span', { class: 'chip' }, h('b', {}, String(tab[pos - 1].pts)), ' pontos'),
@@ -381,7 +388,7 @@
     var prox = G.proximaRodada(liga);
     var hero = h('section', { class: 'hero', 'aria-labelledby': 't-hero' }, h('p', { class: 'rotulo', id: 't-hero' }, prox.length ? 'Rodada ' + prox[0].rodada : 'Temporada encerrada'));
     if (temAoVivo) hero.appendChild(h('a', { class: 'botao principal grande', href: 'assistir' }, '🔴 Ver o jogo ao vivo'));
-    prox.slice(0, 4).forEach(function (j) { hero.appendChild(confronto(j)); hero.appendChild(h('div', { class: 'botoes', style: 'justify-content:center' }, h('span', { class: 'ajuda' }, G.horaLocal(j.inicio, liga.config.fuso)), j.placar ? null : botaoAssistir(j))); });
+    prox.slice(0, 4).forEach(function (j) { hero.appendChild(confronto(j)); hero.appendChild(h('div', { class: 'botoes', style: 'justify-content:center' }, h('span', { class: 'ajuda' }, G.horaLocal(j.inicio, liga.config.fuso)), botaoAssistir(j))); });
     var tab = G.tabela(liga).slice(0, 3);
     hero.appendChild(h('div', { class: 'chips' }, tab.map(function (t, i) { return h('span', { class: 'chip' }, h('b', {}, (i + 1) + 'º'), ' ' + t.nome + ', ' + t.pts + ' pts'); })));
     pilha.appendChild(hero);
@@ -516,18 +523,6 @@
     if (!algo) { if (soSeTiver) return null; box.appendChild(h('p', {}, 'Nada esperando por você agora.')); }
     return box;
   }
-  function soAdmin() {
-    if (!servidor || servidor.admin) return false;
-    aviso('Quem simula é quem organiza a liga, ou o próprio servidor no horário do jogo.', true); return true;
-  }
-  function simular(id) {
-    if (soAdmin()) return;
-    var r = G.simularJogo(liga, id);
-    if (!r.ok) return aviso(r.erro, true);
-    salvar(); render();
-    var j = r.jogo; aviso('Fim de jogo: ' + j.casa + ' ' + r.placar[0] + ' x ' + r.placar[1] + ' ' + j.fora + '.');
-  }
-
   // =================== ELENCO E ESCALAÇÃO ===================
   // escalação estilo futebol de botão: arraste o botão (ou toque num e depois no outro) pra trocar; banco do lado
   var selEsc = null; // { tipo: 'lugar'|'reserva', i|id }
@@ -874,30 +869,82 @@
     var c = clube();
     m.appendChild(h('h2', {}, 'Jogos e tabela'));
     if (pref.modo !== 'time') c = { sigla: '', nome: '' };
-    var tb = h('tbody', {});
-    G.tabela(liga).forEach(function (t, i) {
-      tb.appendChild(h('tr', { class: t.sigla === c.sigla ? 'meu' : '' }, h('td', { class: 'num' }, (i + 1) + 'º'), h('td', {}, t.nome),
-        h('td', { class: 'num' }, String(t.pts)), h('td', { class: 'num' }, String(t.j)), h('td', { class: 'num' }, String(t.v)), h('td', { class: 'num' }, String(t.e)),
-        h('td', { class: 'num' }, String(t.d)), h('td', { class: 'num' }, t.gp + ':' + t.gc), h('td', { class: 'num' }, (t.sg > 0 ? '+' : '') + t.sg)));
-    });
-    m.appendChild(cartao('Tabela', h('div', { class: 'tabela-rolagem' }, h('table', {}, h('caption', { class: 'sr-only' }, 'Classificação'),
-      h('thead', {}, h('tr', {}, ['#', 'Time', 'Pts', 'J', 'V', 'E', 'D', 'Gols', 'SG'].map(function (x, i) { return h('th', { class: i === 1 ? '' : 'num', scope: 'col' }, x); }))), tb))));
+    m.appendChild(cartaoTabela(c.sigla));
     var prox = G.proximaRodada(liga);
     if (prox.length) {
-      var ul = h('ul', {});
-      prox.forEach(function (j) {
-        ul.appendChild(h('li', { class: 'botoes' }, h('span', {}, j.casa + ' x ' + j.fora + ', ' + G.horaLocal(j.inicio, liga.config.fuso)),
-          j.placar ? h('strong', {}, j.placar[0] + ' x ' + j.placar[1]) : h('a', { class: 'botao', href: 'index.html?ligaJogo=' + encodeURIComponent(j.id) }, 'Assistir em 3D')));
-      });
-      m.appendChild(cartao('Rodada ' + prox[0].rodada, temAoVivo ? h('p', {}, h('a', { class: 'botao principal', href: 'assistir' }, '🔴 Ao vivo agora')) : null, ul));
+      var lista = h('div', { class: 'jogos-lista' });
+      prox.forEach(function (j) { lista.appendChild(linhaJogo(j)); });
+      m.appendChild(cartao('Rodada ' + prox[0].rodada, temAoVivo ? h('p', {}, h('a', { class: 'botao principal', href: 'assistir' }, '🔴 Ao vivo agora')) : null, lista,
+        h('p', { class: 'ajuda' }, 'Jogo da liga passa no horário, ao vivo, sem acelerar nem pular. Depois que acaba, a reprise pode acelerar.')));
+    }
+    var feitos = liga.jogos.filter(function (j) { return j.placar; });
+    if (feitos.length) {
+      var ult = feitos[feitos.length - 1].rodada, l2 = h('div', { class: 'jogos-lista' });
+      feitos.filter(function (j) { return j.rodada === ult; }).forEach(function (j) { l2.appendChild(linhaJogo(j)); });
+      m.appendChild(cartao('Resultados da rodada ' + ult, l2));
     }
     // calendário do meu time
-    var cal = h('tbody', {});
-    liga.jogos.filter(function (j) { return j.casa === c.sigla || j.fora === c.sigla; }).forEach(function (j) {
-      cal.appendChild(h('tr', {}, h('td', { class: 'num' }, String(j.rodada)), h('td', {}, G.horaLocal(j.inicio, liga.config.fuso)),
-        h('td', {}, j.casa + ' x ' + j.fora), h('td', {}, j.placar ? j.placar[0] + ' x ' + j.placar[1] : '-')));
+    if (c.sigla) {
+      var cal = h('div', { class: 'jogos-lista' });
+      liga.jogos.filter(function (j) { return j.casa === c.sigla || j.fora === c.sigla; }).forEach(function (j) { cal.appendChild(linhaJogo(j)); });
+      m.appendChild(cartao('Calendário do ' + c.nome, cal));
+    }
+  }
+  // um jogo numa linha: escudo, sigla, placar (ou horário), sigla, escudo e o botão
+  function linhaJogo(j) {
+    var casa = liga.clubes[j.casa], fora = liga.clubes[j.fora];
+    var meio = j.placar ? h('strong', { class: 'placar' }, j.placar[0] + ' x ' + j.placar[1]) : h('span', { class: 'hora' }, G.horaLocal(j.inicio, liga.config.fuso));
+    return h('div', { class: 'linha-jogo', role: 'group', 'aria-label': 'Rodada ' + j.rodada + ': ' + casa.nome + (j.placar ? ' ' + j.placar[0] + ' x ' + j.placar[1] + ' ' : ' contra ') + fora.nome },
+      h('span', { class: 'rod' }, 'R' + j.rodada),
+      h('span', { class: 'lado casa' }, h('span', { class: 'nome-time' }, casa.nome), escudoCanvas(j.casa, 48)),
+      meio,
+      h('span', { class: 'lado fora' }, escudoCanvas(j.fora, 48), h('span', { class: 'nome-time' }, fora.nome)),
+      botaoAssistir(j));
+  }
+  // tabela de classificação: posição, escudo, pontos em destaque, últimos 5 jogos
+  function cartaoTabela(minha) {
+    var tb = h('tbody', {}), tab = G.tabela(liga);
+    tab.forEach(function (t, i) {
+      var forma = h('span', { class: 'forma', 'aria-label': t.forma.length ? 'Últimos jogos: ' + t.forma.map(function (x) { return x === 'V' ? 'vitória' : x === 'E' ? 'empate' : 'derrota'; }).join(', ') : 'Sem jogos' });
+      t.forma.forEach(function (x) { forma.appendChild(h('span', { class: 'f-' + x, 'aria-hidden': 'true' }, x)); });
+      if (!t.forma.length) forma.appendChild(h('span', { class: 'ajuda', 'aria-hidden': 'true' }, '–'));
+      tb.appendChild(h('tr', { class: (t.sigla === minha ? 'meu ' : '') + (i === 0 && t.j > 0 ? 'lider' : '') },
+        h('td', { class: 'pos' }, h('span', { class: 'pos-n' }, String(i + 1))),
+        h('th', { scope: 'row', class: 'time-col' }, h('span', { class: 'time-cel' }, escudoCanvas(t.sigla, 48), h('span', {}, h('span', { class: 'nome-time' }, t.nome), h('small', {}, t.sigla)))),
+        h('td', { class: 'num pts' }, String(t.pts)), h('td', { class: 'num' }, String(t.j)), h('td', { class: 'num opc' }, String(t.v)),
+        h('td', { class: 'num opc' }, String(t.e)), h('td', { class: 'num opc' }, String(t.d)), h('td', { class: 'num opc' }, t.gp + ':' + t.gc),
+        h('td', { class: 'num' }, (t.sg > 0 ? '+' : '') + t.sg), h('td', { class: 'num opc' }, t.aprov + '%'), h('td', { class: 'forma-col' }, forma)));
     });
-    if (c.sigla) m.appendChild(cartao('Calendário do ' + c.nome, h('div', { class: 'tabela-rolagem' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', { class: 'num' }, 'Rod.'), h('th', {}, 'Quando'), h('th', {}, 'Jogo'), h('th', {}, 'Placar'))), cal))));
+    var cab = [['Pos', 'pos'], ['Time', ''], ['Pts', 'num'], ['J', 'num'], ['V', 'num opc'], ['E', 'num opc'], ['D', 'num opc'], ['Gols', 'num opc'], ['SG', 'num'], ['%', 'num opc'], ['Últimos 5', 'forma-col']];
+    return cartao('Classificação', h('div', { class: 'tabela-rolagem' }, h('table', { class: 'classificacao' }, h('caption', { class: 'sr-only' }, 'Classificação da liga'),
+      h('thead', {}, h('tr', {}, cab.map(function (x) { return h('th', { class: x[1], scope: 'col' }, x[0]); }))), tb)),
+      h('p', { class: 'ajuda' }, 'Pts pontos • J jogos • V vitórias • E empates • D derrotas • SG saldo de gols • % aproveitamento.'));
+  }
+
+  // =================== JOGADORES (artilharia, assistências, cartões) ===================
+  function telaJogadores(m) {
+    m.appendChild(h('h2', {}, 'Jogadores da liga'));
+    var e = G.estatisticasJogadores(liga);
+    if (!e.artilharia.length && !e.assistencias.length && !e.cartoes.length) {
+      var prim = liga.jogos[0];
+      m.appendChild(cartao('Ainda sem números', h('p', {}, 'Artilharia, assistências e cartões aparecem aqui depois da primeira rodada' + (prim ? ' (' + G.horaLocal(prim.inicio, liga.config.fuso) + ').' : '.'))));
+      return;
+    }
+    function ranking(titulo, lista, valor, rotulo) {
+      var ol = h('ol', { class: 'ranking' });
+      lista.slice(0, 10).forEach(function (x, i) {
+        ol.appendChild(h('li', {}, h('span', { class: 'pos-n' }, String(i + 1)), escudoCanvas(x.sigla, 40),
+          h('span', { class: 'quem' }, h('span', { class: 'nome-time' }, x.nome), h('small', {}, x.time)), h('span', { class: 'valor', 'aria-label': rotulo(x) }, valor(x))));
+      });
+      if (!lista.length) ol.appendChild(h('li', { class: 'ajuda' }, 'Ninguém ainda.'));
+      return h('section', { class: 'cartao' }, h('h3', {}, titulo), ol);
+    }
+    m.appendChild(h('div', { class: 'grade-rank' },
+      ranking('⚽ Artilharia', e.artilharia, function (x) { return String(x.gols); }, function (x) { return x.gols + (x.gols > 1 ? ' gols' : ' gol'); }),
+      ranking('🅰 Assistências', e.assistencias, function (x) { return String(x.assist); }, function (x) { return x.assist + (x.assist > 1 ? ' assistências' : ' assistência'); }),
+      ranking('🟨 Cartões', e.cartoes, function (x) { return (x.amarelos ? '🟨' + x.amarelos : '') + (x.vermelhos ? ' 🟥' + x.vermelhos : ''); },
+        function (x) { return x.amarelos + (x.amarelos === 1 ? ' amarelo' : ' amarelos') + (x.vermelhos ? ' e ' + x.vermelhos + (x.vermelhos > 1 ? ' vermelhos' : ' vermelho') : ''); })));
+    m.appendChild(h('p', { class: 'ajuda' }, 'Conta só jogo da liga (amistoso não entra). Assistência é o último passe certo antes do gol.'));
   }
 
   // =================== ESTÁDIO ===================
@@ -1239,12 +1286,10 @@
       var ul = h('ul', {});
       prox.forEach(function (j) {
         ul.appendChild(h('li', { class: 'botoes' }, h('span', {}, j.casa + ' x ' + j.fora + ', ' + G.horaLocal(j.inicio, liga.config.fuso)),
-          j.placar ? h('strong', {}, j.placar[0] + ' x ' + j.placar[1]) : botao('Simular', function () { simular(j.id); })));
+          j.placar ? h('strong', {}, j.placar[0] + ' x ' + j.placar[1]) : botaoAssistir(j)));
       });
-      m.appendChild(cartao('Rodada ' + prox[0].rodada, ul, botao('Simular a rodada toda', function () {
-        var n = 0; G.proximaRodada(liga).forEach(function (j) { if (!j.placar && G.simularJogo(liga, j.id).ok) n++; });
-        salvar(); render(); aviso(n + ' jogos simulados. Veja a tabela.');
-      }, 'principal'), servidor ? h('p', { class: 'ajuda' }, 'No servidor, os jogos também são simulados sozinhos meia hora depois do horário.') : null));
+      m.appendChild(cartao('Rodada ' + prox[0].rodada, ul,
+        h('p', { class: 'ajuda' }, 'Jogo da liga acontece no horário marcado, ao vivo, sem acelerar e sem pular (nem pra quem organiza). O placar entra na tabela sozinho quando o jogo termina. Depois, a reprise pode acelerar.')));
     } else m.appendChild(cartao('Rodada', h('p', {}, 'A temporada acabou.')));
     // passar times
     var st = selecao(liga.ordem.map(function (x) { return [x, liga.clubes[x].nome + ' (dono: ' + (liga.clubes[x].dono || 'ninguém') + ')']; }), pref.sigla);
@@ -1297,7 +1342,7 @@
         }, 'perigo'))));
   }
 
-  var TELAS = { inicio: telaInicio, elenco: telaElenco, treino: telaTreino, mercado: telaMercado, jogos: telaJogos, estadio: telaEstadio,
+  var TELAS = { inicio: telaInicio, elenco: telaElenco, treino: telaTreino, mercado: telaMercado, jogos: telaJogos, jogadores: telaJogadores, estadio: telaEstadio,
                 clube: telaClube, jogador: telaJogador, treinador: telaTreinador, ajuda: telaAjuda, gestao: telaGestao };
 
   // ---------- ligar a página ----------

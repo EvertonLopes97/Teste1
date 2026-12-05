@@ -10,7 +10,7 @@
  *   - ações de time (escalar, treinar, mercado, estádio...) só o dono daquele time, ou o administrador
  *   - ações do próprio jogador (criar, editar, treinar, pedir pra entrar, responder proposta) valem sempre pra pessoa do código
  *   - passar o time: o dono atual ou o administrador
- *   - simular jogo: só o administrador (e o relógio do servidor, se LIGA_AUTO estiver ligado)
+ *   - simular jogo: só o administrador, e só depois que o jogo acabou no horário (o relógio do servidor fecha sozinho se LIGA_AUTO estiver ligado)
  */
 'use strict';
 
@@ -112,7 +112,7 @@ function LigaServidor(op) {
       if (!quem.admin && c.dono !== quem.pessoa) return 'Só o dono do time (ou quem organiza a liga) passa o time.';
       return null;
     }
-    if (fn === 'simularJogo') return quem.admin ? null : 'Só quem organiza a liga simula jogo.';
+    if (fn === 'simularJogo') { args.length = Math.min(args.length, 1); return quem.admin ? null : 'Só quem organiza a liga simula jogo.'; } // o relógio é sempre o do servidor
     if (fn === 'configurarLiga') return quem.admin ? null : 'Só quem organiza a liga mexe nos ajustes dela.';
     return 'Essa ação não existe.';
   }
@@ -135,13 +135,12 @@ function LigaServidor(op) {
       log('Liga:', quem.pessoa, fn);
       return { ok: true, r: resumoResultado(r) };
     },
-    // jogos com horário vencido e sem placar: o servidor simula sozinho (mesma semente do 3D, então o placar bate)
+    // jogos (e amistosos marcados) que já terminaram no relógio e estão sem placar: o servidor fecha sozinho
+    // (mesma semente do 3D, então o placar bate com o que passou ao vivo)
     simularVencidos(agora) {
-      const t = agora || Date.now(); let n = 0;
-      (liga.jogos || []).forEach(j => {
-        if (!j.placar && j.inicio && Date.parse(j.inicio) + 30 * 60000 <= t) { try { if (G.simularJogo(liga, j.id).ok) n++; } catch (e) { log('Simulação', j.id, 'quebrou:', e.message); } }
-      });
-      if (n) { salvar(); log('Liga: simulei', n, 'jogo(s) com horário vencido'); }
+      const copia = JSON.stringify(liga); let n = 0;
+      try { n = G.fecharVencidos(liga, agora || Date.now()); } catch (e) { liga = JSON.parse(copia); log('Fechar jogos quebrou:', e.message); return 0; }
+      if (n) { salvar(); log('Liga: fechei', n, 'jogo(s) que já terminaram no horário'); }
       return n;
     }
   };

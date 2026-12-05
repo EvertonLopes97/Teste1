@@ -92,7 +92,9 @@ teste('proposta pra clube com dono espera resposta; empréstimo volta depois', (
 teste('rodada rápida: joga os 4 jogos, soma estatística e metas respondem', () => {
   const l = L.criarLiga({}), rod = L.proximaRodada(l);
   assert.strictEqual(rod.length, 4);
-  rod.forEach(j => assert.ok(L.simularJogo(l, j.id).ok));
+  rod.forEach(j => assert.strictEqual(L.simularJogo(l, j.id).ok, false)); // antes do horário não dá
+  const depois = L.fimPrevisto(l, rod[rod.length - 1]);
+  rod.forEach(j => assert.ok(L.simularJogo(l, j.id, depois).ok));
   assert.strictEqual(L.proximaRodada(l)[0].rodada, 2);
   const s = rod[0].casa, c = l.clubes[s];
   assert.ok(c.elenco.reduce((t, j) => t + j.estat.jogos, 0) >= 11);
@@ -224,6 +226,26 @@ teste('entrada no time: treinador aprova, sem treinador entra na hora, limite de
   const x = cC.elenco[2]; assert.ok(L.rescindir(l, C, x.id).ok); assert.ok(l.livres.some(j => j.id === x.id));
   while (cC.elenco.length > 16) L.rescindir(l, C, cC.elenco[0].id);
   assert.strictEqual(L.rescindir(l, C, cC.elenco[0].id).ok, false);
+});
+
+teste('horário de verdade: antes, ao vivo, encerrado; fecha sozinho; artilharia, assistências e cartões', () => {
+  const l = L.criarLiga({}), j = l.jogos[0], ini = Date.parse(j.inicio);
+  assert.strictEqual(L.estadoHorario(l, j, ini - 1000), 'antes');
+  assert.strictEqual(L.estadoHorario(l, j, ini + 60000), 'aovivo');
+  assert.strictEqual(L.fecharVencidos(l, ini + 60000), 0);
+  assert.strictEqual(L.estadoHorario(l, j, L.fimPrevisto(l, j)), 'encerrado');
+  // amistoso marcado também espera o horário
+  const a = L.proporAmistoso(l, l.ordem[0], l.ordem[1], new Date(ini + 3 * 86400000).toISOString()).amistoso;
+  a.status = 'aceito';
+  assert.strictEqual(L.simularJogo(l, a.id, ini).ok, false);
+  const n = L.fecharVencidos(l, Date.parse('2099-01-01'));
+  assert.ok(n >= l.jogos.length && a.placar && l.jogos.every(x => x.placar));
+  const e = L.estatisticasJogadores(l);
+  const golsLiga = l.jogos.reduce((t, x) => t + x.gols.filter(g => !g.contra).length, 0);
+  assert.strictEqual(e.artilharia.reduce((t, x) => t + x.gols, 0), golsLiga);
+  assert.ok(e.assistencias.length > 0 && e.cartoes.length > 0);
+  assert.ok(e.artilharia[0].gols >= e.artilharia[e.artilharia.length - 1].gols);
+  assert.ok(e.artilharia.every(x => l.clubes[x.sigla]));
 });
 
 console.log('\n' + ok + ' testes passaram.');

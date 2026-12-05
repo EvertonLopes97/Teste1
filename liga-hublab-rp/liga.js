@@ -265,7 +265,7 @@
             || liga.amistosos.filter(function (j) { return j.id === jogoId; })[0];
     if (!jogo || jogo.placar) return null;
     var cfg = liga.config, casa = liga.clubes[jogo.casa], fora = liga.clubes[jogo.fora];
-    jogo.placar = resumo.placar.slice(); jogo.gols = resumo.gols || [];
+    jogo.placar = resumo.placar.slice(); jogo.gols = resumo.gols || []; jogo.cartoes = resumo.cartoes || [];
     var oficial = jogo.oficial !== false;
     var rel = { jogo: jogo.id, placar: jogo.placar, lesoes: [], publico: 0 };
     if (oficial) {
@@ -296,7 +296,14 @@
       var dif = jogo.placar[i] - jogo.placar[1 - i];
       c.elenco.forEach(function (j) {
         if (!j.estat) j.estat = { jogos: 0, gols: 0 };
-        (jogo.gols || []).forEach(function (g) { if (g.time === i && !g.contra && g.nome === j.nome) j.estat.gols++; });
+        (jogo.gols || []).forEach(function (g) {
+          if (g.time === i && !g.contra && g.nome === j.nome) j.estat.gols++;
+          if (g.time === i && g.assist && g.assist === j.nome) j.estat.assist = (j.estat.assist | 0) + 1;
+        });
+        (jogo.cartoes || []).forEach(function (k) {
+          if (k.time !== i || k.nome !== j.nome) return;
+          if (k.cor === 'vermelho') j.estat.vermelhos = (j.estat.vermelhos | 0) + 1; else j.estat.amarelos = (j.estat.amarelos | 0) + 1;
+        });
       });
       jogaram.forEach(function (j) {
         if (!j.estat) j.estat = { jogos: 0, gols: 0 };
@@ -334,14 +341,16 @@
 
   function tabela(liga) {
     var t = {};
-    liga.ordem.forEach(function (s) { t[s] = { sigla: s, nome: liga.clubes[s].nome, j: 0, v: 0, e: 0, d: 0, gp: 0, gc: 0, sg: 0, pts: 0 }; });
-    liga.jogos.forEach(function (j) {
+    liga.ordem.forEach(function (s) { t[s] = { sigla: s, nome: liga.clubes[s].nome, j: 0, v: 0, e: 0, d: 0, gp: 0, gc: 0, sg: 0, pts: 0, forma: [] }; });
+    liga.jogos.slice().sort(function (x, y) { return Date.parse(x.inicio) - Date.parse(y.inicio); }).forEach(function (j) {
       if (!j.placar) return;
       var a = t[j.casa], b = t[j.fora], ga = j.placar[0], gb = j.placar[1];
       a.j++; b.j++; a.gp += ga; a.gc += gb; b.gp += gb; b.gc += ga;
-      if (ga > gb) { a.v++; b.d++; a.pts += 3; } else if (gb > ga) { b.v++; a.d++; b.pts += 3; } else { a.e++; b.e++; a.pts++; b.pts++; }
+      if (ga > gb) { a.v++; b.d++; a.pts += 3; a.forma.push('V'); b.forma.push('D'); }
+      else if (gb > ga) { b.v++; a.d++; b.pts += 3; a.forma.push('D'); b.forma.push('V'); }
+      else { a.e++; b.e++; a.pts++; b.pts++; a.forma.push('E'); b.forma.push('E'); }
     });
-    return Object.keys(t).map(function (k) { var x = t[k]; x.sg = x.gp - x.gc; return x; })
+    return Object.keys(t).map(function (k) { var x = t[k]; x.sg = x.gp - x.gc; x.forma = x.forma.slice(-5); x.aprov = x.j ? Math.round(x.pts / (x.j * 3) * 100) : 0; return x; })
       .sort(function (a, b) { return b.pts - a.pts || b.v - a.v || b.sg - a.sg || b.gp - a.gp || a.nome.localeCompare(b.nome); });
   }
 
@@ -1173,9 +1182,39 @@
     c.dono = v || null;
     return { ok: true, clube: sigla, dono: c.dono };
   }
-  function simularJogo(liga, jogoId) {
-    var jogo = liga.jogos.filter(function (j) { return j.id === jogoId; })[0];
+  // ===================== horário de verdade =====================
+  // Jogo da liga e amistoso marcado acontecem no horário, sem acelerar nem pular. O placar só entra depois que ele termina
+  // (bola rolando + intervalo + uma folga pro acréscimo). Antes disso ninguém simula, nem quem organiza.
+  function acharJogo(liga, id) {
+    return liga.jogos.filter(function (j) { return j.id === id; })[0]
+        || (liga.amistosos || []).filter(function (j) { return j.id === id && j.status === 'aceito'; })[0] || null;
+  }
+  function fimPrevisto(liga, jogo) {
+    if (!jogo || !jogo.inicio) return 0;
+    var cfg = liga.config; return Date.parse(jogo.inicio) + (cfg.duracaoSeg + cfg.intervaloTempoSeg + 300) * 1000;
+  }
+  // 'livre' (sem horário), 'antes', 'aovivo' (já começou e ainda não acabou) ou 'encerrado'
+  function estadoHorario(liga, jogo, agoraMs) {
+    if (!jogo) return 'livre';
+    if (jogo.placar) return 'encerrado';
+    if (!jogo.inicio) return 'livre';
+    var t = agoraMs || Date.now();
+    if (t < Date.parse(jogo.inicio)) return 'antes';
+    return t < fimPrevisto(liga, jogo) ? 'aovivo' : 'encerrado';
+  }
+  // fecha sozinho todo jogo marcado cujo horário já passou (mesma semente do 3D, então o placar bate com o que passou na tela)
+  function fecharVencidos(liga, agoraMs) {
+    var t = agoraMs || Date.now(), n = 0;
+    liga.jogos.concat((liga.amistosos || []).filter(function (a) { return a.status === 'aceito'; })).forEach(function (j) {
+      if (!j.placar && j.inicio && fimPrevisto(liga, j) <= t && simularJogo(liga, j.id, t).ok) n++;
+    });
+    return n;
+  }
+  function simularJogo(liga, jogoId, agoraMs) {
+    var jogo = acharJogo(liga, jogoId);
     if (!jogo || jogo.placar) return erro('Esse jogo não existe ou já foi jogado.');
+    if (jogo.inicio && (agoraMs || Date.now()) < fimPrevisto(liga, jogo))
+      return erro('Esse jogo é ' + horaLocal(jogo.inicio, liga.config.fuso) + ' e acontece no horário, sem pular. O placar entra quando ele terminar.');
     var partida = Sim.simularCompleta(opcoesPartida(liga, jogo)), r = partida.resumo(), esc = null;
     try { esc = partida.info().times.map(function (T) { return T.escalacao.map(function (j) { return j.id; }); }); } catch (e) { esc = null; }
     var rel = registrarResultado(liga, jogoId, r, esc);
@@ -1363,6 +1402,38 @@
                                   jogadoresPorTime: liga.config.jogadoresPorTime, duracaoSeg: liga.config.duracaoSeg }, oficial: false };
   }
 
+  // ===================== números dos jogadores (artilharia, assistências, cartões) =====================
+  // conta só jogo oficial com placar; sai do que ficou guardado em cada jogo, então dá pra refazer a qualquer hora
+  function estatisticasJogadores(liga) {
+    var mapa = {};
+    function de(sigla, nome) {
+      var k = sigla + '|' + nome;
+      if (!mapa[k]) {
+        var c = liga.clubes[sigla], j = c && c.elenco.filter(function (x) { return x.nome === nome; })[0];
+        mapa[k] = { nome: nome, sigla: sigla, time: c ? c.nome : sigla, id: j ? j.id : '', gols: 0, assist: 0, amarelos: 0, vermelhos: 0, jogos: j && j.estat ? j.estat.jogos | 0 : 0 };
+      }
+      return mapa[k];
+    }
+    liga.jogos.forEach(function (jg) {
+      if (!jg.placar) return;
+      var sig = [jg.casa, jg.fora];
+      (jg.gols || []).forEach(function (g) {
+        if (!g.contra && g.nome) de(sig[g.time], g.nome).gols++;
+        if (g.assist) de(sig[g.time], g.assist).assist++;
+      });
+      (jg.cartoes || []).forEach(function (k) { var x = de(sig[k.time], k.nome); if (k.cor === 'vermelho') x.vermelhos++; else x.amarelos++; });
+    });
+    var l = Object.keys(mapa).map(function (k) { return mapa[k]; });
+    function top(campo, desempate) {
+      return l.filter(function (x) { return x[campo] > 0; }).sort(function (a, b) {
+        return b[campo] - a[campo] || (desempate ? b[desempate] - a[desempate] : 0) || a.nome.localeCompare(b.nome);
+      });
+    }
+    return { artilharia: top('gols', 'assist'), assistencias: top('assist', 'gols'),
+             cartoes: l.filter(function (x) { return x.amarelos + x.vermelhos > 0; }).sort(function (a, b) {
+               return (b.vermelhos * 3 + b.amarelos) - (a.vermelhos * 3 + a.amarelos) || a.nome.localeCompare(b.nome); }) };
+  }
+
   // ===================== resumo pra tela =====================
   function resumoClube(liga, sigla) {
     var c = liga.clubes[sigla]; if (!c) return null;
@@ -1387,7 +1458,8 @@
     configurarLiga: configurarLiga, rescindir: rescindir, LIMITE_ELENCO: LIMITE_ELENCO, mudarNumero: mudarNumero, passarFicha: passarFicha, sugestoes: sugestoes, definirFuncao: definirFuncao, FUNCOES: FUNCOES, responderNumero: responderNumero, cancelarNumero: cancelarNumero,
     geral: geral, valor: valor, salario: salario, capacidade: capacidade, nivelEstadio: nivelEstadio, custoMelhoria: custoMelhoria,
     timeParaPartida: timeParaPartida, opcoesPartida: opcoesPartida, registrarResultado: registrarResultado, fecharRodada: fecharRodada,
-    tabela: tabela, resumoClube: resumoClube,
+    tabela: tabela, resumoClube: resumoClube, estatisticasJogadores: estatisticasJogadores,
+    fimPrevisto: fimPrevisto, estadoHorario: estadoHorario, fecharVencidos: fecharVencidos, acharJogo: acharJogo,
     melhorarEstadio: melhorarEstadio, personalizarEstadio: personalizarEstadio, comprarLivre: comprarLivre, venderParaLiga: venderParaLiga,
     anunciar: anunciar, comprarAnunciado: comprarAnunciado, darVitamina: darVitamina, escalar: escalar, mudarTatica: mudarTatica,
     editarClube: editarClube, handleInsta: handleInsta,

@@ -393,6 +393,7 @@
     app.eventosTodos = []; app.pausaAte = 0; app.minutoPatro = 0; app.proxNotas = 0;
     fecharEntrevista(true); $('tv-sub').hidden = true; app.subAte = 0;
     app.intervaloSeg = parseInt(op.intervalo || ($('sel-intervalo') ? $('sel-intervalo').value : 300), 10) || 0;
+    app.trava = op.trava || null; aplicarTrava();
     $('tv-intervalo').hidden = true;
     $('lances').innerHTML = '';
     montarVisual();
@@ -455,7 +456,11 @@
       if (app.v3d && !silencioso) app.v3d.comemorar(ev.time);
     }
     if ((ev.tipo === 'trave' || ev.tipo === 'espalmada' || ev.tipo === 'penalti') && app.v3d && app.v3d.reagir && !silencioso) app.v3d.reagir();
-    if (ev.tipo === 'intervalo' && app.modo === 'local' && !silencioso && app.intervaloSeg > 0) {
+    if (ev.tipo === 'intervalo' && app.trava && app.modo === 'local') { // ao vivo: o intervalo acaba no relógio de parede
+      app.trava.t1 = ev.k;
+      var resta = app.trava.ini + (ev.k / 10 + app.trava.intervaloSeg) * 1000 - Date.now();
+      if (resta > 0) { app.pausaAte = agora() + resta; $('tv-intervalo').hidden = false; }
+    } else if (ev.tipo === 'intervalo' && app.modo === 'local' && !silencioso && app.intervaloSeg > 0) {
       app.pausaAte = agora() + app.intervaloSeg * 1000; $('tv-intervalo').hidden = false;
     }
     if ((ev.tipo === 'aviso_troca' || ev.tipo === 'substituicao') && !silencioso && app.info) mostrarTroca(ev);
@@ -495,7 +500,9 @@
   }
   function aoTerminar() {
     if (app.fimAnunciado) return;
-    app.fimAnunciado = true; app.rodando = false; atualizarBotaoPlay();
+    app.fimAnunciado = true; app.rodando = false;
+    if (app.trava) { app.trava = null; aplicarTrava(); } // acabou: daqui pra frente é reprise, pode acelerar
+    atualizarBotaoPlay();
     setStatus('status-export', 'Jogo encerrado. Dá pra baixar o card do placar ou gravar o replay dos gols.', 'ok');
     salvarJogoDaLiga();
   }
@@ -504,14 +511,86 @@
   function abrirJogoDaLiga(id) {
     var G = window.LigaGestao, liga = ligaSalva();
     if (!G || !liga || !liga.jogos) { setStatus('status-vivo', 'Não achei a liga neste aparelho. Abra o painel (liga.html) primeiro.', 'erro'); return false; }
-    var jogo = liga.jogos.filter(function (j) { return j.id === id; })[0];
+    var jogo = G.acharJogo ? G.acharJogo(liga, id) : liga.jogos.filter(function (j) { return j.id === id; })[0];
     if (!jogo) { setStatus('status-vivo', 'Esse jogo não existe na liga.', 'erro'); return false; }
-    if (jogo.placar) { setStatus('status-vivo', 'Esse jogo já foi jogado: ' + jogo.casa + ' ' + jogo.placar[0] + ' x ' + jogo.placar[1] + ' ' + jogo.fora + '. Mostrando de novo, sem mudar a tabela.', 'ok'); }
-    var op = G.opcoesPartida(liga, jogo);
-    novoJogo({ times: { casa: op.casa, fora: op.fora }, semente: op.semente, n: String(op.jogadoresPorTime), duracao: String(op.duracaoSeg), comandos: op.comandos });
-    app.ligaJogo = jogo.placar ? null : id;
-    if (app.ligaJogo) setStatus('status-vivo', 'Jogo da liga: rodada ' + jogo.rodada + '. No fim o placar entra na tabela sozinho.', 'ok');
+    var est = G.estadoHorario ? G.estadoHorario(liga, jogo) : (jogo.placar ? 'encerrado' : 'livre');
+    var noServidor = false; try { noServidor = localStorage.getItem('ligaHubLab.servidor') === '1'; } catch (e) { noServidor = false; }
+    // passou do horário e ninguém viu aqui: fecha o placar agora (é o mesmo jogo, mesma semente) e abre a reprise
+    if (est === 'encerrado' && !jogo.placar && !noServidor && G.fecharVencidos) {
+      G.fecharVencidos(liga); try { localStorage.setItem('ligaHubLab.liga', JSON.stringify(liga)); } catch (e) { /* segue */ }
+    }
+    var op = G.opcoesPartida(liga, jogo), quando = G.horaLocal ? G.horaLocal(jogo.inicio || new Date().toISOString(), liga.config.fuso) : '';
+    var trava = (est === 'antes' || est === 'aovivo') ? { ini: Date.parse(jogo.inicio), intervaloSeg: liga.config.intervaloTempoSeg | 0, t1: -1, quando: quando } : null;
+    novoJogo({ times: { casa: op.casa, fora: op.fora }, semente: op.semente, n: String(op.jogadoresPorTime), duracao: String(op.duracaoSeg),
+               comandos: op.comandos, intervalo: String(liga.config.intervaloTempoSeg | 0), trava: trava });
+    app.ligaJogo = trava ? id : null;
+    var nome = jogo.oficial === false ? 'Amistoso marcado' : 'Jogo da liga, rodada ' + jogo.rodada;
+    if (trava) setStatus('status-vivo', nome + ', ' + quando + '. Ao vivo de verdade: passa no horário, sem acelerar e sem pular. Depois que acabar, a reprise pode acelerar.', 'ok');
+    else if (jogo.placar) setStatus('status-vivo', 'Reprise: ' + jogo.casa + ' ' + jogo.placar[0] + ' x ' + jogo.placar[1] + ' ' + jogo.fora + '. Na reprise pode acelerar e pular. A tabela não muda.', 'ok');
+    else setStatus('status-vivo', 'Reprise do jogo. Na reprise pode acelerar e pular.', 'ok');
+    perfilNoJogoDaLiga(liga, jogo);
     return true;
+  }
+  // ===================== ao vivo de verdade (jogo da liga e amistoso marcado) =====================
+  // O jogo anda pelo relógio de parede: o lance que acontece aos 7 minutos de tela passa às 20h07, pra todo mundo.
+  // Sem velocidade, sem pular intervalo. Pausar só congela a tela; ao voltar, pula direto pro ao vivo.
+  function aplicarTrava() {
+    var t = app.trava, sv = $('sel-vel'), bp = $('btn-pular-intervalo');
+    if (t) { app.vel = 1; if (sv) { sv.value = '1'; sv.disabled = true; sv.title = 'Jogo ao vivo da liga: sem acelerar'; } }
+    else if (sv) { sv.disabled = false; sv.title = ''; }
+    if (bp) bp.hidden = !!t;
+    document.body.classList.toggle('ao-vivo-travado', !!t);
+  }
+  function alvoTrava(agoraMs) { // em que tick o jogo deve estar agora
+    var t = app.trava, el = (agoraMs - t.ini) / 1000;
+    if (el <= 0) return 0;
+    if (t.t1 < 0) return Math.floor(el * 10);
+    if (el < t.t1 / 10 + t.intervaloSeg) return t.t1;
+    return Math.floor((el - t.intervaloSeg) * 10);
+  }
+  function contagem(ms) {
+    var s = Math.max(0, Math.ceil(ms / 1000)), d = Math.floor(s / 86400), hh = Math.floor(s % 86400 / 3600), mm = Math.floor(s % 3600 / 60), ss = s % 60;
+    if (d > 0) return d + (d > 1 ? ' dias e ' : ' dia e ') + hh + 'h';
+    return (hh ? hh + 'h ' : '') + (mm < 10 && hh ? '0' : '') + mm + 'min ' + (ss < 10 ? '0' : '') + ss + 's';
+  }
+  function passoTrava() {
+    var t = app.trava, agoraMs = Date.now();
+    if (agoraMs < t.ini) {
+      var txt = 'Começa ' + t.quando + ' • falta ' + contagem(t.ini - agoraMs);
+      if ($('fase').textContent !== txt) $('fase').textContent = txt;
+      return;
+    }
+    if (!app.comecou) { app.comecou = true; app.rodando = true; Som.apito(); vozGravada(['inicio'], $('in-semente').value, 3); atualizarBotaoPlay(); anunciar('Começou o jogo, ao vivo.', true); }
+    if (!app.rodando || app.fimAnunciado) return;
+    var alvo = alvoTrava(agoraMs), atual = tickAtual(), falta = alvo - atual;
+    if (falta <= 0) { app.acum = 0; return; }
+    // atrasado (abriu no meio do jogo, pausou a tela, viu um replay): anda sem barulho até o ao vivo
+    var calado = falta > 20, guarda = 0, limite = calado ? 600 : 3;
+    while (tickAtual() < alvo && guarda++ < limite && !app.partida.estado().fim && !(app.pausaAte > 0)) {
+      var sabiaT1 = t.t1 >= 0;
+      app.fA = app.fB; app.fB = app.partida.passo(); puxarEventosLocais();
+      if (calado) processarEventos(tickAtual(), true);
+      if (!sabiaT1 && t.t1 >= 0) alvo = alvoTrava(agoraMs); // acabou o 1º tempo no meio do caminho: o resto depende do intervalo
+    }
+    if (calado) app.fA = app.fB;
+    app.acum = calado ? 0 : clamp(((agoraMs - t.ini) / 100) % 1, 0, 1);
+  }
+  // num jogo da liga cada um vê o que é dele: quem só assiste vê o jogo (lances, notas, chat, opções);
+  // trocar de jogo ou pôr jogador de fora não existe aqui; a tática é só do dono de um dos dois times
+  function perfilNoJogoDaLiga(liga, jogo) {
+    var pf = {}; try { pf = JSON.parse(localStorage.getItem('ligaHubLab.painel') || '{}') || {}; } catch (e) { pf = {}; }
+    var eu = String(pf.dono || '').trim(), meus = [jogo.casa, jogo.fora].map(function (s) { var c = liga.clubes[s]; return !!(c && eu && c.dono === eu); });
+    var temTatica = pf.modo === 'time' && (meus[0] || meus[1]);
+    function esconder(id) { var b = document.querySelector('.abas [aria-controls="' + id + '"]'); if (b) b.hidden = true; }
+    esconder('aba-jogo'); esconder('aba-jogador');
+    if (!temTatica) esconder('aba-tatica');
+    else { // só o próprio time no seletor do treinador
+      var st = $('sel-time-treinador');
+      if (st) [].forEach.call(st.options, function (o) { o.hidden = o.disabled = !meus[+o.value]; });
+      if (st && !meus[+st.value]) { st.value = meus[0] ? '0' : '1'; st.dispatchEvent(new Event('change')); }
+    }
+    var sel = document.querySelector('.abas [aria-selected="true"]');
+    if (!sel || sel.hidden) Abas.mostrar('aba-lances');
   }
   function salvarJogoDaLiga() {
     if (!app.ligaJogo || app.modo !== 'local' || !app.partida) return;
@@ -630,7 +709,9 @@
     if (app.entrevista) tickEntrevista();
     if (app.subAte && agora() > app.subAte) { app.subAte = 0; $('tv-sub').hidden = true; }
     if (app.cartaoAte && agora() > app.cartaoAte) { app.cartaoAte = 0; if ($('tv-cartao')) $('tv-cartao').hidden = true; }
-    if (app.modo === 'local' && app.rodando && app.partida && !(app.pausaAte > 0) && !app.entrevista) {
+    if (app.modo === 'local' && app.trava && app.partida) {
+      if (!(app.pausaAte > 0)) passoTrava();
+    } else if (app.modo === 'local' && app.rodando && app.partida && !(app.pausaAte > 0) && !app.entrevista) {
       app.acum += dt * 10 * app.vel;
       var guarda = 0;
       while (app.acum >= 1 && guarda++ < 60) {
@@ -690,6 +771,9 @@
   function atualizarBotaoPlay() {
     var b = $('btn-play');
     if (app.modo === 'aovivo') { b.textContent = app.rodando ? 'Pausar a tela' : 'Voltar ao vivo'; return; }
+    if (app.trava && app.modo === 'local' && !app.fimAnunciado) {
+      b.disabled = !app.comecou; b.textContent = !app.comecou ? 'Começa ' + app.trava.quando : (app.rodando ? 'Pausar a tela' : 'Voltar ao vivo'); return;
+    }
     if (app.fimAnunciado) { b.textContent = 'Jogo encerrado'; b.disabled = true; return; }
     b.disabled = false;
     b.textContent = !app.comecou ? 'Começar' : (app.rodando ? 'Pausar' : 'Continuar');
@@ -698,11 +782,12 @@
     Som.garantir();
     if (app.modo === 'replay') return;
     if (app.modo === 'local' && app.fimAnunciado) return;
+    if (app.trava && app.modo === 'local' && !app.comecou) { anunciar('O jogo começa ' + app.trava.quando + '. Não dá pra adiantar.', true); return; }
     app.rodando = !app.rodando;
     if (app.rodando && app.modo === 'aovivo') { app.bufferVivo.splice(0, Math.max(0, app.bufferVivo.length - 2)); }
     if (app.rodando && !app.comecou) { app.comecou = true; Som.apito(); vozGravada(['inicio'], $('in-semente').value, 3); }
     atualizarBotaoPlay(); atualizarPlacar();
-    anunciar(app.rodando ? 'Jogo rolando.' : 'Jogo pausado.', false);
+    anunciar(app.trava && app.modo === 'local' ? (app.rodando ? 'De volta ao vivo.' : 'Tela pausada. O jogo continua rolando.') : (app.rodando ? 'Jogo rolando.' : 'Jogo pausado.'), false);
   }
   function aplicarPref() {
     document.body.classList.toggle('alto-contraste', pref.contraste);
@@ -744,11 +829,11 @@
     });
     $('btn-voz').addEventListener('click', function () { Som.garantir(); mudarPref('voz', !pref.voz, pref.voz ? 'Narração por voz desligada.' : 'Narração por voz ligada.'); if (pref.voz) Voz.falar('Narração ligada.', 3); });
     $('btn-replay').addEventListener('click', function () { verReplay(false); });
-    $('sel-vel').addEventListener('change', function () { app.vel = parseFloat(this.value) || 1; });
+    $('sel-vel').addEventListener('change', function () { if (app.trava && app.modo === 'local') { this.value = '1'; return; } app.vel = parseFloat(this.value) || 1; });
     $('sel-camera').addEventListener('change', function () { mudarPref('camera', this.value); });
     $('sel-ceu').addEventListener('change', function () { mudarPref('ceu', this.value, this.value === 'dia' ? 'Jogo de dia.' : 'Jogo à noite.'); });
     $('sel-efeitos').addEventListener('change', function () { mudarPref('efeitos', this.value); });
-    $('btn-pular-intervalo').addEventListener('click', function () { if (app.pausaAte) app.pausaAte = agora(); });
+    $('btn-pular-intervalo').addEventListener('click', function () { if (app.pausaAte && !app.trava) app.pausaAte = agora(); });
     $('btn-tela-cheia').addEventListener('click', alternarTelaCheia);
     $('ent-enviar').addEventListener('click', function () { responderEntrevista($('ent-texto').value, false); });
     $('sel-formacao').addEventListener('change', function () {
@@ -996,6 +1081,7 @@
     else if (k === 'f' || k === 'F') alternarTelaCheia();
   }
   function mudarVel(d) {
+    if (app.trava && app.modo === 'local') { anunciar('Jogo ao vivo da liga: não dá pra acelerar. Na reprise dá.', false); return; }
     var ops = [0.5, 1, 2, 4], i = clamp(ops.indexOf(app.vel) + d, 0, 3);
     app.vel = ops[i]; $('sel-vel').value = String(app.vel);
     anunciar('Velocidade ' + String(app.vel).replace('.', ',') + ' vezes.', false);

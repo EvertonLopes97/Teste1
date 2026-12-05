@@ -38,13 +38,15 @@ assert.strictEqual(L.acao(null, 'treinar', [s1]).ok, false);
 const antes = JSON.stringify(L.liga());
 assert.strictEqual(L.acao(ev, 'simularJogo', ['nao-existe']).ok, false);
 assert.strictEqual(JSON.stringify(L.liga()), antes);
-// admin simula; persistiu em disco
-r = L.acao(ev, 'simularJogo', [liga.jogos[0].id]); assert.ok(r.ok && r.r.placar, JSON.stringify(r));
-const disco = JSON.parse(fs.readFileSync(path.join(pasta, 'liga.json'), 'utf8'));
-assert.ok(disco.jogos[0].placar);
-// automático: jogos vencidos
+// jogo marcado acontece no horário: nem o admin simula antes, nem mandando um relógio falso
+r = L.acao(ev, 'simularJogo', [liga.jogos[0].id]); assert.strictEqual(r.ok, false); assert.ok(/horário/.test(r.erro), JSON.stringify(r));
+r = L.acao(ev, 'simularJogo', [liga.jogos[0].id, Date.parse('2099-01-01')]); assert.strictEqual(r.ok, false);
+assert.strictEqual(L.liga().jogos[0].placar, null);
+// automático: jogos que já terminaram no relógio; persistiu em disco
 const n = L.simularVencidos(Date.parse('2099-01-01'));
 assert.ok(n > 0 && L.liga().jogos.every(j => j.placar));
+const disco = JSON.parse(fs.readFileSync(path.join(pasta, 'liga.json'), 'utf8'));
+assert.ok(disco.jogos[0].placar);
 // reabrindo, a liga continua
 const L2 = LigaServidor({ G, arqLiga: path.join(pasta, 'liga.json'), arqContas: path.join(pasta, 'contas.json') });
 assert.strictEqual(L2.liga().clubes[s1].dono, 'Nathan');

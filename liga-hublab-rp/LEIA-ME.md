@@ -376,3 +376,29 @@ Números de 60 jogos (o jogo comprime 90 minutos em menos tempo de bola rolando,
 
 ### Fica pra depois (regras)
 VAR, prorrogação e pênaltis em mata-mata, mão na bola, recuo pro goleiro, bola ao chão, comemoração tirando a camisa (amarelo), braçadeira de capitão no boneco, quarto árbitro na beira do campo com a placa em 3D, e mais impedimentos (hoje ainda ficam abaixo do jogo real).
+
+## Ao vivo no horário, jogadores da liga e tabela nova (05/12, tarde)
+
+**Jogo da liga e amistoso marcado acontecem no horário, ao vivo de verdade.**
+- Se o jogo é dia 12 às 20h, ele começa dia 12 às 20h para todo mundo. Antes disso a tela mostra quanto falta.
+- Abriu no meio do jogo? Entra direto no minuto que está passando, com os lances de antes já na lista.
+- Ao vivo não tem velocidade, não tem "pular intervalo" e nem quem organiza consegue simular antes (nem no servidor).
+- "Pausar a tela" só congela a imagem; ao voltar, pula pro ao vivo.
+- O intervalo também segue o relógio.
+- Quando o jogo termina, o placar entra na tabela sozinho. Se ninguém assistiu naquele aparelho, entra na próxima vez que abrir o painel; no servidor, entra sozinho.
+- Depois que acabou, o botão vira "Ver a reprise": aí pode acelerar e pular.
+- Jogo fora da liga (partida livre, amistoso sem horário) continua com velocidade e pular.
+
+**Aba Jogadores** (todo perfil vê): artilharia, assistências e cartões (amarelo e vermelho), top 10 de cada. Conta só jogo da liga. Assistência é o último passe certo do mesmo time nos 15 segundos de jogo antes do gol.
+
+**Quem vê o quê**
+- Só assistir: Início, Jogos e Jogadores, mais o jogo em 3D.
+- Jogar sozinho: o jogador dele e a liga.
+- Dono de time: o time todo.
+- No 3D de um jogo da liga, as abas "Jogo" e "Meu jogador" somem. A aba Tática só aparece pro dono de um dos dois times, e só com o time dele.
+
+**Tabela nova**: escudo, pontos em destaque, últimos 5 jogos (V, E, D em cor), aproveitamento, líder marcado. Os jogos da rodada viraram uma linha cada (escudo, placar ou horário, botão). No celular, as colunas menos importantes somem pra nada ficar encavalado.
+
+Os layouts finais podem vir de imagens que o Everton gerar com IA; é só mandar que a gente aplica.
+
+Fica pra depois: tabela de notas médias por jogador, seleção da rodada, artilharia do amistoso separada.

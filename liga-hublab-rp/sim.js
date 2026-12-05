@@ -398,7 +398,7 @@
                  prio: PRIO[tipo] || 0, criado: !!d.criado };
       var ex = minutoExtra(); if (ex && tipo !== 'acrescimo') ev.acr = ex;
       ev.minTexto = ev.min + (ev.acr ? '+' + ev.acr : '');
-      ['cor', 'segundo', 'minutos', 'corte', 'cabeca', 'lateral', 'direta'].forEach(function (k) { if (d[k]) ev[k] = d[k]; });
+      ['cor', 'segundo', 'minutos', 'corte', 'cabeca', 'lateral', 'direta', 'assist', 'assistId', 'id'].forEach(function (k) { if (d[k]) ev[k] = d[k]; });
       if (PARADA[tipo] && !st.fim) st.paradas += PARADA[tipo];
       if (d.contra) ev.contra = true;
       if (d.rebote) ev.rebote = true;
@@ -891,7 +891,7 @@
         if (st.chute.t !== p.t) evento('bloqueio', dadosJog(i));
         st.chute = null;
       } else if (st.passe) {
-        if (st.passe.t === p.t) stats[p.t].passesCertos++;
+        if (st.passe.t === p.t) { stats[p.t].passesCertos++; if (st.passe.de !== i) st.assist = { de: st.passe.de, t: p.t, tick: st.tick }; }
         else {
           evento('interceptacao', dadosJog(i));
           // nem todo corte vira posse: às vezes a bola só desvia, e perto da lateral costuma ir pra fora
@@ -1153,6 +1153,10 @@
     function marcarGol(tm, autorIdx, contra) {
       st.placar[tm]++;
       var d = dadosJog(autorIdx); d.time = tm; d.contra = !!contra;
+      // assistência: o último passe certo do mesmo time pra quem fez, nos 15 segundos de jogo antes do gol (só anota, não sorteia nada)
+      var as = st.assist;
+      if (!contra && as && as.t === tm && as.de !== autorIdx && st.tick - as.tick <= Math.round(15 / DT)) { var da = dadosJog(as.de); d.assist = da.nome; d.assistId = da.id; }
+      st.assist = null;
       evento('gol', d);
       st.chute = null; st.passe = null; st.dono = -1;
       var lado = dirTime(tm);
@@ -1737,7 +1741,7 @@
       return {
         placar: st.placar.slice(), placarTexto: placarTexto(),
         casa: times[0].nome, fora: times[1].nome,
-        gols: gols.map(function (g) { return { min: g.min, nome: g.nome, time: g.time, contra: !!g.contra, criado: g.criado }; }),
+        gols: gols.map(function (g) { return { min: g.min, minTexto: g.minTexto, nome: g.nome, id: g.id, time: g.time, contra: !!g.contra, criado: g.criado, assist: g.assist || '', assistId: g.assistId || '' }; }),
         posse: e.posse, stats: JSON.parse(JSON.stringify(stats)),
         cartoes: cartoesLista.map(function (c) { return { min: c.min, minTexto: c.minTexto, nome: c.nome, time: c.time, cor: c.cor, segundo: c.segundo, id: c.id }; }),
         estreias: eventos.filter(function (x) { return x.tipo === 'estreia'; }).map(function (x) { return { nome: x.nome, time: x.time }; })
