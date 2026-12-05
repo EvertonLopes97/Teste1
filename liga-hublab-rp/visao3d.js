@@ -258,36 +258,53 @@
     if ((est.bandeiras === undefined ? 1 : est.bandeiras | 0) > 0) this.bandeiras(g, est, info);
   };
 
+  // torcida: cada torcedor tem corpo (camisa), cabeça (tom de pele), altura e postura próprios; uns em pé, outros
+  // sentados, cadeira vazia aqui e ali; no gol a torcida de quem marcou levanta e ergue os braços; no quase-gol, todo mundo levanta
   Visao3D.prototype.torcida = function (g, assentos, info, est) {
     var T = this.T;
-    var lugares = 0; ['norte', 'sul', 'leste', 'oeste'].forEach(function (k) { lugares += LUGARES[k][clamp(est[k] === undefined ? 1 : est[k] | 0, 0, 5)]; });
-    var ocupacao = clamp(0.55 + ((est.nivel | 0) || 1) * 0.06, 0.5, 0.92);
+    var ocupacao = clamp(0.6 + ((est.nivel | 0) || 1) * 0.06, 0.5, 0.94);
     var max = Math.min(assentos.length, 7000);
     var total = Math.min(max, Math.round(assentos.length * ocupacao));
     if (!total) { this.povo = null; return; }
-    var geo = new T.CapsuleGeometry(0.17, 0.38, 2, 6);
-    var mat = new T.MeshStandardMaterial({ roughness: 0.8 });
-    var povo = new T.InstancedMesh(geo, mat, total);
+    var corpos = new T.InstancedMesh(new T.CapsuleGeometry(0.19, 0.34, 2, 7), new T.MeshStandardMaterial({ roughness: 0.85 }), total);
+    var cabecas = new T.InstancedMesh(new T.SphereGeometry(0.13, 8, 6), new T.MeshStandardMaterial({ roughness: 0.7 }), total);
+    var bracos = new T.InstancedMesh(new T.BoxGeometry(0.07, 0.42, 0.07), new T.MeshStandardMaterial({ roughness: 0.8 }), total * 2);
     var cA = new T.Color(info.times[0].cores.primaria), cA2 = new T.Color(info.times[0].cores.secundaria),
-        cB = new T.Color(info.times[1].cores.primaria), neutro = [new T.Color(0x334155), new T.Color(0xe5e7eb), new T.Color(0x7c2d12), new T.Color(0x1e3a8a)];
-    var r = 987654, passo = assentos.length / total, dummy = new T.Object3D(), base = [];
+        cB = new T.Color(info.times[1].cores.primaria), cB2 = new T.Color(info.times[1].cores.secundaria),
+        neutro = [new T.Color(0x1f2937), new T.Color(0xf3f4f6), new T.Color(0x7c2d12), new T.Color(0x1e3a8a), new T.Color(0x3f6212), new T.Color(0x9a3412)],
+        pele = [new T.Color(0xf1c27d), new T.Color(0xe0ac69), new T.Color(0xc68642), new T.Color(0x8d5524), new T.Color(0x5c3a21), new T.Color(0xffdbac)];
+    var r = 987654, passo = assentos.length / total, dummy = new T.Object3D(), base = [], zero = new T.Matrix4().makeScale(0, 0, 0);
+    function sorteia() { r = (r * 1103515245 + 12345) & 0x7fffffff; return (r % 10000) / 10000; }
     for (var i = 0; i < total; i++) {
-      var s = assentos[Math.floor(i * passo)];
-      r = (r * 1103515245 + 12345) & 0x7fffffff; var sorte = (r % 1000) / 1000;
+      var s = assentos[Math.min(assentos.length - 1, Math.floor(i * passo + sorteia() * passo * 0.6))];
+      var sorte = sorteia();
       // mandante enche a casa; visitante fica num canto (setor sul)
-      var visitante = s.lado.k === 'sul' && sorte < 0.75;
-      var cor = visitante ? cB : (sorte < 0.62 ? cA : sorte < 0.8 ? cA2 : neutro[r % 4]);
-      var w = new T.Vector3(s.a, s.h + 0.35, s.d); // coordenadas no grupo do lado
+      var visitante = s.lado.k === 'sul' && sorte < 0.78;
+      var c = sorteia(), cor;
+      if (visitante) cor = c < 0.6 ? cB : c < 0.85 ? cB2 : neutro[(r >> 3) % neutro.length];
+      else cor = c < 0.52 ? cA : c < 0.74 ? cA2 : neutro[(r >> 3) % neutro.length];
+      var emPe = sorteia() < (s.lado.k === 'sul' || s.lado.k === 'norte' ? 0.55 : 0.2); // atrás do gol fica mais gente em pé
+      var esc = 0.85 + sorteia() * 0.3;
+      var w = new T.Vector3(s.a + (sorteia() - 0.5) * 0.12, s.h + (emPe ? 0.42 : 0.3) * esc, s.d + (emPe ? 0.05 : 0)); // coordenadas no grupo do lado
       s.lado.grupo.updateMatrixWorld(true);
       w.applyMatrix4(s.lado.grupo.matrix);
-      dummy.position.copy(w); dummy.rotation.set(0, 0, 0); dummy.updateMatrix();
-      povo.setMatrixAt(i, dummy.matrix); povo.setColorAt(i, cor);
-      base.push({ x: w.x, y: w.y, z: w.z, fase: (r % 628) / 100, time: visitante ? 1 : 0 });
+      var lat = new T.Vector3(1, 0, 0).applyQuaternion(s.lado.grupo.quaternion); // pra que lado ficam os braços
+      dummy.position.copy(w); dummy.rotation.set(0, 0, 0); dummy.scale.set(esc, esc * (emPe ? 1.12 : 0.92), esc); dummy.updateMatrix();
+      corpos.setMatrixAt(i, dummy.matrix); corpos.setColorAt(i, cor);
+      dummy.position.y = w.y + 0.42 * esc * (emPe ? 1.12 : 0.92); dummy.scale.setScalar(esc); dummy.updateMatrix();
+      cabecas.setMatrixAt(i, dummy.matrix); cabecas.setColorAt(i, pele[(r >> 5) % pele.length]);
+      bracos.setMatrixAt(i * 2, zero); bracos.setMatrixAt(i * 2 + 1, zero);
+      bracos.setColorAt(i * 2, cor); bracos.setColorAt(i * 2 + 1, cor);
+      base.push({ x: w.x, y: w.y, z: w.z, fase: sorteia() * 6.28, time: visitante ? 1 : 0, esc: esc, alto: emPe ? 1.12 : 0.92,
+                  lx: lat.x, lz: lat.z, anima: sorteia() < 0.85 });
     }
-    povo.instanceMatrix.needsUpdate = true; if (povo.instanceColor) povo.instanceColor.needsUpdate = true;
-    g.add(povo);
-    this.povo = povo; this.povoBase = base; this.dummy = dummy;
+    [corpos, cabecas, bracos].forEach(function (m) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; g.add(m); });
+    this.povo = corpos; this.povoCabeca = cabecas; this.povoBraco = bracos; this.povoBase = base; this.dummy = dummy; this.bracosErguidos = false;
+    this.tensao = 0;
   };
+
+  // lance de perigo (trave, defesa difícil): a torcida levanta junto, um "uuuh" no estádio
+  Visao3D.prototype.reagir = function () { this.tensao = 1.6; };
 
   Visao3D.prototype.refletores = function (g, est, alturaEstadio) {
     var T = this.T, C = this.C, MW = C.w / 2, MH = C.h / 2, nivel = clamp(est.iluminacao === undefined ? 1 : est.iluminacao | 0, 0, 3);
@@ -686,16 +703,37 @@
   };
 
   Visao3D.prototype.animarTorcida = function () {
-    var base = this.povoBase, d = this.dummy, t = this.tempo, festa = this.festa, ft = this.festaTime;
-    // atualiza um pedaço por quadro pra não pesar
-    var lote = Math.ceil(base.length / 2), ini = (this.loteTorcida = ((this.loteTorcida || 0) + 1) % 2) * lote;
+    var base = this.povoBase, d = this.dummy, t = this.tempo, festa = this.festa, ft = this.festaTime, tensao = this.tensao || 0;
+    var com = festa > 0, mexeBraco = com || this.bracosErguidos;
+    // atualiza um pedaço por quadro pra não pesar (no gol, tudo)
+    var partes = com || tensao > 0 || this.bracosErguidos ? 1 : 3;
+    var lote = Math.ceil(base.length / partes), ini = (this.loteTorcida = ((this.loteTorcida || 0) + 1) % partes) * lote;
     for (var i = ini; i < Math.min(base.length, ini + lote); i++) {
-      var b = base[i], amp = 0.03;
-      if (festa > 0 && b.time === ft) amp = 0.32;
-      var y = b.y + Math.max(0, Math.sin(t * (festa > 0 ? 9 : 2.2) + b.fase)) * amp;
-      d.position.set(b.x, y, b.z); d.updateMatrix(); this.povo.setMatrixAt(i, d.matrix);
+      var b = base[i], amp = b.anima ? 0.025 : 0, freq = 2.2, sobe = 0;
+      var deles = com && b.time === ft;
+      if (deles) { amp = 0.3; freq = 9; }
+      else if (com) { amp = 0; sobe = -0.04; } // a outra torcida murcha
+      if (tensao > 0) sobe = Math.max(sobe, Math.min(1, tensao) * 0.18 * (b.alto < 1 ? 1 : 0.4));
+      var y = b.y + sobe + Math.max(0, Math.sin(t * freq + b.fase)) * amp;
+      d.rotation.set(0, 0, b.anima && !com ? Math.sin(t * 0.9 + b.fase) * 0.06 : 0);
+      d.position.set(b.x, y, b.z); d.scale.set(b.esc, b.esc * b.alto, b.esc); d.updateMatrix(); this.povo.setMatrixAt(i, d.matrix);
+      d.rotation.set(0, 0, 0); d.position.y = y + 0.42 * b.esc * b.alto; d.scale.setScalar(b.esc); d.updateMatrix(); this.povoCabeca.setMatrixAt(i, d.matrix);
+      if (mexeBraco) {
+        if (deles) {
+          var hy = y + 0.42 * b.esc * b.alto + 0.18, bal = Math.sin(t * 9 + b.fase) * 0.25;
+          for (var lado = -1; lado <= 1; lado += 2) {
+            d.position.set(b.x + b.lx * lado * 0.2 * b.esc, hy, b.z + b.lz * lado * 0.2 * b.esc);
+            d.rotation.set(0, 0, 0); d.scale.setScalar(b.esc); d.updateMatrix();
+            d.rotateOnWorldAxis(new this.T.Vector3(-b.lz, 0, b.lx), lado * (0.25 + bal)); d.updateMatrix();
+            this.povoBraco.setMatrixAt(i * 2 + (lado > 0 ? 1 : 0), d.matrix);
+          }
+        } else { d.scale.setScalar(0); d.updateMatrix(); this.povoBraco.setMatrixAt(i * 2, d.matrix); this.povoBraco.setMatrixAt(i * 2 + 1, d.matrix); }
+      }
     }
-    this.povo.instanceMatrix.needsUpdate = true;
+    this.povo.instanceMatrix.needsUpdate = true; this.povoCabeca.instanceMatrix.needsUpdate = true;
+    if (mexeBraco) this.povoBraco.instanceMatrix.needsUpdate = true;
+    this.bracosErguidos = com;
+    if (tensao > 0) this.tensao = Math.max(0, tensao - 1 / 60);
   };
   Visao3D.prototype.animarPanos = function () {
     for (var p = 0; p < this.panos.length; p++) {

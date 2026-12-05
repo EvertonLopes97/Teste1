@@ -439,6 +439,7 @@
       var tv = $('tv-placar'); tv.classList.add('gol'); setTimeout(function () { tv.classList.remove('gol'); }, 4000);
       if (app.v3d && !silencioso) app.v3d.comemorar(ev.time);
     }
+    if ((ev.tipo === 'trave' || ev.tipo === 'espalmada' || ev.tipo === 'penalti') && app.v3d && app.v3d.reagir && !silencioso) app.v3d.reagir();
     if (ev.tipo === 'intervalo' && app.modo === 'local' && !silencioso && app.intervaloSeg > 0) {
       app.pausaAte = agora() + app.intervaloSeg * 1000; $('tv-intervalo').hidden = false;
     }
