@@ -1,0 +1,124 @@
+/*
+ * Liga HubLab RP — vitrine 3D do jogador, no painel.
+ * Mostra o boneco do jogo (o mesmo do campo) girando, com o uniforme do time, o cabelo, os acessórios
+ * (inclusive os "só fora de campo") e a foto moldada no rosto. Arrasta pra girar.
+ * Só carrega o 3D quando a pessoa pede (three.js 0.170 pelo CDN, o mesmo do jogo; o boneco é o modelo
+ * Quaternius "Animated Men", CC0, que já vem no projeto). Se o aparelho não aguentar, avisa e o resto segue.
+ * Código original deste projeto.
+ */
+(function (raiz) {
+  'use strict';
+  var carregando = null;
+
+  function script(src) {
+    return new Promise(function (ok, erro) {
+      if (document.querySelector('script[data-vitrine="' + src + '"]') || (src === 'visao3d.js' && raiz.LigaVisao3D)) return ok();
+      var s = document.createElement('script'); s.src = src; s.dataset.vitrine = src; s.onload = ok; s.onerror = erro; document.head.appendChild(s);
+    });
+  }
+  function carregar() {
+    if (carregando) return carregando;
+    carregando = (async function () {
+      var THREE = await import('three');
+      raiz.THREE = THREE;
+      await script('visao3d.js');
+      if (!raiz.LIGA_BONECO) {
+        try {
+          await script('modelos/boneco-quaternius.js');
+          var mods = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/utils/SkeletonUtils.js')]);
+          var bin = Uint8Array.from(atob(raiz.LIGA_BONECO_GLB), function (c) { return c.charCodeAt(0); });
+          var gltf = await new Promise(function (ok, erro) { new mods[0].GLTFLoader().parse(bin.buffer, '', ok, erro); });
+          raiz.LIGA_BONECO = { cena: gltf.scene, clipes: gltf.animations, clonar: mods[1].clone };
+        } catch (e) { /* sem o boneco animado: usa o simples */ }
+      }
+      return THREE;
+    })();
+    carregando.catch(function () { carregando = null; });
+    return carregando;
+  }
+
+  // abre a vitrine num canvas. dados: { jogador: {id, nome, pos, numero, visual}, time: {cores, uniforme, sigla}, foto: Image|null }
+  function Vitrine(canvas) { this.canvas = canvas; this.ok = false; }
+  Vitrine.prototype.abrir = function (dados) {
+    var self = this;
+    this.dados = dados;
+    return carregar().then(function (THREE) {
+      if (!self.ok) self.montarCena(THREE);
+      self.trocar(dados);
+      return self;
+    });
+  };
+  Vitrine.prototype.montarCena = function (THREE) {
+    var T = this.T = THREE, cv = this.canvas, self = this;
+    this.render = new T.WebGLRenderer({ canvas: cv, antialias: true, alpha: true, preserveDrawingBuffer: true });
+    this.render.setPixelRatio(Math.min(2, raiz.devicePixelRatio || 1));
+    this.render.outputColorSpace = T.SRGBColorSpace;
+    this.cena = new T.Scene();
+    this.camera = new T.PerspectiveCamera(30, 1, 0.1, 50);
+    this.cena.add(new T.HemisphereLight(0xffffff, 0x334155, 1.6));
+    var sol = new T.DirectionalLight(0xffffff, 2.2); sol.position.set(2, 4, 3); this.cena.add(sol);
+    var contra = new T.DirectionalLight(0x93c5fd, 1.0); contra.position.set(-3, 2, -2); this.cena.add(contra);
+    var chao = new T.Mesh(new T.CircleGeometry(0.9, 40), new T.MeshStandardMaterial({ color: 0x15803d, roughness: 0.9 }));
+    chao.rotation.x = -Math.PI / 2; this.cena.add(chao);
+    this.giro = 0.4; this.auto = true; this.zoom = 0; this.relogio = new T.Clock();
+    // arrastar gira, pinça/roda aproxima do rosto
+    var arrastando = false, x0 = 0;
+    cv.addEventListener('pointerdown', function (e) { arrastando = true; x0 = e.clientX; self.auto = false; try { cv.setPointerCapture(e.pointerId); } catch (er) { /* ok */ } });
+    cv.addEventListener('pointermove', function (e) { if (!arrastando) return; self.giro += (e.clientX - x0) * 0.012; x0 = e.clientX; });
+    cv.addEventListener('pointerup', function () { arrastando = false; });
+    cv.addEventListener('wheel', function (e) { e.preventDefault(); self.zoom = Math.max(0, Math.min(1, self.zoom + (e.deltaY < 0 ? 0.15 : -0.15))); }, { passive: false });
+    cv.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowLeft') { self.giro -= 0.3; self.auto = false; } else if (e.key === 'ArrowRight') { self.giro += 0.3; self.auto = false; }
+      else if (e.key === '+' || e.key === 'ArrowUp') self.zoom = Math.min(1, self.zoom + 0.25); else if (e.key === '-' || e.key === 'ArrowDown') self.zoom = Math.max(0, self.zoom - 0.25);
+      else return; e.preventDefault();
+    });
+    this.ok = true;
+    function quadro() {
+      if (!self.canvas.isConnected) { self.fechar(); return; }
+      self.raf = raiz.requestAnimationFrame(quadro);
+      var dt = Math.min(0.05, self.relogio.getDelta());
+      if (self.auto) self.giro += dt * 0.5;
+      var r = cv.getBoundingClientRect(), w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
+      if (cv.width !== Math.round(w * self.render.getPixelRatio()) || cv.height !== Math.round(h * self.render.getPixelRatio())) {
+        self.render.setSize(w, h, false); self.camera.aspect = w / h; self.camera.updateProjectionMatrix();
+      }
+      if (self.J) {
+        self.J.g.rotation.y = self.giro;
+        if (self.J.mixer) self.J.mixer.update(dt);
+      }
+      var alvoY = 1.05 + self.zoom * 0.6, dist = 4.6 - self.zoom * 3.2;
+      self.camera.position.set(0, alvoY + 0.15, dist); self.camera.lookAt(0, alvoY, 0);
+      self.render.render(self.cena, self.camera);
+    }
+    quadro();
+  };
+  Vitrine.prototype.trocar = function (dados) {
+    var T = this.T, V3 = raiz.LigaVisao3D, VV = raiz.LigaVisual;
+    if (this.J) { this.cena.remove(this.J.g); if (this.J.mixer) this.J.mixer.stopAllAction(); }
+    var jog = Object.assign({ id: 'vitrine', nome: 'Jogador', pos: 'ATA', numero: 10 }, dados.jogador || {});
+    if (VV) jog.visual = VV.normalizarVisual(jog.visual || {}, jog.id || jog.nome, jog.pos);
+    var time = Object.assign({ cores: { primaria: '#1d4ed8', secundaria: '#ffffff' }, uniforme: {} }, dados.time || {});
+    time.escalacao = [jog];
+    var outro = { cores: { primaria: '#111827', secundaria: '#ffffff' }, uniforme: {}, escalacao: [{ id: 'x', nome: 'x', pos: 'ATA', numero: 1 }] };
+    var v = this.v || (this.v = Object.create(V3.prototype));
+    v.T = T; v.hc = false; v.vitrine = true; v.info = { n: 1, times: [time, outro] };
+    var g = new T.Group();
+    v.jogadores(g, v.info);
+    var J = v.jog[0];
+    g.remove(v.jog[1].g);
+    J.marcador.visible = false; J.cartao.visible = false;
+    if (J.A) { ['anda', 'corre'].forEach(function (k) { if (J.A[k]) J.A[k].setEffectiveWeight(0); }); if (J.A.parado) J.A.parado.setEffectiveWeight(1); }
+    // rosto: a foto moldada no rosto (ou o desenho, no boneco simples)
+    if (dados.foto || !J.animado) { J.mRosto.map = v.rostoTextura(jog, time.cores, dados.foto || null); J.mRosto.needsUpdate = true; if (J.rosto) J.rosto.visible = true; }
+    J.g.position.set(0, 0, 0);
+    this.cena.add(J.g);
+    this.J = J;
+  };
+  Vitrine.prototype.fechar = function () {
+    if (this.raf) raiz.cancelAnimationFrame(this.raf);
+    if (this.render) { this.render.dispose(); this.render = null; }
+    this.ok = false;
+  };
+
+  raiz.LigaVitrine3D = { Vitrine: Vitrine, carregar: carregar };
+})(typeof window !== 'undefined' ? window : this);

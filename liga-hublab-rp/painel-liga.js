@@ -1198,7 +1198,14 @@
     // editar
     var nome = entrada('text', j.nome, { maxlength: 30 }), num = entrada('number', j.numero, { min: 1, max: 99 }), insta = entrada('text', j.insta || '', { maxlength: 31 });
     var foto = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp' }), cons = h('input', { type: 'checkbox' });
-    var vis = camposVisual(j.visual || (V && V.gerarVisual(j.id, j.pos)) || {});
+    var vis = camposVisual(j.visual || (V && V.gerarVisual(j.id, j.pos)) || {}, null, c ? c.cores : null);
+    var fotoAtual = null;
+    if (j.img) { fotoAtual = new Image(); fotoAtual.src = j.img; }
+    var vit3d = cartaoVitrine3D(function () {
+      return { jogador: { id: j.id, nome: nome.value || j.nome, pos: j.pos, numero: +num.value || j.numero, visual: vis.valor() },
+               time: c ? { cores: c.cores, uniforme: c.uniforme, sigla: c.sigla } : null, foto: fotoAtual };
+    });
+    m.appendChild(vit3d);
     m.appendChild(cartao('Editar meu jogador',
       h('div', { class: 'campos' }, campo('Nome', nome), campo('Número', num), campo('@ do Instagram', insta)),
       h('h3', {}, 'Rosto desenhado'), vis.el,
@@ -1213,7 +1220,8 @@
         });
       }, 'principal'), j.img ? botao('Tirar a foto (volta o rosto desenhado)', function () { acao(G.editarJogador(liga, p, { img: '' }), 'Foto removida.'); }) : null)));
     // prévia ao vivo do rosto desenhado enquanto mexe nos selects
-    vis.el.addEventListener('change', function () { if (!j.img && V) desenharRostoEm(cv, { id: j.id, nome: j.nome, pos: j.pos, visual: vis.valor() }, c ? c.cores.primaria : '#334155'); });
+    function aoMexer() { if (!j.img && V) desenharRostoEm(cv, { id: j.id, nome: j.nome, pos: j.pos, visual: vis.valor() }, c ? c.cores.primaria : '#334155'); vit3d.atualizar(); }
+    vis.el.addEventListener('change', aoMexer); vis.el.addEventListener('click', function () { setTimeout(aoMexer, 0); });
     var posts = cartaoPostsRP(j, c); if (posts) m.appendChild(posts);
   }
   // treino do próprio jogador (vale pra quem está num time e pra quem está livre)
@@ -1279,32 +1287,99 @@
     previa();
     return sec;
   }
-  // todas as características que o desenho já sabe fazer; quando vierem itens gerados por IA, entram aqui também
-  var GRUPOS_VISUAL = [
-    ['Rosto', ['pele', 'formato', 'olhos', 'nariz', 'barba']],
-    ['Cabelo', ['cabelo', 'corCabelo', 'faixa']],
-    ['Corpo', ['porte', 'altura', 'tatuagem']],
-    ['Uniforme', ['manga', 'meiao', 'chuteira', 'cano', 'luva', 'munhequeira', 'oculos']],
-    ['Acessórios (loja, grátis no teste)', ['brinco', 'corBrinco', 'corrente']]
-  ];
-  var NOMES_FORMA = { formato: ['Oval', 'Largo', 'Comprido', 'Quadrado'], olhos: ['Abertos', 'Puxados', 'Sobrancelha baixa'], nariz: ['Fino', 'Médio', 'Largo'] };
-  function camposVisual(v, aoMudar) {
-    var box = h('div', { class: 'visual-grupos' }), sels = {};
+  // tudo pela imagem: cada opção mostra o rosto já com ela; acessórios com o desenho do item e a vaga (grátis ou paga)
+  var NOMES_PELE = { 1: 'Pele 1 (bem clara)', 2: 'Pele 2', 3: 'Pele 3', 4: 'Pele 4', 5: 'Pele 5', 6: 'Pele 6', 7: 'Pele 7 (bem escura)' };
+  function camposVisual(v, aoMudar, coresTime) {
+    var box = h('div', { class: 'visual-grupos' }), grades = [], sels = {};
     if (!V) return { el: box, valor: function () { return {}; } };
-    GRUPOS_VISUAL.forEach(function (g) {
-      var linha = h('div', { class: 'campos' });
-      g[1].forEach(function (k) {
-        var el;
-        if (k === 'altura') el = entrada('number', v.altura || 178, { min: 150, max: 210 });
-        else if (NOMES_FORMA[k]) el = selecao(NOMES_FORMA[k].map(function (t, i) { return [i, t]; }), v[k] || 0);
-        else if (V.OPCOES[k]) el = selecao(V.OPCOES[k], v[k] || V.OPCOES[k][0]);
-        if (!el) return;
-        sels[k] = el; el.addEventListener('input', function () { if (aoMudar) aoMudar(); }); el.addEventListener('change', function () { if (aoMudar) aoMudar(); });
-        linha.appendChild(campo(k === 'formato' ? 'formato do rosto' : k === 'olhos' ? 'olhos' : k === 'nariz' ? 'nariz' : (V.NOMES[k] || k), el));
+    var cores = function () { var c = typeof coresTime === 'function' ? coresTime() : coresTime; return c || { primaria: '#1d4ed8', secundaria: '#ffffff' }; };
+    var atual = Object.assign({}, v, { acessorios: (V.limparAcessorios ? V.limparAcessorios(v.acessorios || []) : []) });
+    if (!v.acessorios && V.normalizarVisual) atual.acessorios = V.normalizarVisual(v, 'x').acessorios;
+    function mudou() { grades.forEach(function (g) { g.redesenhar(); }); if (aoMudar) aoMudar(); }
+    function rostoCom(k, val) { return function (ctx, w, hh, id) { var o = {}; o[k] = val ? val(id) : id; var c = cores(); V.desenharRosto(ctx, w, V.normalizarVisual(Object.assign({}, atual, o), 'x'), c.primaria, c.secundaria); }; }
+    function grade(k, ids, nomes, rotulo, conv, tam) {
+      var g = escolhaVisual(ids, String(atual[k]), nomes, rostoCom(k, conv), rotulo, tam || 72);
+      g.addEventListener('change', function () { atual[k] = conv ? conv(g.value) : g.value; mudou(); });
+      grades.push(g); return g;
+    }
+    function nomesDe(lista) { var o = {}; lista.forEach(function (t, i) { o[String(i)] = t; }); return o; }
+    function idx(lista) { return lista.map(function (t, i) { return String(i); }); }
+    var num = function (x) { return +x; };
+    // bolinhas de cor do cabelo (com nome)
+    function bolinhasCor(k, mapa, nomes) {
+      var linha = h('div', { class: 'paleta', role: 'radiogroup', 'aria-label': V.NOMES[k] || k });
+      Object.keys(mapa).forEach(function (id) {
+        var b = h('button', { type: 'button', class: 'bolinha', role: 'radio', title: nomes[id] || id, 'aria-label': nomes[id] || id, style: 'background:' + mapa[id], 'aria-checked': atual[k] === id ? 'true' : 'false',
+          onclick: function () { atual[k] = id; linha.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-checked', x === b ? 'true' : 'false'); x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); }); mudou(); } });
+        b.setAttribute('aria-pressed', atual[k] === id ? 'true' : 'false');
+        linha.appendChild(b);
       });
-      if (linha.children.length) box.appendChild(h('details', { class: 'grupo-visual', open: g[0] === 'Rosto' }, h('summary', {}, g[0]), linha));
+      return linha;
+    }
+    var gRosto = h('div', {},
+      h('h4', {}, 'Tom de pele'), grade('pele', V.OPCOES.pele, NOMES_PELE, 'Tom de pele', null, 64),
+      h('h4', {}, 'Formato do rosto'), grade('formato', idx(V.FORMATOS_ROSTO), nomesDe(V.FORMATOS_ROSTO), 'Formato do rosto', num),
+      h('h4', {}, 'Olhos'), grade('olhos', idx(V.NOMES_OLHOS), nomesDe(V.NOMES_OLHOS), 'Olhos', num),
+      h('h4', {}, 'Nariz'), grade('nariz', idx(V.NOMES_NARIZ), nomesDe(V.NOMES_NARIZ), 'Nariz', num),
+      h('h4', {}, 'Barba'), grade('barba', V.OPCOES.barba, V.NOMES_BARBA, 'Barba'));
+    var gCabelo = h('div', {},
+      grade('cabelo', V.OPCOES.cabelo, V.NOMES_CABELO, 'Cabelo', null, 80),
+      h('h4', {}, 'Cor do cabelo'), bolinhasCor('corCabelo', V.COR_CABELO, V.NOMES_COR_CABELO));
+    // acessórios
+    var contador = h('p', { class: 'dica', 'aria-live': 'polite' }), gradeA = h('div', { class: 'escolha-visual acessorios', role: 'group', 'aria-label': 'Acessórios' });
+    function marcarA() {
+      var l = atual.acessorios, gr = Math.min(l.length, V.VAGAS.gratis), pg = Math.max(0, l.length - V.VAGAS.gratis);
+      contador.textContent = 'Vagas usadas: ' + gr + ' de ' + V.VAGAS.gratis + ' grátis e ' + pg + ' de ' + (V.VAGAS.total - V.VAGAS.gratis) + ' pagas (as pagas estão liberadas de graça no teste).' +
+        (l.length ? ' Usando: ' + l.map(function (id, i) { return V.ACESSORIO[id].nome + (i >= V.VAGAS.gratis ? ' (vaga paga)' : ''); }).join(', ') + '.' : '');
+      gradeA.querySelectorAll('button').forEach(function (b) { var i = l.indexOf(b.dataset.id); b.setAttribute('aria-pressed', i >= 0 ? 'true' : 'false'); b.querySelector('.vaga').textContent = i < 0 ? '' : (i < V.VAGAS.gratis ? 'vaga ' + (i + 1) + ' grátis' : 'vaga ' + (i + 1) + ' paga'); });
+    }
+    V.ACESSORIOS.forEach(function (a) {
+      var cv = h('canvas', { width: 72, height: 72, 'aria-hidden': 'true' });
+      var b = h('button', { type: 'button', class: 'opcao-img', 'data-id': a.id, title: a.nome, onclick: function () {
+        var l = atual.acessorios.slice(), i = l.indexOf(a.id);
+        if (i >= 0) l.splice(i, 1);
+        else {
+          l = l.filter(function (id) { return !(V.ACESSORIO[id].grupo === a.grupo && ['orelha', 'cabeca', 'olhos'].indexOf(a.grupo) >= 0); });
+          if (l.length >= V.VAGAS.total) return aviso('Já tem ' + V.VAGAS.total + ' acessórios. Tire um pra pôr outro.', true);
+          l.push(a.id);
+        }
+        atual.acessorios = V.limparAcessorios(l); marcarA(); mudou();
+      } }, cv, h('span', {}, a.nome), h('span', { class: 'preco' + (a.pago ? ' pago' : '') }, (a.pago ? 'Item pago (grátis no teste)' : 'Grátis') + (a.onde === 'fora' ? ' • só fora de campo' : '')), h('span', { class: 'vaga' }));
+      try { V.miniaturaAcessorio(cv.getContext('2d'), 72, 72, a.id, cores().primaria); } catch (e) { /* sem canvas */ }
+      gradeA.appendChild(b);
     });
-    return { el: box, valor: function () { var o = {}; Object.keys(sels).forEach(function (k) { o[k] = sels[k].value; }); return Object.assign({}, v, o); } };
+    marcarA();
+    var gAcess = h('div', {}, h('p', { class: 'dica' }, 'Toque pra pôr ou tirar. As 3 primeiras vagas são grátis; da 4ª à 6ª são vagas pagas, liberadas de graça enquanto a liga está em teste. Os itens "só fora de campo" aparecem na vitrine, nas artes e na entrevista, e somem no jogo.'), contador, gradeA);
+    // corpo e uniforme (o resto continua em lista)
+    var linhaCorpo = h('div', { class: 'campos' });
+    [['porte', null], ['altura', null], ['manga', null], ['meiao', null], ['chuteira', null], ['cano', null], ['luva', null]].forEach(function (par) {
+      var k = par[0], el;
+      if (k === 'altura') el = entrada('number', atual.altura || 178, { min: 150, max: 210 });
+      else el = selecao(V.OPCOES[k], atual[k] || V.OPCOES[k][0]);
+      sels[k] = el; el.addEventListener('change', function () { atual[k] = k === 'altura' ? +el.value : el.value; if (aoMudar) aoMudar(); });
+      linhaCorpo.appendChild(campo(V.NOMES[k] || k, el));
+    });
+    [['Rosto', gRosto, true], ['Cabelo', gCabelo, true], ['Acessórios', gAcess, false], ['Corpo e uniforme', linhaCorpo, false]].forEach(function (g) {
+      box.appendChild(h('details', { class: 'grupo-visual', open: g[2] }, h('summary', {}, g[0]), g[1]));
+    });
+    return { el: box, valor: function () { return Object.assign({}, atual, { acessorios: atual.acessorios.slice() }); }, redesenhar: mudou };
+  }
+  // vitrine 3D: o boneco do jogo girando, com a foto moldada no rosto
+  function cartaoVitrine3D(dadosFn) {
+    var cv = h('canvas', { class: 'vitrine3d', tabindex: '0', role: 'img', 'aria-label': 'Seu jogador em 3D. Setas giram, mais e menos aproximam.' });
+    var estado = h('p', { class: 'dica', 'aria-live': 'polite' }, 'O 3D só carrega quando você pedir (é mais pesado).');
+    var vit = null;
+    var abrir = botao('Ver meu jogador em 3D', function () {
+      if (!window.LigaVitrine3D) return aviso('A vitrine 3D não carregou neste aparelho.', true);
+      estado.textContent = 'Carregando o 3D...';
+      vit = vit || new window.LigaVitrine3D.Vitrine(cv);
+      cv.style.display = 'block';
+      vit.abrir(dadosFn()).then(function () { estado.textContent = 'Arraste pra girar. Roda do mouse ou + e - aproximam do rosto.'; abrir.textContent = 'Atualizar o 3D'; })
+        .catch(function () { estado.textContent = 'Não deu pra abrir o 3D neste aparelho. O resto do painel funciona normal.'; });
+    }, 'principal');
+    var c = cartao('Seu jogador em 3D', h('p', { class: 'ajuda' }, 'O mesmo boneco do jogo, com o uniforme do time, o cabelo, os acessórios e a sua foto moldada no rosto.'), cv, estado, h('div', { class: 'botoes' }, abrir));
+    c.atualizar = function () { if (vit && vit.ok) vit.trocar(dadosFn()); };
+    return c;
   }
   function formCriarJogador(m, p) {
     var nome = entrada('text', '', { maxlength: 30, autocomplete: 'off', placeholder: 'Nome do jogador' }), pos = selecao(Sim.POSICOES.map(function (q) { return [q, NOME_POS[q]]; }), 'ATA');
@@ -1315,7 +1390,7 @@
     var cv = h('canvas', { width: 220, height: 220, class: 'avatar-previa', role: 'img', 'aria-label': 'Prévia do seu jogador' });
     var legenda = h('p', { class: 'avatar-nome' }), desc = h('p', { class: 'ajuda avatar-desc', 'aria-live': 'polite' });
     var fotoImg = '';
-    var vis = camposVisual(V ? V.gerarVisual(p, 'ATA') : {}, previa);
+    var vis = camposVisual(V ? V.gerarVisual(p, 'ATA') : {}, previa, function () { return corTime(); });
     function corTime() { var c = sc.value && liga.clubes[sc.value]; return c ? c.cores : { primaria: '#1d4ed8', secundaria: '#ffffff' }; }
     function previa() {
       var ctx = cv.getContext && cv.getContext('2d'); if (!ctx) return;

@@ -516,7 +516,7 @@
     x.beginPath(); x.arc(26, 70, 13, 0, Math.PI * 2); x.fillStyle = c2; x.fill(); x.strokeStyle = c1; x.lineWidth = 3; x.stroke();
     return cv;
   }
-  function rostoCanvas3D(j, cores, img, V) {
+  function rostoCanvas3D(j, cores, img, V, foraDeJogo) {
     var cv = document.createElement('canvas'); cv.width = cv.height = 256; var x = cv.getContext('2d');
     if (img) { // foto gerada por IA (ou enviada): recortada no oval do rosto, borda suave
       x.save(); x.beginPath(); x.ellipse(128, 124, 92, 116, 0, 0, Math.PI * 2); x.clip();
@@ -526,7 +526,7 @@
       return cv;
     }
     var tmp = document.createElement('canvas'); tmp.width = tmp.height = 256;
-    V.desenharRosto(tmp.getContext('2d'), 256, j.visual, cores.primaria, cores.secundaria, { soRosto: true });
+    V.desenharRosto(tmp.getContext('2d'), 256, j.visual, cores.primaria, cores.secundaria, { soRosto: true, emJogo: !foraDeJogo });
     x.drawImage(tmp, 48, 30, 160, 160, 0, 0, 256, 256); // corta só a cabeça
     return cv;
   }
@@ -561,6 +561,25 @@
       longo: new T.BoxGeometry(0.22, 0.26, 0.06),
       coque: new T.SphereGeometry(0.05, 8, 6),
       faixa: new T.CylinderGeometry(0.121, 0.121, 0.03, 16, 1, true),
+      espeto: new T.ConeGeometry(0.026, 0.075, 5),
+      franja: new T.BoxGeometry(0.17, 0.04, 0.035),
+      rabo: new T.CylinderGeometry(0.03, 0.016, 0.2, 7),
+      topo: new T.SphereGeometry(0.105, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.5),
+      // acessórios
+      brincoPonto: new T.SphereGeometry(0.008, 6, 5),
+      argola: new T.TorusGeometry(0.014, 0.003, 6, 14),
+      cruzV: new T.BoxGeometry(0.005, 0.03, 0.005), cruzH: new T.BoxGeometry(0.018, 0.005, 0.005),
+      pena: new T.SphereGeometry(0.012, 6, 5),
+      corrente: new T.TorusGeometry(0.075, 0.004, 6, 28), correnteGrossa: new T.TorusGeometry(0.078, 0.009, 8, 28),
+      conta: new T.SphereGeometry(0.009, 6, 5), medalha: new T.CylinderGeometry(0.018, 0.018, 0.004, 14),
+      munhequeira: new T.CylinderGeometry(0.046, 0.046, 0.05, 10, 1, true), bracadeira: new T.CylinderGeometry(0.058, 0.058, 0.05, 10, 1, true),
+      relogio: new T.BoxGeometry(0.03, 0.012, 0.03),
+      tiara: new T.TorusGeometry(0.118, 0.006, 6, 24, Math.PI),
+      bone: new T.SphereGeometry(0.126, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.45), aba: new T.CylinderGeometry(0.1, 0.1, 0.008, 16, 1, false, -Math.PI / 2, Math.PI),
+      touca: new T.SphereGeometry(0.128, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), pompom: new T.SphereGeometry(0.03, 8, 6),
+      fone: new T.TorusGeometry(0.135, 0.008, 6, 20, Math.PI), concha: new T.CylinderGeometry(0.035, 0.035, 0.025, 12),
+      lente: new T.BoxGeometry(0.055, 0.03, 0.006), ponte: new T.BoxGeometry(0.03, 0.006, 0.006),
+      fita: new T.BoxGeometry(0.04, 0.012, 0.004),
       marcador: new T.RingGeometry(0.42, 0.55, 28)
     };
     this.jog = [];
@@ -612,12 +631,14 @@
     add(corpo, G.pescoco, mPele, 0, 1.59, 0);
     // cabeça
     var cabeca = new T.Group(); cabeca.position.set(0, 1.72, 0.01); corpo.add(cabeca);
+    var fr = [[1, 1], [1.06, 0.97], [0.93, 1.04], [1.08, 0.98], [0.95, 1.1], [1.05, 1.02]][v.formato | 0] || [1, 1];
+    cabeca.scale.set(fr[0], fr[1], fr[0]);
     add(cabeca, G.cabeca, mPele, 0, 0, 0, 1, 1.08, 1);
     var mRosto = new T.MeshStandardMaterial({ transparent: true, alphaTest: 0.35, roughness: 0.6 });
     var rosto = add(cabeca, G.rosto, mRosto, 0, 0, 0, 1, 1.08, 1); rosto.castShadow = false;
     this.cabelo(cabeca, v, mCabelo, G, add, Tm);
     // braços
-    var bracos = [];
+    var bracos = [], self3 = this;
     [-1, 1].forEach(function (lado) {
       var ombro = new T.Group(); ombro.position.set(lado * 0.235 * largura, 1.5, 0); corpo.add(ombro);
       add(ombro, G.ombro, mManga, 0, 0, 0, largura);
@@ -627,6 +648,8 @@
       var cotovelo = new T.Group(); cotovelo.position.set(0, -0.31, 0); ombro.add(cotovelo);
       add(cotovelo, G.antebraco, longa ? mManga : mPele, 0, -0.135, 0, largura);
       if (goleiro || v.luva === 'sim') add(cotovelo, G.luva, mLuva, 0, -0.3, 0); else add(cotovelo, G.mao, mPele, 0, -0.3, 0);
+      self3.acessoriosBraco(lado, cotovelo, ombro, v, Tm, function (pai, m, t, frente, fino) {
+        m.position.set(0, pai === cotovelo ? -0.27 * t : -0.3 * t, frente || 0); if (fino) m.scale.set(1, fino, 1); m.castShadow = true; pai.add(m); });
       bracos.push({ ombro: ombro, cotovelo: cotovelo, lado: lado });
     });
     // pernas
@@ -748,8 +771,20 @@
       };
       rosto = add(dentro, G.rosto, mRosto, 0, 0, 0.004, 1.02, 1.1, 1.02); rosto.castShadow = false; rosto.visible = false;
       if (!cabeloDoModelo) this.cabelo(dentro, v, new T.MeshStandardMaterial({ color: cor.cabelo, roughness: 0.85 }), G, add, Tm);
-      else if (v.faixa === 'testeira') add(dentro, G.faixa, new T.MeshStandardMaterial({ color: Tm.cores.secundaria }), 0, 0.045, 0);
+      else { if (v.faixa === 'testeira') add(dentro, G.faixa, new T.MeshStandardMaterial({ color: Tm.cores.secundaria }), 0, 0.045, 0); this.acessoriosCabeca(dentro, v, G, add, Tm); }
     }
+    // pulso e braço: presos nos ossos, no ponto certo entre um osso e o próximo
+    var selfA = this, vA = new T.Vector3(), vB = new T.Vector3();
+    [['L', -1], ['R', 1]].forEach(function (par) {
+      var ante = ossos['LowerArm' + par[0]], mao = ossos['Palm' + par[0]], br = ossos['UpperArm' + par[0]];
+      if (!ante || !mao || !br) return;
+      selfA.acessoriosBraco(par[1], ante, br, v, Tm, function (osso, m, t) {
+        var fim = osso === ante ? mao : ante;
+        raizB.updateMatrixWorld(true); osso.getWorldPosition(vA); fim.getWorldPosition(vB); modelo.worldToLocal(vA); modelo.worldToLocal(vB);
+        m.position.copy(vA).lerp(vB, t); m.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), vB.clone().sub(vA).normalize());
+        m.castShadow = true; modelo.add(m); m.updateMatrixWorld(true); osso.attach(m);
+      });
+    });
     // animações
     var mixer = new T.AnimationMixer(modelo), fase = Math.random();
     function acao(nome, umaVez) {
@@ -866,12 +901,81 @@
       case 'longo': add(cab, G.capCurto, mat, 0, 0.012, -0.01).rotation.x = -0.25; add(cab, G.longo, mat, 0, -0.1, -0.09); break;
       case 'coque': add(cab, G.capCurto, mat, 0, 0.01, -0.01).rotation.x = -0.25; add(cab, G.coque, mat, 0, 0.1, -0.1); break;
       case 'topete': add(cab, G.capCurto, mat, 0, 0.012, -0.01).rotation.x = -0.25; add(cab, G.cacho, mat, 0.02, 0.12, 0.06, 1.5, 0.8, 1.2); break;
+      case 'degrade': add(cab, G.capRaspado, mat, 0, 0.005, -0.005).rotation.x = -0.3; add(cab, G.topo, mat, 0, 0.045, 0, 1, 0.75, 1).rotation.x = -0.2; break;
+      case 'social': add(cab, G.capCurto, mat, 0, 0.012, -0.01).rotation.x = -0.25; add(cab, G.cacho, mat, 0.03, 0.115, 0.03, 1.9, 0.55, 1.6).rotation.z = -0.25; break;
+      case 'franja': add(cab, G.capCurto, mat, 0, 0.012, -0.01).rotation.x = -0.25; add(cab, G.franja, mat, 0, 0.075, 0.1).rotation.x = 0.5; break;
+      case 'espetado':
+        add(cab, G.capRaspado, mat, 0, 0.01, -0.005).rotation.x = -0.3;
+        for (var e2 = 0; e2 < 9; e2++) { var ae = e2 / 9 * Math.PI * 2, re = e2 === 0 ? 0 : 0.06; var sp = add(cab, G.espeto, mat, Math.cos(ae) * re, 0.115, Math.sin(ae) * re); sp.rotation.set(Math.sin(ae) * 0.5, 0, -Math.cos(ae) * 0.5); }
+        break;
+      case 'undercut': add(cab, G.capRaspado, mat, 0, 0.005, -0.005).rotation.x = -0.3; add(cab, G.cacho, mat, -0.01, 0.115, 0.01, 2.1, 0.7, 2.2).rotation.z = 0.2; break;
+      case 'rabo': add(cab, G.capCurto, mat, 0, 0.012, -0.01).rotation.x = -0.25; add(cab, G.rabo, mat, 0, -0.02, -0.13).rotation.x = 0.5; break;
       default: add(cab, G.capCurto, mat, 0, 0.01, -0.01).rotation.x = -0.25;
     }
     if (v.faixa === 'testeira') add(cab, G.faixa, new T.MeshStandardMaterial({ color: Tm.cores.secundaria }), 0, 0.045, 0);
+    this.acessoriosCabeca(cab, v, G, add, Tm);
+  };
+  // acessórios no boneco: cabeça e pescoço aqui; pulso e braço em acessoriosBraco. No jogo, os "só fora de campo" somem.
+  var MET = { prata: 0xd1d5db, ouro: 0xe0b43a, diamante: 0xbfefff };
+  Visao3D.prototype.acessoriosCabeca = function (cab, v, G, add, Tm) {
+    var T = this.T, VV = raiz.LigaVisual, lista = VV && VV.acessoriosVisiveis ? VV.acessoriosVisiveis(v, !this.vitrine) : [];
+    if (!lista.length) return;
+    var tem = function (id) { return lista.indexOf(id) >= 0; };
+    var cache = this.matAcess || (this.matAcess = {});
+    var M = function (c, metal) { var k = c + '|' + (metal ? 1 : 0); return cache[k] || (cache[k] = new T.MeshStandardMaterial({ color: c, metalness: metal ? 0.85 : 0, roughness: metal ? 0.25 : 0.7 })); };
+    var corT = Tm && Tm.cores ? Tm.cores.primaria : '#1d4ed8', corT2 = Tm && Tm.cores ? Tm.cores.secundaria : '#ffffff';
+    [-1, 1].forEach(function (l) {
+      var x = l * 0.118, y = -0.03, z = 0.0;
+      if (tem('brincoPonto')) add(cab, G.brincoPonto, M(MET.prata, 1), x, y, z);
+      if (tem('brincoDiamante')) add(cab, G.brincoPonto, M(MET.diamante, 1), x, y, z, 1.4);
+      if (tem('brincoDuplo')) { add(cab, G.brincoPonto, M(MET.prata, 1), x, y, z); add(cab, G.brincoPonto, M(MET.prata, 1), x, y + 0.022, z - 0.004, 0.8); }
+      if (tem('brincoArgola')) add(cab, G.argola, M(MET.ouro, 1), x, y - 0.014, z).rotation.y = Math.PI / 2;
+      if (tem('brincoCruz')) { add(cab, G.cruzV, M(MET.prata, 1), x, y - 0.02, z); add(cab, G.cruzH, M(MET.prata, 1), x, y - 0.014, z).rotation.y = Math.PI / 2; }
+      if (tem('brincoPena')) add(cab, G.pena, M('#b45309'), x, y - 0.035, z, 0.7, 2.2, 0.4);
+    });
+    if (tem('tiara')) add(cab, G.tiara, M('#111827'), 0, 0.02, 0.0).rotation.y = Math.PI / 2;
+    if (tem('faixaAmarrada')) { add(cab, G.faixa, M('#dc2626'), 0, 0.045, 0, 1.02, 1.2, 1.02); add(cab, G.fita, M('#dc2626'), 0.02, 0.03, -0.125, 1.2, 1.5, 1).rotation.z = 0.6; }
+    if (tem('testeira') && v.faixa !== 'testeira') add(cab, G.faixa, M(corT2), 0, 0.045, 0);
+    if (tem('bone')) { add(cab, G.bone, M(corT), 0, 0.02, -0.005).rotation.x = -0.15; add(cab, G.aba, M(corT), 0, 0.045, 0.1, 1, 1, 0.9).rotation.x = 0.12; }
+    if (tem('touca')) { add(cab, G.touca, M(corT), 0, 0.0, -0.005).rotation.x = -0.15; add(cab, G.pompom, M(corT2), 0, 0.135, -0.02); }
+    if (tem('fone')) { add(cab, G.fone, M('#111827'), 0, 0.0, 0).rotation.y = Math.PI / 2; [-1, 1].forEach(function (l) { add(cab, G.concha, M('#ef4444'), l * 0.13, -0.01, 0).rotation.z = Math.PI / 2; }); }
+    if (tem('oculosEsporte') || tem('oculosEscuro')) {
+      var mo = tem('oculosEscuro') ? M('#0b0b12', 1) : M('#38bdf8', 1);
+      [-1, 1].forEach(function (l) { add(cab, G.lente, mo, l * 0.04, 0.012, 0.112).rotation.y = l * 0.25; }); add(cab, G.ponte, M('#111111'), 0, 0.016, 0.118);
+    }
+    if (tem('fitaNariz')) add(cab, G.fita, M('#f8fafc'), 0, -0.012, 0.125);
+    if (tem('piercing')) add(cab, G.brincoPonto, M(MET.prata, 1), 0.06, 0.04, 0.105, 0.6);
+    // pescoço (fica um pouco abaixo da cabeça)
+    var yp = -0.14;
+    if (tem('correntePrata') || tem('correnteCruz')) add(cab, G.corrente, M(MET.prata, 1), 0, yp, 0.01, 1, 1, 1).rotation.x = Math.PI / 2 + 0.35;
+    if (tem('correnteOuro')) add(cab, G.corrente, M(MET.ouro, 1), 0, yp - 0.005, 0.012).rotation.x = Math.PI / 2 + 0.35;
+    if (tem('correnteGrossa')) add(cab, G.correnteGrossa, M(MET.ouro, 1), 0, yp - 0.01, 0.012).rotation.x = Math.PI / 2 + 0.4;
+    if (tem('correnteCruz')) { add(cab, G.cruzV, M(MET.prata, 1), 0, yp - 0.055, 0.085, 1.4); add(cab, G.cruzH, M(MET.prata, 1), 0, yp - 0.05, 0.085, 1.4); }
+    if (tem('colarMedalha')) { add(cab, G.corrente, M('#475569'), 0, yp, 0.01).rotation.x = Math.PI / 2 + 0.4; add(cab, G.medalha, M(MET.ouro, 1), 0, yp - 0.07, 0.085).rotation.x = Math.PI / 2; }
+    if (tem('colarBolinhas')) for (var b = 0; b < 12; b++) { var ab = Math.PI * (0.1 + b / 11 * 0.8); add(cab, G.conta, M(['#f97316', '#fde68a', '#22c55e', '#38bdf8'][b % 4]), Math.cos(ab) * 0.075, yp - Math.sin(ab) * 0.03, Math.sin(ab) * 0.075); }
+  };
+  // pulso e braço: 'antebraco' e 'braco' são onde prender (grupo do cotovelo e do ombro no boneco simples, ou os ossos no animado)
+  Visao3D.prototype.acessoriosBraco = function (lado, antebraco, braco, v, Tm, prender) {
+    var T = this.T, G = this.geo, VV = raiz.LigaVisual, lista = VV && VV.acessoriosVisiveis ? VV.acessoriosVisiveis(v, !this.vitrine) : [];
+    if (!lista.length) return;
+    var tem = function (id) { return lista.indexOf(id) >= 0; };
+    var corT = Tm && Tm.cores ? Tm.cores.primaria : '#1d4ed8';
+    var M = function (c, metal) { return new T.MeshStandardMaterial({ color: c, metalness: metal ? 0.85 : 0, roughness: metal ? 0.25 : 0.7 }); };
+    var esq = lado < 0, pulso = null;
+    if (esq) {
+      if (tem('munhequeiraBranca')) pulso = M('#f8fafc'); else if (tem('munhequeiraPreta')) pulso = M('#111827'); else if (tem('munhequeiraTime')) pulso = M(corT);
+      if (pulso) prender(antebraco, new T.Mesh(G.munhequeira, pulso), 0.85);
+      if (tem('relogio')) prender(antebraco, new T.Mesh(G.relogio, M(MET.ouro, 1)), 0.9, 0.04);
+      if (tem('bracadeira')) prender(braco, new T.Mesh(G.bracadeira, M('#facc15')), 0.35);
+    } else {
+      if (tem('pulseiraMicanga')) prender(antebraco, new T.Mesh(G.munhequeira, M('#22c55e')), 0.9, 0, 0.35);
+      if (tem('munhequeiraTime') && (tem('munhequeiraBranca') || tem('munhequeiraPreta'))) prender(antebraco, new T.Mesh(G.munhequeira, M(corT)), 0.85);
+    }
   };
 
   // rosto (foto ou desenhado) e cartão em cima da cabeça
+  // rosto (foto moldada no rosto, ou o desenho) pra quem monta o boneco fora do jogo (vitrine do painel)
+  Visao3D.prototype.rostoTextura = function (j, cores, img) { return this.texturaCanvas(rostoCanvas3D(j, cores, img, raiz.LigaVisual, !!this.vitrine)); };
   Visao3D.prototype.atualizarArtes = function () {
     if (!this.info) return;
     var pref = this.ctx.pref(), V = raiz.LigaVisual;

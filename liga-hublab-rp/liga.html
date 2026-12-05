@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Liga HubLab RP — painel do time (protótipo)</title>
 <meta name="description" content="Painel da Liga HubLab RP: gerir o time, o elenco, o treino, as contratações, o estádio, o uniforme e o seu jogador.">
+<script type="importmap">
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+               "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+</script>
 <style>
   .modos{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}.modo{border:1px solid var(--borda);border-radius:8px;padding:10px}.modo.escolhido{outline:3px solid currentColor}canvas.post-rp{max-width:100%;height:auto;display:block;margin:8px 0;border-radius:8px}
   .cartas{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:4px 0}.cartas li{border:1px solid var(--borda);border-radius:6px;padding:2px 8px}
@@ -233,6 +237,12 @@
   .abas-estadio { display: flex; flex-wrap: wrap; gap: .4rem; margin: .6rem 0; }
   .abas-estadio button { min-height: 48px; font-size: 1.05rem; }
   .abas-estadio button[aria-pressed="true"] { outline: 3px solid var(--foco); background: #1e3a8a; }
+  .vitrine3d { display: none; width: 100%; max-width: 420px; height: 460px; border-radius: .8rem; background: radial-gradient(#334155, #0b1220); touch-action: none; }
+  .vitrine3d:focus { outline: 3px solid var(--foco); }
+  .escolha-visual.acessorios .opcao-img[aria-pressed="true"] { outline: 3px solid var(--foco); background: #1e3a8a; }
+  .opcao-img .vaga { font-size: .8rem; font-weight: 700; color: #fde68a; min-height: 1em; }
+  .grupo-visual h4 { margin: .8rem 0 .3rem; }
+  .paleta .bolinha[aria-checked="true"] { outline: 3px solid var(--foco); outline-offset: 2px; }
   /* nada encavalado: texto quebra, nada passa da tela, o aviso não cobre o fim da página */
   .confronto > div, .botoes > span, .ficha > div, .chip { min-width: 0; overflow-wrap: anywhere; }
   main { padding-bottom: 5rem; }
@@ -293,6 +303,7 @@
 <script src="uniformes.js"></script>
 <script src="arte-clube.js"></script>
 <script src="estadio-pecas.js"></script>
+<script src="vitrine3d.js"></script>
 <script src="painel-liga.js"></script>
 </body>
 </html>

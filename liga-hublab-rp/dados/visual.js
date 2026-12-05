@@ -20,7 +20,7 @@
 
   var OPCOES = {
     pele: ['1', '2', '3', '4', '5', '6', '7'],
-    cabelo: ['careca', 'raspado', 'curto', 'topete', 'black', 'cacheado', 'trancas', 'dreads', 'moicano', 'longo', 'coque'],
+    cabelo: ['careca', 'raspado', 'curto', 'degrade', 'social', 'franja', 'espetado', 'topete', 'undercut', 'black', 'cacheado', 'trancas', 'dreads', 'moicano', 'longo', 'rabo', 'coque'],
     corCabelo: Object.keys(COR_CABELO),
     barba: ['nenhuma', 'rala', 'bigode', 'cavanhaque', 'cheia'],
     manga: ['curta', 'longa'],
@@ -43,6 +43,94 @@
     brinco: { nome: 'Brinco', preco: 0 }, corBrinco: { nome: 'Cor do brinco', preco: 0 }, corrente: { nome: 'Corrente', preco: 0 },
     munhequeira: { nome: 'Munhequeira', preco: 0 }, tatuagem: { nome: 'Tatuagem', preco: 0 }, chuteira: { nome: 'Chuteira colorida', preco: 0 }
   };
+  // nomes pra mostrar (a escolha é pela imagem; o nome vai junto pra quem usa leitor de tela)
+  var NOMES_CABELO = { careca: 'Careca', raspado: 'Raspado', curto: 'Curto', degrade: 'Degradê', social: 'Social de lado', franja: 'Franja',
+    espetado: 'Espetado', topete: 'Topete', undercut: 'Undercut', black: 'Black power', cacheado: 'Cacheado', trancas: 'Tranças',
+    dreads: 'Dreads', moicano: 'Moicano', longo: 'Longo', rabo: 'Rabo de cavalo', coque: 'Coque' };
+  var FORMATOS_ROSTO = ['Oval', 'Redondo', 'Fino', 'Largo', 'Comprido', 'Quadrado'];
+  var NOMES_OLHOS = ['Abertos', 'Puxados', 'Sérios', 'Grandes'];
+  var NOMES_NARIZ = ['Fino', 'Médio', 'Largo', 'Pontudo'];
+  var NOMES_BARBA = { nenhuma: 'Sem barba', rala: 'Rala', bigode: 'Bigode', cavanhaque: 'Cavanhaque', cheia: 'Cheia' };
+  var NOMES_COR_CABELO = { preto: 'Preto', castanho: 'Castanho', loiro: 'Loiro', ruivo: 'Ruivo', grisalho: 'Grisalho', platinado: 'Platinado',
+    azul: 'Azul', verde: 'Verde', rosa: 'Rosa', vermelho: 'Vermelho' };
+
+  // ---------- acessórios (cada um com desenho próprio no rosto e no boneco 3D) ----------
+  // onde: 'jogo' aparece sempre; 'fora' só fora de campo (vitrine, artes, entrevista), no jogo some.
+  // pago: item da loja que vai ser cobrado quando a liga ligar as vendas; hoje sai de graça (preço 0).
+  // vaga: as 3 primeiras são grátis; da 4ª à 6ª são vagas pagas (no teste, liberadas de graça).
+  var ACESSORIOS = [
+    { id: 'brincoPonto', nome: 'Brinco de ponto', grupo: 'orelha' },
+    { id: 'brincoArgola', nome: 'Argola', grupo: 'orelha' },
+    { id: 'brincoCruz', nome: 'Brinco de cruz', grupo: 'orelha' },
+    { id: 'brincoDuplo', nome: 'Brinco duplo', grupo: 'orelha' },
+    { id: 'brincoDiamante', nome: 'Brinco de diamante', grupo: 'orelha', pago: true },
+    { id: 'brincoPena', nome: 'Brinco de pena', grupo: 'orelha', onde: 'fora' },
+    { id: 'correntePrata', nome: 'Corrente de prata', grupo: 'pescoco' },
+    { id: 'correnteOuro', nome: 'Corrente dourada', grupo: 'pescoco', pago: true },
+    { id: 'correnteCruz', nome: 'Corrente com cruz', grupo: 'pescoco' },
+    { id: 'correnteGrossa', nome: 'Corrente grossa', grupo: 'pescoco', onde: 'fora', pago: true },
+    { id: 'colarBolinhas', nome: 'Colar de bolinhas', grupo: 'pescoco', onde: 'fora' },
+    { id: 'colarMedalha', nome: 'Colar com medalha', grupo: 'pescoco', onde: 'fora' },
+    { id: 'munhequeiraBranca', nome: 'Munhequeira branca', grupo: 'pulso' },
+    { id: 'munhequeiraPreta', nome: 'Munhequeira preta', grupo: 'pulso' },
+    { id: 'munhequeiraTime', nome: 'Munhequeira do time', grupo: 'pulso' },
+    { id: 'pulseiraMicanga', nome: 'Pulseira de miçanga', grupo: 'pulso' },
+    { id: 'relogio', nome: 'Relógio', grupo: 'pulso', onde: 'fora', pago: true },
+    { id: 'bracadeira', nome: 'Braçadeira de capitão', grupo: 'braco' },
+    { id: 'testeira', nome: 'Testeira', grupo: 'cabeca' },
+    { id: 'faixaAmarrada', nome: 'Faixa amarrada', grupo: 'cabeca' },
+    { id: 'tiara', nome: 'Tiara', grupo: 'cabeca' },
+    { id: 'bone', nome: 'Boné', grupo: 'cabeca', onde: 'fora' },
+    { id: 'touca', nome: 'Touca', grupo: 'cabeca', onde: 'fora' },
+    { id: 'fone', nome: 'Fone de ouvido', grupo: 'cabeca', onde: 'fora', pago: true },
+    { id: 'oculosEsporte', nome: 'Óculos esportivo', grupo: 'olhos' },
+    { id: 'oculosEscuro', nome: 'Óculos escuro', grupo: 'olhos', onde: 'fora', pago: true },
+    { id: 'fitaNariz', nome: 'Fita no nariz', grupo: 'rosto' },
+    { id: 'piercing', nome: 'Piercing na sobrancelha', grupo: 'rosto' },
+    { id: 'tatuagemPescoco', nome: 'Tatuagem no pescoço', grupo: 'pele' },
+    { id: 'tatuagemBraco', nome: 'Tatuagem no braço', grupo: 'pele' },
+    { id: 'bracoFechado', nome: 'Braço fechado de tatuagem', grupo: 'pele', pago: true }
+  ];
+  var ACESSORIO = {}; ACESSORIOS.forEach(function (a) { a.onde = a.onde || 'jogo'; a.pago = !!a.pago; ACESSORIO[a.id] = a; });
+  var VAGAS = { gratis: 3, total: 6 };
+  var GRUPO_UNICO = { orelha: 1, cabeca: 1, olhos: 1 }; // nesses grupos é um só de cada vez
+  function limparAcessorios(lista) {
+    if (typeof lista === 'string') lista = lista.split(/[,;|\s]+/);
+    if (!Array.isArray(lista)) return [];
+    var r = [], grupos = {};
+    lista.forEach(function (id) {
+      var a = ACESSORIO[id]; if (!a || r.indexOf(id) >= 0 || r.length >= VAGAS.total) return;
+      if (GRUPO_UNICO[a.grupo] && grupos[a.grupo]) return;
+      grupos[a.grupo] = 1; r.push(id);
+    });
+    return r;
+  }
+  // os campos antigos (brinco, corrente...) viram a lista nova, e a lista nova preenche os campos antigos de volta
+  function acessoriosDosCampos(v) {
+    var l = [];
+    if (v.brinco && v.brinco !== 'nenhum') l.push(v.corBrinco === 'diamante' ? 'brincoDiamante' : { ponto: 'brincoPonto', argola: 'brincoArgola', cruz: 'brincoCruz', dois: 'brincoDuplo' }[v.brinco]);
+    if (v.corrente === 'prata') l.push('correntePrata'); if (v.corrente === 'dourada') l.push('correnteOuro');
+    if (v.munhequeira && v.munhequeira !== 'nao') l.push({ branca: 'munhequeiraBranca', preta: 'munhequeiraPreta', colorida: 'munhequeiraTime' }[v.munhequeira]);
+    if (v.tatuagem === 'braco') l.push('tatuagemBraco'); if (v.tatuagem === 'pescoco') l.push('tatuagemPescoco');
+    if (v.faixa === 'testeira') l.push('testeira'); if (v.oculos === 'sim') l.push('oculosEsporte');
+    return limparAcessorios(l);
+  }
+  function camposDosAcessorios(v) {
+    var tem = function (id) { return v.acessorios.indexOf(id) >= 0; };
+    v.brinco = tem('brincoCruz') ? 'cruz' : tem('brincoArgola') ? 'argola' : tem('brincoDuplo') ? 'dois' : (tem('brincoPonto') || tem('brincoDiamante')) ? 'ponto' : 'nenhum';
+    if (tem('brincoDiamante')) v.corBrinco = 'diamante';
+    v.corrente = tem('correnteOuro') ? 'dourada' : (tem('correntePrata') || tem('correnteCruz')) ? 'prata' : 'nao';
+    v.munhequeira = tem('munhequeiraBranca') ? 'branca' : tem('munhequeiraPreta') ? 'preta' : tem('munhequeiraTime') ? 'colorida' : 'nao';
+    v.tatuagem = (tem('tatuagemBraco') || tem('bracoFechado')) ? 'braco' : tem('tatuagemPescoco') ? 'pescoco' : 'nao';
+    v.faixa = tem('testeira') ? 'testeira' : 'nenhuma';
+    v.oculos = tem('oculosEsporte') ? 'sim' : 'nao';
+    return v;
+  }
+  // o que aparece agora: no jogo, os de "só fora de campo" somem
+  function acessoriosVisiveis(v, emJogo) {
+    return (v && v.acessorios || []).filter(function (id) { var a = ACESSORIO[id]; return a && (!emJogo || a.onde !== 'fora'); });
+  }
+  function vagaDe(i) { return i < VAGAS.gratis ? 'gratis' : 'paga'; }
   var COR_METAL = { prata: '#d1d5db', dourado: '#e0b43a', preto: '#1f1f1f', diamante: '#bfefff' };
   var NOMES = {
     pele: 'tom de pele', cabelo: 'cabelo', corCabelo: 'cor do cabelo', barba: 'barba', manga: 'manga', chuteira: 'chuteira',
@@ -87,7 +175,7 @@
       porte: sorteio(r, { magro: 1, normal: 3, forte: pos === 'ZAG' || pos === 'GOL' ? 2.5 : 1 }),
       oculos: 'nao', brinco: 'nenhum', corBrinco: 'prata', corrente: 'nao', munhequeira: 'nao', tatuagem: 'nao',
       altura: Math.round((pos === 'GOL' || pos === 'ZAG' ? 182 : 172) + r() * 18 - 6),
-      formato: Math.floor(r() * 4), olhos: Math.floor(r() * 3), nariz: Math.floor(r() * 3)
+      formato: Math.floor(r() * 4), olhos: Math.floor(r() * 3), nariz: Math.floor(r() * 3), acessorios: []
     };
   }
 
@@ -107,13 +195,15 @@
     Object.keys(base).forEach(function (k) {
       var val = v[k];
       if (k === 'altura') { var a = parseInt(val, 10); r[k] = a >= 150 && a <= 210 ? a : base[k]; return; }
-      if (k === 'formato' || k === 'olhos' || k === 'nariz') { var n = parseInt(val, 10); r[k] = n >= 0 && n <= 3 ? n : base[k]; return; }
+      if (k === 'formato' || k === 'olhos' || k === 'nariz') { var n = parseInt(val, 10), max = k === 'formato' ? FORMATOS_ROSTO.length - 1 : 3; r[k] = n >= 0 && n <= max ? n : base[k]; return; }
+      if (k === 'acessorios') { r[k] = val === undefined || val === null ? null : limparAcessorios(val); return; }
       if (k === 'luva' && pos === 'GOL') { r[k] = 'sim'; return; }
       val = val === undefined || val === null ? '' : String(val).toLowerCase().trim();
       if (val === 'sem') val = k === 'barba' ? 'nenhuma' : 'nao';
       r[k] = OPCOES[k] && OPCOES[k].indexOf(val) >= 0 ? val : base[k];
     });
-    return r;
+    if (!r.acessorios) r.acessorios = acessoriosDosCampos(r);
+    return camposDosAcessorios(r);
   }
 
   function cores(v) {
@@ -150,7 +240,7 @@
 
   // ---------- rosto desenhado (vira a "foto" do jogador até ele mandar a dele) ----------
   function desenharRosto(ctx, tam, v, camisa, golaCor, op) { // op.soRosto: sem fundo, ombro e pescoço (pro rosto do boneco 3D)
-    var so = !!(op && op.soRosto);
+    var so = !!(op && op.soRosto), emJogo = !!(op && op.emJogo), vis = acessoriosVisiveis(v, emJogo);
     var c = cores(v), s = tam / 256, r = rngDe('rosto|' + v.formato + v.olhos + v.nariz + v.pele);
     ctx.save(); ctx.scale(s, s);
     // fundo
@@ -174,17 +264,24 @@
       ctx.fillStyle = ctx.strokeStyle; ctx.beginPath(); ctx.arc(128, 190, 4, 0, Math.PI * 2); ctx.fill();
     }
     }
+    if (!so) desenharAcessorios(ctx, vis, 'pescoco', { largC: 50, altC: 62, largOmbro: largOmbro, gola: golaCor, camisa: camisa });
     // cabelo de trás (longo, trancas, dreads)
     ctx.fillStyle = c.cabelo;
     if (v.cabelo === 'longo') { ctx.beginPath(); ctx.ellipse(128, 128, 66, 86, 0, 0, Math.PI * 2); ctx.fill(); }
+    if (v.cabelo === 'rabo') { ctx.beginPath(); ctx.ellipse(128 + 46, 150, 14, 40, -0.25, 0, Math.PI * 2); ctx.fill(); }
     if (v.cabelo === 'dreads' || v.cabelo === 'trancas') {
       for (var t = 0; t < 9; t++) { var tx = 74 + t * 13.5; ctx.fillRect(tx, 96, v.cabelo === 'dreads' ? 9 : 6, 92 + (t % 3) * 6); }
     }
     // orelhas e cabeça
-    var largC = [50, 54, 47, 52][v.formato] || 50, altC = [62, 60, 66, 58][v.formato] || 62;
+    var largC = [50, 55, 45, 56, 46, 53][v.formato] || 50, altC = [62, 58, 66, 58, 71, 61][v.formato] || 62;
     ctx.fillStyle = sombra(c.pele, 0.93);
     ctx.beginPath(); ctx.ellipse(128 - largC, 120, 10, 15, 0, 0, Math.PI * 2); ctx.ellipse(128 + largC, 120, 10, 15, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = c.pele; ctx.beginPath(); ctx.ellipse(128, 112, largC, altC, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = c.pele; ctx.beginPath();
+    if (v.formato === 5) { // quadrado: queixo reto
+      ctx.moveTo(128 - largC, 112 - altC * 0.55); ctx.quadraticCurveTo(128 - largC, 112 - altC, 128, 112 - altC); ctx.quadraticCurveTo(128 + largC, 112 - altC, 128 + largC, 112 - altC * 0.55);
+      ctx.lineTo(128 + largC, 112 + altC * 0.55); ctx.quadraticCurveTo(128 + largC * 0.9, 112 + altC, 128, 112 + altC); ctx.quadraticCurveTo(128 - largC * 0.9, 112 + altC, 128 - largC, 112 + altC * 0.55); ctx.closePath();
+    } else ctx.ellipse(128, 112, largC, altC, 0, 0, Math.PI * 2);
+    ctx.fill();
     desenharBrinco(ctx, v, largC);
     // cabelo de cima
     ctx.fillStyle = c.cabelo;
@@ -203,23 +300,37 @@
       case 'moicano': ctx.beginPath(); ctx.ellipse(128, topo + 10, 13, 30, 0, 0, Math.PI * 2); ctx.fill();
         ctx.globalAlpha = 0.4; ctx.beginPath(); ctx.ellipse(128, topo + 26, largC - 2, 28, 0, Math.PI, 0); ctx.fill(); ctx.globalAlpha = 1; break;
       case 'longo': ctx.beginPath(); ctx.ellipse(128, topo + 22, largC + 4, 30, 0, Math.PI, 0); ctx.fill(); break;
+      case 'degrade': ctx.globalAlpha = 0.45; ctx.beginPath(); ctx.ellipse(128, topo + 30, largC, 32, 0, Math.PI, 0); ctx.fill(); ctx.globalAlpha = 1;
+        ctx.beginPath(); ctx.ellipse(128, topo + 18, largC - 10, 22, 0, Math.PI, 0); ctx.fill(); break;
+      case 'social': ctx.beginPath(); ctx.ellipse(128, topo + 24, largC + 2, 32, 0, Math.PI, 0); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(140, topo + 14, largC - 8, 18, 0.15, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = sombra(c.cabelo, 0.5); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(106, topo + 6); ctx.lineTo(102, topo + 30); ctx.stroke(); break;
+      case 'franja': ctx.beginPath(); ctx.ellipse(128, topo + 24, largC + 2, 32, 0, Math.PI, 0); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(128 - largC + 4, topo + 22); for (var fr = 0; fr <= 8; fr++) ctx.lineTo(128 - largC + 4 + fr * (largC * 2 - 8) / 8, topo + 40 + (fr % 2) * 7); ctx.lineTo(128 + largC - 4, topo + 22); ctx.closePath(); ctx.fill(); break;
+      case 'espetado': ctx.beginPath(); ctx.ellipse(128, topo + 24, largC, 28, 0, Math.PI, 0); ctx.fill();
+        for (var es = -3; es <= 3; es++) { ctx.beginPath(); ctx.moveTo(128 + es * 13 - 9, topo + 12); ctx.lineTo(128 + es * 15, topo - 16 + Math.abs(es) * 5); ctx.lineTo(128 + es * 13 + 9, topo + 12); ctx.closePath(); ctx.fill(); } break;
+      case 'undercut': ctx.globalAlpha = 0.4; ctx.beginPath(); ctx.ellipse(128, topo + 30, largC, 30, 0, Math.PI, 0); ctx.fill(); ctx.globalAlpha = 1;
+        ctx.beginPath(); ctx.ellipse(122, topo + 8, largC - 4, 20, -0.12, 0, Math.PI * 2); ctx.fill(); break;
+      case 'rabo': ctx.beginPath(); ctx.ellipse(128, topo + 22, largC + 2, 28, 0, Math.PI, 0); ctx.fill(); break;
       case 'coque': ctx.beginPath(); ctx.ellipse(128, topo + 24, largC + 1, 30, 0, Math.PI, 0); ctx.fill();
         ctx.beginPath(); ctx.arc(128, topo - 8, 17, 0, Math.PI * 2); ctx.fill(); break;
     }
     if (v.faixa === 'testeira') { ctx.fillStyle = golaCor || '#ffffff'; ctx.fillRect(128 - largC, topo + 30, largC * 2, 9); }
+    desenharAcessorios(ctx, vis, 'cabeca', { largC: largC, altC: altC, topo: topo, gola: golaCor, camisa: camisa, cabelo: c.cabelo });
     // sobrancelhas, olhos, nariz, boca
     var oy = 108, ox = 22;
     ctx.fillStyle = sombra(c.cabelo === COR_CABELO.platinado ? '#6b5a3a' : c.cabelo, 1);
     ctx.fillRect(128 - ox - 13, oy - 17 + (v.olhos === 2 ? 2 : 0), 24, 5); ctx.fillRect(128 + ox - 11, oy - 17 + (v.olhos === 2 ? 2 : 0), 24, 5);
     ctx.fillStyle = '#ffffff';
-    var abertura = [7, 5, 6][v.olhos] || 6;
+    var abertura = [7, 4, 5, 9][v.olhos] || 6;
     ctx.beginPath(); ctx.ellipse(128 - ox, oy, 10, abertura, 0, 0, Math.PI * 2); ctx.ellipse(128 + ox, oy, 10, abertura, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#2b1d12';
     ctx.beginPath(); ctx.arc(128 - ox + 1, oy, 4.5, 0, Math.PI * 2); ctx.arc(128 + ox + 1, oy, 4.5, 0, Math.PI * 2); ctx.fill();
     if (v.oculos === 'sim') { ctx.strokeStyle = '#111'; ctx.lineWidth = 4; ctx.strokeRect(128 - ox - 15, oy - 11, 30, 22); ctx.strokeRect(128 + ox - 15, oy - 11, 30, 22); }
     ctx.fillStyle = sombra(c.pele, 0.8);
-    var larN = [7, 9, 11][v.nariz] || 9;
-    ctx.beginPath(); ctx.moveTo(128, oy + 6); ctx.lineTo(128 - larN, oy + 30); ctx.lineTo(128 + larN, oy + 30); ctx.closePath(); ctx.fill();
+    var larN = [7, 9, 11, 6][v.nariz] || 9, compN = v.nariz === 3 ? 36 : 30;
+    ctx.beginPath(); ctx.moveTo(128, oy + 6); ctx.lineTo(128 - larN, oy + compN); ctx.lineTo(128 + larN, oy + compN); ctx.closePath(); ctx.fill();
+    desenharAcessorios(ctx, vis, 'rosto', { largC: largC, altC: altC, topo: topo, oy: oy, ox: ox });
     // barba
     ctx.fillStyle = c.cabelo;
     if (v.barba === 'cheia') { ctx.globalAlpha = 0.92; ctx.beginPath(); ctx.ellipse(128, 150, largC - 6, 26, 0, 0, Math.PI); ctx.fill(); ctx.fillRect(128 - largC + 4, 128, 12, 26); ctx.fillRect(128 + largC - 16, 128, 12, 26); ctx.globalAlpha = 1; }
@@ -227,6 +338,83 @@
     if (v.barba === 'cavanhaque') ctx.fillRect(116, 156, 24, 16);
     if (v.barba === 'bigode' || v.barba === 'cavanhaque' || v.barba === 'cheia') ctx.fillRect(110, 140, 36, 6);
     ctx.fillStyle = '#7a2e2e'; ctx.beginPath(); ctx.ellipse(128, 151, 14, 4.5, 0, 0, Math.PI); ctx.fill();
+    ctx.restore();
+  }
+
+  // acessórios que os campos antigos não cobrem (os antigos continuam desenhados pelo código de sempre)
+  function desenharAcessorios(ctx, lista, fase, o) {
+    var tem = function (id) { return lista.indexOf(id) >= 0; };
+    ctx.save();
+    if (fase === 'pescoco') {
+      if (tem('correnteCruz')) { ctx.fillStyle = COR_METAL.prata; ctx.fillRect(126, 186, 4, 16); ctx.fillRect(121, 190, 14, 4); }
+      if (tem('correnteGrossa')) { ctx.strokeStyle = COR_METAL.dourado; ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(106, 168); ctx.quadraticCurveTo(128, 206, 150, 168); ctx.stroke();
+        ctx.strokeStyle = '#a07818'; ctx.lineWidth = 1.5; for (var i = 0; i < 9; i++) { var tt = i / 8, x = (1 - tt) * (1 - tt) * 106 + 2 * (1 - tt) * tt * 128 + tt * tt * 150, y = (1 - tt) * (1 - tt) * 168 + 2 * (1 - tt) * tt * 206 + tt * tt * 168; ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.stroke(); } }
+      if (tem('colarBolinhas')) { for (var b = 0; b < 11; b++) { var t2 = b / 10, bx = (1 - t2) * (1 - t2) * 108 + 2 * (1 - t2) * t2 * 128 + t2 * t2 * 148, by = (1 - t2) * (1 - t2) * 166 + 2 * (1 - t2) * t2 * 198 + t2 * t2 * 166;
+        ctx.fillStyle = ['#f97316', '#fde68a', '#22c55e', '#38bdf8'][b % 4]; ctx.beginPath(); ctx.arc(bx, by, 3.6, 0, Math.PI * 2); ctx.fill(); } }
+      if (tem('colarMedalha')) { ctx.strokeStyle = '#1f2937'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(110, 166); ctx.lineTo(128, 200); ctx.lineTo(146, 166); ctx.stroke();
+        ctx.fillStyle = COR_METAL.dourado; ctx.beginPath(); ctx.arc(128, 206, 8, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#a07818'; ctx.beginPath(); ctx.arc(128, 206, 4, 0, Math.PI * 2); ctx.fill(); }
+      if (tem('bracadeira')) { ctx.fillStyle = '#facc15'; ctx.fillRect(128 - o.largOmbro + 6, 226, 22, 14); ctx.fillStyle = '#111'; ctx.font = 'bold 11px system-ui'; ctx.textAlign = 'center'; ctx.fillText('C', 128 - o.largOmbro + 17, 237); }
+      if (tem('bracoFechado')) { ctx.strokeStyle = 'rgba(20,20,40,0.6)'; ctx.lineWidth = 2; for (var k = 0; k < 4; k++) { ctx.beginPath(); ctx.arc(128 + o.largOmbro - 14, 232 + k * 6, 6 + k, 0, Math.PI); ctx.stroke(); } }
+    } else if (fase === 'cabeca') {
+      var L = o.largC, T0 = o.topo;
+      if (tem('brincoPena')) [-1, 1].forEach(function (l) { var x = 128 + l * (L + 2); ctx.fillStyle = '#d1d5db'; ctx.fillRect(x - 1, 132, 2, 6); ctx.fillStyle = '#b45309'; ctx.beginPath(); ctx.ellipse(x, 148, 4, 11, 0, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#fde68a'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, 138); ctx.lineTo(x, 158); ctx.stroke(); });
+      if (tem('faixaAmarrada')) { ctx.fillStyle = o.camisa || '#dc2626'; ctx.fillRect(128 - L, T0 + 30, L * 2, 10); ctx.beginPath(); ctx.moveTo(128 + L - 2, T0 + 34); ctx.lineTo(128 + L + 22, T0 + 52); ctx.lineTo(128 + L + 14, T0 + 56); ctx.closePath(); ctx.fill(); }
+      if (tem('tiara')) { ctx.strokeStyle = '#111827'; ctx.lineWidth = 5; ctx.beginPath(); ctx.ellipse(128, T0 + 34, L - 2, 30, 0, Math.PI * 1.05, Math.PI * 1.95); ctx.stroke(); }
+      if (tem('bone')) { ctx.fillStyle = o.camisa || '#1d4ed8'; ctx.beginPath(); ctx.ellipse(128, T0 + 26, L + 4, 34, 0, Math.PI, 0); ctx.fill(); ctx.fillRect(128 - L - 4, T0 + 22, L * 2 + 8, 8);
+        ctx.fillStyle = sombra(o.camisa || '#1d4ed8', 0.7); ctx.beginPath(); ctx.ellipse(128, T0 + 30, L + 16, 9, 0, 0, Math.PI); ctx.fill(); ctx.fillStyle = o.gola || '#fff'; ctx.beginPath(); ctx.arc(128, T0 + 6, 6, 0, Math.PI * 2); ctx.fill(); }
+      if (tem('touca')) { ctx.fillStyle = o.camisa || '#334155'; ctx.beginPath(); ctx.ellipse(128, T0 + 32, L + 4, 44, 0, Math.PI, 0); ctx.fill(); ctx.fillStyle = o.gola || '#fff'; ctx.fillRect(128 - L - 4, T0 + 26, L * 2 + 8, 10); ctx.beginPath(); ctx.arc(128, T0 - 14, 9, 0, Math.PI * 2); ctx.fill(); }
+      if (tem('fone')) { ctx.strokeStyle = '#111827'; ctx.lineWidth = 6; ctx.beginPath(); ctx.ellipse(128, T0 + 50, L + 8, 56, 0, Math.PI * 1.02, Math.PI * 1.98); ctx.stroke();
+        ctx.fillStyle = '#111827'; ctx.fillRect(128 - L - 16, 104, 16, 30); ctx.fillRect(128 + L, 104, 16, 30); ctx.fillStyle = '#ef4444'; ctx.fillRect(128 - L - 12, 110, 8, 18); ctx.fillRect(128 + L + 4, 110, 8, 18); }
+    } else if (fase === 'rosto') {
+      if (tem('oculosEscuro')) { ctx.fillStyle = 'rgba(10,10,20,0.92)'; ctx.beginPath(); ctx.ellipse(128 - o.ox, o.oy + 2, 16, 12, 0, 0, Math.PI * 2); ctx.ellipse(128 + o.ox, o.oy + 2, 16, 12, 0, 0, Math.PI * 2); ctx.fill(); ctx.fillRect(122, o.oy - 3, 12, 3); }
+      if (tem('fitaNariz')) { ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.fillRect(116, o.oy + 14, 24, 7); }
+      if (tem('piercing')) { ctx.fillStyle = COR_METAL.prata; ctx.beginPath(); ctx.arc(128 + o.ox + 12, o.oy - 20, 2.5, 0, Math.PI * 2); ctx.arc(128 + o.ox + 14, o.oy - 13, 2.5, 0, Math.PI * 2); ctx.fill(); }
+    }
+    ctx.restore();
+  }
+  // miniatura do acessório (o desenho dele, grande, pra escolher pela imagem)
+  function miniaturaAcessorio(ctx, w, h, id, corTime) {
+    var s = Math.min(w, h) / 64, c = corTime || '#1d4ed8';
+    ctx.save(); ctx.clearRect(0, 0, w, h); ctx.fillStyle = '#1e293b'; ctx.fillRect(0, 0, w, h); ctx.translate((w - 64 * s) / 2, (h - 64 * s) / 2); ctx.scale(s, s);
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    var P = COR_METAL.prata, D = COR_METAL.dourado;
+    function corrente(cor, larg) { ctx.strokeStyle = cor; ctx.lineWidth = larg; ctx.beginPath(); ctx.moveTo(14, 10); ctx.quadraticCurveTo(32, 62, 50, 10); ctx.stroke(); }
+    function orelha() { ctx.fillStyle = '#d9a77f'; ctx.beginPath(); ctx.ellipse(32, 24, 12, 18, 0, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#c18a5e'; ctx.beginPath(); ctx.ellipse(33, 24, 6, 11, 0, 0, Math.PI * 2); ctx.fill(); }
+    function pulso(cor) { ctx.fillStyle = '#d9a77f'; ctx.fillRect(22, 4, 20, 56); ctx.fillStyle = cor; ctx.fillRect(18, 26, 28, 16); }
+    function cabeca() { ctx.fillStyle = '#d9a77f'; ctx.beginPath(); ctx.ellipse(32, 40, 20, 24, 0, 0, Math.PI * 2); ctx.fill(); }
+    switch (id) {
+      case 'brincoPonto': orelha(); ctx.fillStyle = P; ctx.beginPath(); ctx.arc(32, 40, 4, 0, Math.PI * 2); ctx.fill(); break;
+      case 'brincoArgola': orelha(); ctx.strokeStyle = D; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(32, 48, 8, 0, Math.PI * 2); ctx.stroke(); break;
+      case 'brincoCruz': orelha(); ctx.fillStyle = P; ctx.fillRect(30, 40, 4, 20); ctx.fillRect(25, 45, 14, 4); break;
+      case 'brincoDuplo': orelha(); ctx.fillStyle = P; ctx.beginPath(); ctx.arc(32, 40, 3.5, 0, Math.PI * 2); ctx.arc(31, 30, 2.8, 0, Math.PI * 2); ctx.fill(); break;
+      case 'brincoDiamante': orelha(); ctx.fillStyle = COR_METAL.diamante; ctx.beginPath(); ctx.moveTo(32, 36); ctx.lineTo(38, 42); ctx.lineTo(32, 50); ctx.lineTo(26, 42); ctx.closePath(); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillRect(30, 40, 3, 3); break;
+      case 'brincoPena': orelha(); ctx.fillStyle = '#b45309'; ctx.beginPath(); ctx.ellipse(32, 52, 5, 11, 0, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#fde68a'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(32, 40); ctx.lineTo(32, 63); ctx.stroke(); break;
+      case 'correntePrata': corrente(P, 3); break;
+      case 'correnteOuro': corrente(D, 3.5); break;
+      case 'correnteCruz': corrente(P, 2.5); ctx.fillStyle = P; ctx.fillRect(30, 36, 4, 18); ctx.fillRect(25, 40, 14, 4); break;
+      case 'correnteGrossa': corrente(D, 8); ctx.strokeStyle = '#a07818'; ctx.lineWidth = 1.5; for (var i = 0; i < 7; i++) { ctx.beginPath(); ctx.arc(16 + i * 5.5, 14 + Math.sin(i / 6 * Math.PI) * 20, 3, 0, Math.PI * 2); ctx.stroke(); } break;
+      case 'colarBolinhas': for (var b = 0; b < 12; b++) { var t = b / 11; ctx.fillStyle = ['#f97316', '#fde68a', '#22c55e', '#38bdf8'][b % 4]; ctx.beginPath(); ctx.arc(14 + t * 36, 10 + Math.sin(t * Math.PI) * 26, 4, 0, Math.PI * 2); ctx.fill(); } break;
+      case 'colarMedalha': ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(16, 8); ctx.lineTo(32, 40); ctx.lineTo(48, 8); ctx.stroke(); ctx.fillStyle = D; ctx.beginPath(); ctx.arc(32, 48, 10, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#a07818'; ctx.beginPath(); ctx.arc(32, 48, 5, 0, Math.PI * 2); ctx.fill(); break;
+      case 'munhequeiraBranca': pulso('#f8fafc'); break;
+      case 'munhequeiraPreta': pulso('#111827'); break;
+      case 'munhequeiraTime': pulso(c); break;
+      case 'pulseiraMicanga': ctx.fillStyle = '#d9a77f'; ctx.fillRect(22, 4, 20, 56); for (var m = 0; m < 6; m++) { ctx.fillStyle = ['#ef4444', '#fde68a', '#22c55e'][m % 3]; ctx.beginPath(); ctx.arc(20 + m * 4.8, 34, 3.2, 0, Math.PI * 2); ctx.fill(); } break;
+      case 'relogio': ctx.fillStyle = '#d9a77f'; ctx.fillRect(22, 4, 20, 56); ctx.fillStyle = '#111827'; ctx.fillRect(20, 28, 24, 12); ctx.fillStyle = D; ctx.beginPath(); ctx.arc(32, 34, 9, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#0f172a'; ctx.beginPath(); ctx.arc(32, 34, 6.5, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(32, 34); ctx.lineTo(32, 29); ctx.moveTo(32, 34); ctx.lineTo(35, 34); ctx.stroke(); break;
+      case 'bracadeira': ctx.fillStyle = '#d9a77f'; ctx.fillRect(20, 4, 24, 56); ctx.fillStyle = '#facc15'; ctx.fillRect(16, 22, 32, 18); ctx.fillStyle = '#111'; ctx.font = 'bold 14px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('C', 32, 31); break;
+      case 'testeira': cabeca(); ctx.fillStyle = c; ctx.fillRect(10, 22, 44, 9); break;
+      case 'faixaAmarrada': cabeca(); ctx.fillStyle = '#dc2626'; ctx.fillRect(10, 22, 44, 9); ctx.beginPath(); ctx.moveTo(50, 26); ctx.lineTo(62, 38); ctx.lineTo(56, 42); ctx.closePath(); ctx.fill(); break;
+      case 'tiara': cabeca(); ctx.strokeStyle = '#111827'; ctx.lineWidth = 4; ctx.beginPath(); ctx.ellipse(32, 36, 20, 20, 0, Math.PI * 1.05, Math.PI * 1.95); ctx.stroke(); break;
+      case 'bone': ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(32, 36, 22, 24, 0, Math.PI, 0); ctx.fill(); ctx.fillStyle = sombra(c, 0.65); ctx.beginPath(); ctx.ellipse(36, 38, 26, 6, 0, 0, Math.PI); ctx.fill(); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(32, 13, 3, 0, Math.PI * 2); ctx.fill(); break;
+      case 'touca': ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(32, 44, 22, 30, 0, Math.PI, 0); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillRect(10, 40, 44, 9); ctx.beginPath(); ctx.arc(32, 12, 6, 0, Math.PI * 2); ctx.fill(); break;
+      case 'fone': ctx.strokeStyle = '#111827'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(32, 36, 22, Math.PI, 0); ctx.stroke(); ctx.fillStyle = '#111827'; ctx.fillRect(4, 34, 12, 20); ctx.fillRect(48, 34, 12, 20); ctx.fillStyle = '#ef4444'; ctx.fillRect(7, 38, 6, 12); ctx.fillRect(51, 38, 6, 12); break;
+      case 'oculosEsporte': ctx.strokeStyle = '#111'; ctx.lineWidth = 3; ctx.fillStyle = 'rgba(125,211,252,.5)'; ctx.fillRect(8, 24, 20, 14); ctx.fillRect(36, 24, 20, 14); ctx.strokeRect(8, 24, 20, 14); ctx.strokeRect(36, 24, 20, 14); ctx.beginPath(); ctx.moveTo(28, 28); ctx.lineTo(36, 28); ctx.stroke(); break;
+      case 'oculosEscuro': ctx.fillStyle = '#0b0b12'; ctx.beginPath(); ctx.ellipse(18, 32, 12, 9, 0, 0, Math.PI * 2); ctx.ellipse(46, 32, 12, 9, 0, 0, Math.PI * 2); ctx.fill(); ctx.fillRect(28, 28, 8, 3); ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fillRect(12, 28, 5, 2); ctx.fillRect(40, 28, 5, 2); break;
+      case 'fitaNariz': cabeca(); ctx.fillStyle = '#c18a5e'; ctx.beginPath(); ctx.moveTo(32, 32); ctx.lineTo(27, 50); ctx.lineTo(37, 50); ctx.closePath(); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillRect(22, 40, 20, 6); break;
+      case 'piercing': cabeca(); ctx.fillStyle = '#4a2d1a'; ctx.fillRect(34, 28, 14, 4); ctx.fillStyle = P; ctx.beginPath(); ctx.arc(46, 25, 2.5, 0, Math.PI * 2); ctx.arc(47, 35, 2.5, 0, Math.PI * 2); ctx.fill(); break;
+      case 'tatuagemPescoco': ctx.fillStyle = '#d9a77f'; ctx.fillRect(20, 0, 24, 64); ctx.strokeStyle = 'rgba(20,20,40,.8)'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(28, 14); ctx.quadraticCurveTo(38, 28, 30, 44); ctx.moveTo(34, 18); ctx.lineTo(38, 30); ctx.stroke(); break;
+      case 'tatuagemBraco': ctx.fillStyle = '#d9a77f'; ctx.fillRect(20, 0, 24, 64); ctx.fillStyle = 'rgba(20,20,40,.75)'; ctx.beginPath(); ctx.moveTo(32, 20); ctx.lineTo(38, 32); ctx.lineTo(32, 44); ctx.lineTo(26, 32); ctx.closePath(); ctx.fill(); break;
+      case 'bracoFechado': ctx.fillStyle = '#d9a77f'; ctx.fillRect(20, 0, 24, 64); ctx.strokeStyle = 'rgba(20,20,40,.8)'; ctx.lineWidth = 2; for (var k = 0; k < 7; k++) { ctx.beginPath(); ctx.arc(32, 6 + k * 9, 6 + (k % 2) * 3, 0, Math.PI); ctx.stroke(); } break;
+    }
     ctx.restore();
   }
 
@@ -265,5 +453,8 @@
 
   return { desenharEscudo: desenharEscudo, OPCOES: OPCOES, NOMES: NOMES, PELE: PELE, COR_CABELO: COR_CABELO, COR_CHUTEIRA: COR_CHUTEIRA,
            gerarVisual: gerarVisual, normalizarVisual: normalizarVisual, cores: cores, sombra: sombra,
-           descrever: descrever, desenharRosto: desenharRosto, rngDe: rngDe, LOJA: LOJA };
+           descrever: descrever, desenharRosto: desenharRosto, rngDe: rngDe, LOJA: LOJA,
+           ACESSORIOS: ACESSORIOS, ACESSORIO: ACESSORIO, VAGAS: VAGAS, limparAcessorios: limparAcessorios, acessoriosVisiveis: acessoriosVisiveis, vagaDe: vagaDe,
+           miniaturaAcessorio: miniaturaAcessorio, NOMES_CABELO: NOMES_CABELO, FORMATOS_ROSTO: FORMATOS_ROSTO, NOMES_OLHOS: NOMES_OLHOS, NOMES_NARIZ: NOMES_NARIZ,
+           NOMES_BARBA: NOMES_BARBA, NOMES_COR_CABELO: NOMES_COR_CABELO };
 });
