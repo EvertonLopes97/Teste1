@@ -68,7 +68,7 @@ teste('100 jogos sem números quebrados e com placares de futebol', () => {
 teste('fut7 e futsal (5) também rodam', () => {
   for (const n of [5, 7]) {
     const p = Sim.simularCompleta({ casa: TIMES[0], fora: TIMES[1], semente: 9, jogadoresPorTime: n });
-    assert.strictEqual(p.frames[0].length, 5 + n * 4 + 3); // + estado dos 2 goleiros + gandula
+    assert.strictEqual(p.frames[0].length, 5 + n * 4 + 3 + Sim.EXTRAS.length); // + estado dos 2 goleiros + gandula + juiz, relógio e o resto
   }
 });
 
@@ -94,6 +94,57 @@ teste('cartas e fintas do League-Soccer: fixas por jogador, só com a carta, e a
   let fintas = 0;
   for (let s = 1; s <= 10; s++) fintas += Sim.simularCompleta({ casa: TIMES[s % 8], fora: TIMES[(s + 1) % 8], semente: s }).eventos.filter(e => (e.tipo === 'drible' && !['corte', 'arrancada'].includes(e.tipoDrible)) || e.tipo === 'finta_errada').length;
   assert.ok(fintas > 5, 'quase não saiu finta: ' + fintas);
+});
+
+teste('regras do futebol: juiz, cartões, acréscimo, lateral com a mão, cabeceio e cobrador escolhido', () => {
+  const tot = { amarelo: 0, vermelho: 0, acr: 0, cab: 0, lat: 0, latAlto: 0, falta: 0, vantagem: 0, quadrosJuiz: 0 };
+  for (let s = 1; s <= 12; s++) {
+    const p = Sim.simularCompleta({ casa: TIMES[s % 8], fora: TIMES[(s + 2) % 8], semente: s * 31 });
+    const n = p.n, ev = p.eventos;
+    const acr = ev.filter(e => e.tipo === 'acrescimo');
+    assert.strictEqual(acr.length, 2, 'tem que ter placa de acréscimo nos dois tempos');
+    assert.ok(acr.every(e => e.minutos >= 1 && e.minutos <= 8));
+    tot.acr += acr[1].minutos;
+    assert.ok(p.frames.length <= p.totalTicks + 1, 'o jogo cabe no tempo de tela');
+    assert.ok(ev.findIndex(e => e.tipo === 'acrescimo') < ev.findIndex(e => e.tipo === 'intervalo'));
+    for (const e of ev) {
+      if (e.tipo === 'cartao') tot[e.cor]++;
+      if (e.tipo === 'cabeceio') tot.cab++;
+      if (e.tipo === 'falta') tot.falta++;
+      if (e.tipo === 'vantagem') tot.vantagem++;
+    }
+    // ninguém volta pro campo depois de expulso e expulso não fica com a bola
+    const exp = {};
+    for (const e of ev) if (e.tipo === 'cartao' && e.cor === 'vermelho') exp[e.idx] = e.k;
+    for (const f of p.frames) {
+      const x = Sim.lerExtras(f, n);
+      assert.ok(x, 'quadro novo traz os extras');
+      if (Math.abs(x.arbX) <= p.campo.w / 2 + 1 && Math.abs(x.arbY) <= p.campo.h / 2 + 1) tot.quadrosJuiz++;
+      for (const i in exp) if (f[0] > exp[i] + 1) {
+        assert.ok(x.expulsos & Math.pow(2, +i), 'expulso marcado no quadro');
+        assert.notStrictEqual(f[4], +i, 'expulso com a bola');
+      }
+      if (x.lateral >= 0) { tot.lat++; if (f[3] >= 1.9) tot.latAlto++; }
+    }
+  }
+  console.log('   em 12 jogos:', JSON.stringify(tot));
+  assert.ok(tot.amarelo > 10, 'quase não teve amarelo');
+  assert.ok(tot.falta > 50 && tot.cab > 100);
+  assert.ok(tot.latAlto > 0 && tot.latAlto >= tot.lat * 0.4, 'lateral é com a bola acima da cabeça');
+  assert.ok(tot.quadrosJuiz > 0.99 * 12 * 11000, 'juiz dentro do campo');
+  // o batedor de pênalti escolhido no painel é quem bate
+  const casa = JSON.parse(JSON.stringify(TIMES[0])), alvo = casa.jogadores[3];
+  casa.funcoes = { penaltis: alvo.id || 'pen-x' }; if (!alvo.id) alvo.id = 'pen-x';
+  let achou = false;
+  for (let s = 1; s <= 40 && !achou; s++) {
+    const p = Sim.simularCompleta({ casa, fora: TIMES[5], semente: s, guardarFrames: false });
+    const ev = p.eventos;
+    for (let k = 0; k < ev.length; k++) if (ev[k].tipo === 'penalti' && ev[k].time === 0) {
+      const prox = ev.slice(k + 1).find(e => ['gol', 'defesa', 'chute_fora', 'trave', 'espalmada'].includes(e.tipo));
+      if (prox && prox.tipo !== 'defesa' && prox.tipo !== 'espalmada') { assert.strictEqual(prox.nome, alvo.nome); achou = true; break; }
+    }
+  }
+  assert.ok(achou, 'não saiu pênalti pro time da casa em 40 jogos');
 });
 
 console.log(`\n${ok} testes passaram.`);

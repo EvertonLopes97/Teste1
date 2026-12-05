@@ -40,6 +40,8 @@
         if (p[0] === p[1]) return ['fim', 'empate_final'];
         var v = times && times[p[0] > p[1] ? 0 : 1];
         return v && tem('vitoria_time:' + v.sigla) ? ['fim', 'vitoria_time:' + v.sigla] : ['fim'];
+      case 'cartao': var gc = ev.cor === 'vermelho' ? 'cartao_vermelho' : 'cartao_amarelo'; return tem(gc) ? [gc] : [];
+      case 'impedimento': case 'cabeceio': case 'acrescimo': case 'vantagem': case 'cobranca_falta': return tem(ev.tipo) && !ev.corte ? [ev.tipo] : [];
       case 'inicio': case 'intervalo': case 'defesa': case 'espalmada': case 'trave': case 'chute_fora':
       case 'bloqueio': case 'desarme': case 'falta': case 'aviso_troca': case 'substituicao':
         return [ev.tipo];

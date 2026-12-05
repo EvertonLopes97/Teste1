@@ -28,7 +28,6 @@
   .selo { font-size: .6em; vertical-align: middle; background: var(--destaque); color: #000; padding: .1rem .45rem; border-radius: .3rem; font-weight: 700; }
   .aviso-ia { margin: 0; color: var(--texto2); font-size: .9em; }
   main { display: grid; grid-template-columns: minmax(0, 2.1fr) minmax(19rem, 1fr); gap: 1rem; padding: 1rem; max-width: 1500px; margin: 0 auto; }
-  @media (max-width: 900px) { main { grid-template-columns: 1fr; padding: .6rem; } }
   .palco { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #0b3d1a; border-radius: .6rem; overflow: hidden; border: 1px solid var(--borda); }
   body.alto-contraste .palco { background: #000; }
   .palco canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
@@ -127,11 +126,57 @@
   .tab-stats { width: 100%; border-collapse: collapse; margin-bottom: .8rem; }
   .tab-stats caption { text-align: left; font-weight: 700; margin-bottom: .3rem; }
   @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
-  /* modo TV (index.html?tv=1, ou /assistir no servidor): só o jogo, o placar, os lances e o chat */
-  body.modo-tv header.topo, body.modo-tv .paineis, body.modo-tv .grupo-botoes, body.modo-tv .painel-notas, body.modo-tv .lances-caixa .ajuda { display: none !important; }
-  body.modo-tv main { max-width: none; grid-template-columns: minmax(0, 3fr) minmax(17rem, 1fr); align-items: start; }
-  body.modo-tv .lances-caixa .lances { max-height: 22vh; overflow: auto; }
-  @media (max-width: 900px) { body.modo-tv main { grid-template-columns: 1fr; } }
+  /* ===== tela única: o jogo e o placar à esquerda, abas à direita; a página não rola, só o conteúdo de cada aba ===== */
+  html, body { height: 100%; }
+  body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }
+  header.topo { flex: none; padding: .35rem 1rem; }
+  header.topo h1 { font-size: 1.15em; }
+  header.topo .aviso-ia { font-size: .8em; }
+  main.tela-unica { flex: 1; min-height: 0; width: 100%; max-width: none; padding: .6rem 1rem; gap: .5rem 1rem;
+    grid-template-columns: minmax(0, 2.1fr) minmax(20rem, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "jogo abas" "placar abas"; }
+  .coluna-jogo { grid-area: jogo; min-width: 0; }
+  .coluna-placar { grid-area: placar; min-width: 0; min-height: 0; overflow: hidden; }
+  .tela-unica .palco { width: min(100%, calc((100dvh - 15.5rem) * 16 / 9)); margin: 0 auto; }
+  .tela-unica .situacao { min-height: 0; margin: .3rem 0 0; font-size: .9em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .tela-unica .placar { padding: .35rem .8rem; }
+  .tela-unica .placar-linha strong { font-size: 1.7em; }
+  .tela-unica .coluna-placar .grupo-botoes { margin: .4rem 0 0; }
+  .coluna-abas { grid-area: abas; min-height: 0; display: flex; flex-direction: column; background: var(--painel); border: 1px solid var(--borda); border-radius: .6rem; overflow: hidden; }
+  .abas { flex: none; display: flex; flex-wrap: wrap; gap: .3rem; padding: .4rem; border-bottom: 1px solid var(--borda); }
+  .abas button { min-height: 40px; padding: .25rem .6rem; font-size: .9em; }
+  .abas button[aria-selected="true"] { background: var(--destaque); color: #000; border-color: var(--destaque); font-weight: 700; }
+  .abas button[hidden] { display: none; }
+  .aba-painel { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: .5rem .8rem .8rem; }
+  .aba-painel[hidden] { display: none; }
+  .aba-painel > details { border: 0; background: none; padding: 0; margin: 0 0 .8rem; }
+  .aba-painel > details > summary { list-style: none; pointer-events: none; min-height: 0; padding: .2rem 0; font-size: 1.05em; }
+  .aba-painel > details > summary::-webkit-details-marker { display: none; }
+  .aba-painel .lances-caixa, .aba-painel .painel-notas, .aba-painel .chat-vivo { margin: 0; border: 0; background: none; padding: 0; }
+  .aba-painel ol.lances { max-height: none; overflow: visible; }
+  .aba-painel .chat-vivo ol { max-height: none; }
+  .cartao-ico { display: inline-block; width: .6em; height: .85em; border-radius: .1em; margin: 0 .2em 0 .1em; vertical-align: -.1em; }
+  .cartao-ico.amar { background: #facc15; } .cartao-ico.verm { background: #dc2626; }
+  .tv-placar .tv-acrescimo { background: #16a34a; color: #fff; }
+  .tv-placar .tv-acrescimo[hidden] { display: none; }
+  .tv-cartao { position: absolute; left: .8rem; bottom: 3.2rem; background: rgba(11,18,32,.92); color: #fff; border-radius: .4rem; padding: .4em .8em .4em 2.2em; font-weight: 700; font-size: clamp(.7rem, 1.5vw, 1rem); pointer-events: none; display: grid; gap: .15em; }
+  .tv-cartao::before { content: ''; position: absolute; left: .7em; top: 50%; width: .9em; height: 1.3em; transform: translateY(-50%) rotate(-8deg); border-radius: .15em; background: #facc15; }
+  .tv-cartao.verm::before { background: #dc2626; }
+  .tv-cartao[hidden] { display: none; }
+  @media (max-width: 900px) {
+    header.topo { padding: .25rem .6rem; } header.topo .aviso-ia { display: none; }
+    main.tela-unica { grid-template-columns: 1fr; grid-template-rows: auto auto minmax(0, 1fr); grid-template-areas: "jogo" "placar" "abas"; padding: .35rem; gap: .35rem; }
+    .tela-unica .palco { width: 100%; }
+    .tela-unica .situacao { -webkit-line-clamp: 1; font-size: .82em; }
+    .tela-unica .coluna-placar .grupo-botoes { flex-wrap: nowrap; overflow-x: auto; gap: .3rem; }
+    .tela-unica .coluna-placar .grupo-botoes button { min-height: 40px; padding: .25rem .55rem; font-size: .85em; white-space: nowrap; }
+    .tela-unica .placar-linha { font-size: 1em; } .tela-unica .placar-linha strong { font-size: 1.4em; }
+    .abas { flex-wrap: nowrap; overflow-x: auto; }
+    .abas button { white-space: nowrap; }
+  }
+  @media (max-height: 460px) { body { height: auto; overflow: auto; } main.tela-unica { min-height: 0; } }
+  /* modo TV (index.html?tv=1, ou /assistir no servidor): só o jogo, o placar, os lances, as notas e o chat; sem login */
+  body.modo-tv header.topo, body.modo-tv .coluna-placar .grupo-botoes, body.modo-tv .lances-caixa .ajuda, body.modo-tv .abas button:not([data-tv]) { display: none !important; }
+  body.modo-tv .tela-unica .palco { width: min(100%, calc((100dvh - 9rem) * 16 / 9)); }
   .chat-vivo { background: var(--painel, #1e293b); border: 1px solid var(--borda, #475569); border-radius: .6rem; padding: .6rem .8rem; margin-top: .8rem; display: flex; flex-direction: column; gap: .4rem; }
   .chat-vivo h2 { margin: 0; font-size: 1.05em; }
   .chat-vivo .publico { font-weight: 700; }
@@ -153,8 +198,8 @@
   <nav class="paginas" aria-label="Páginas da liga"><a href="liga.html">Painel do time</a> <a href="escudo.html">Escudos dos times</a></nav>
 </header>
 
-<main id="principal">
-  <section aria-labelledby="t-campo">
+<main id="principal" class="tela-unica">
+  <section class="coluna-jogo" aria-labelledby="t-campo">
     <h2 id="t-campo" class="sr-only">Campo</h2>
     <div class="palco" id="palco">
       <canvas id="tela3d" role="img" aria-label="Campo em 3D carregando."></canvas>
@@ -167,9 +212,11 @@
         <span class="tv-gols" id="tv-gols">0 - 0</span>
         <span class="tv-time"><span id="tv-sig-fora">FOR</span><img id="tv-esc-fora" alt=""></span>
         <span class="tv-relogio" id="tv-relogio">00:00</span>
+        <span class="tv-acrescimo" id="tv-acrescimo" hidden></span>
       </div>
       <div id="tv-patrocinio" class="tv-patrocinio" aria-hidden="true"></div>
       <div id="tv-intervalo" class="tv-intervalo" hidden><span>INTERVALO</span><span id="tv-intervalo-conta"></span><button type="button" id="btn-pular-intervalo">Pular intervalo</button></div>
+      <div id="tv-cartao" class="tv-cartao" aria-hidden="true" hidden><span id="tv-cartao-tipo">CARTÃO</span><span id="tv-cartao-nome"></span></div>
       <div id="tv-sub" class="tv-sub" aria-hidden="true" hidden><span id="tv-sub-time">SUBSTITUIÇÃO</span><span class="sai" id="tv-sub-sai"></span><span class="entra" id="tv-sub-entra"></span></div>
       <div id="tv-entrevista" class="tv-entrevista" role="dialog" aria-labelledby="ent-titulo" hidden>
         <div class="ent-cena-box"><canvas id="ent-cena" width="960" height="540" role="img" aria-label="Entrevista na beira do campo"></canvas></div>
@@ -189,7 +236,7 @@
     <p id="situacao-texto" class="situacao">Carregando a partida…</p>
   </section>
 
-  <section aria-label="Placar, controles e lances">
+  <section class="coluna-placar" aria-label="Placar e controles">
     <div id="placar" class="placar" tabindex="-1">
       <h2 class="sr-only">Placar</h2>
       <div class="placar-linha">
@@ -210,203 +257,224 @@
       <button type="button" id="btn-voz" aria-pressed="false">Narração por voz</button>
       <button type="button" id="btn-replay">Ver replay do último gol</button>
     </div>
-    <div class="grupo-botoes">
-      <label class="sr-only" for="sel-vel">Velocidade</label>
-      <select id="sel-vel" aria-label="Velocidade do jogo">
-        <option value="0.5">Velocidade 0,5x</option>
-        <option value="1" selected>Velocidade 1x</option>
-        <option value="2">Velocidade 2x</option>
-        <option value="4">Velocidade 4x</option>
-      </select>
-      <select id="sel-camera" aria-label="Câmera da visão 3D">
-        <option value="tv">Câmera de TV</option>
-        <option value="cima">Câmera de cima</option>
-        <option value="bola">Câmera atrás da bola</option>
-      </select>
-      <select id="sel-ceu" aria-label="Horário do jogo no 3D">
-        <option value="noite">Jogo à noite (refletores)</option>
-        <option value="dia">Jogo de dia</option>
-      </select>
-      <select id="sel-efeitos" aria-label="Efeitos do 3D">
-        <option value="completo">Efeitos completos (brilho)</option>
-        <option value="leve">Efeitos leves (computador mais fraco)</option>
-      </select>
-    </div>
 
-    <div class="lances-caixa">
-      <h2 id="t-lances">Lances</h2>
-      <p class="ajuda">Do mais novo pro mais antigo.</p>
-      <ol id="lances" class="lances" tabindex="0" aria-labelledby="t-lances"></ol>
-    </div>
-    <div class="painel-notas">
-      <h2 id="t-notas">Notas e estatísticas</h2>
-      <p class="ajuda">Nota de 3 a 10, atualizada a cada lance. Mesmo jogo, mesmas notas pra todo mundo.</p>
-      <div id="notas" aria-labelledby="t-notas"></div>
-    </div>
   </section>
 
-  <div class="paineis">
-    <details id="painel-jogo" open>
-      <summary>Escolher o jogo</summary>
-      <label for="sel-casa">Mandante (círculos)</label>
-      <select id="sel-casa"></select>
-      <label for="sel-fora">Visitante (quadrados)</label>
-      <select id="sel-fora"></select>
-      <label for="sel-formato">Formato</label>
-      <select id="sel-formato">
-        <option value="11">Campo, 11 contra 11</option>
-        <option value="7">Society, 7 contra 7</option>
-        <option value="5">Futsal, 5 contra 5</option>
-      </select>
-      <label for="sel-duracao">Duração na tela</label>
-      <select id="sel-duracao">
-        <option value="600">2 tempos de 5 min</option>
-        <option value="1200" selected>2 tempos de 10 min</option>
-        <option value="1800">2 tempos de 15 min</option>
-        <option value="2400">2 tempos de 20 min</option>
-        <option value="5400">2 tempos de 45 min (jogo inteiro)</option>
-      </select>
-      <label for="sel-intervalo">Intervalo entre os tempos</label>
-      <select id="sel-intervalo">
-        <option value="0">Sem pausa</option>
-        <option value="60">1 minuto</option>
-        <option value="180">3 minutos</option>
-        <option value="300" selected>5 minutos</option>
-        <option value="360">6 minutos</option>
-      </select>
-      <label for="in-semente">Semente do jogo</label>
-      <input type="number" id="in-semente" min="1" max="999999999" inputmode="numeric" aria-describedby="ajuda-semente">
-      <p class="ajuda" id="ajuda-semente">Mesma semente, mesmos times e mesmos comandos dão o mesmo jogo, aqui ou no servidor.</p>
-      <div class="grupo-botoes">
-        <button type="button" id="btn-novo" class="principal">Começar este jogo</button>
-        <button type="button" id="btn-sortear">Sortear semente</button>
+  <section class="coluna-abas" aria-label="Lances, notas, tática, chat e opções">
+    <div class="abas" role="tablist" aria-label="O que ver ao lado do jogo">
+      <button type="button" role="tab" id="tab-lances" aria-controls="aba-lances" aria-selected="false" tabindex="-1" data-tv="1">Lances</button>
+      <button type="button" role="tab" id="tab-notas" aria-controls="aba-notas" aria-selected="false" tabindex="-1" data-tv="1">Escalação e notas</button>
+      <button type="button" role="tab" id="tab-tatica" aria-controls="aba-tatica" aria-selected="false" tabindex="-1">Tática</button>
+      <button type="button" role="tab" id="tab-chat" aria-controls="aba-chat" aria-selected="false" tabindex="-1" data-tv="1" hidden>Chat</button>
+      <button type="button" role="tab" id="tab-jogo" aria-controls="aba-jogo" aria-selected="false" tabindex="-1">Jogo</button>
+      <button type="button" role="tab" id="tab-jogador" aria-controls="aba-jogador" aria-selected="false" tabindex="-1">Meu jogador</button>
+      <button type="button" role="tab" id="tab-export" aria-controls="aba-export" aria-selected="false" tabindex="-1">Exportar</button>
+      <button type="button" role="tab" id="tab-opcoes" aria-controls="aba-opcoes" aria-selected="false" tabindex="-1">Opções</button>
+    </div>
+    <div class="aba-painel" id="aba-lances" role="tabpanel" aria-labelledby="tab-lances" tabindex="-1" hidden>
+      <div class="lances-caixa">
+        <h2 id="t-lances">Lances</h2>
+        <p class="ajuda">Do mais novo pro mais antigo.</p>
+        <ol id="lances" class="lances" tabindex="0" aria-labelledby="t-lances"></ol>
       </div>
-    </details>
-
-    <details id="painel-acess">
-      <summary>Acessibilidade e som</summary>
-      <label for="sel-anuncios">O que o leitor de tela anuncia sozinho</label>
-      <select id="sel-anuncios">
-        <option value="todos">Todos os lances</option>
-        <option value="importantes">Lances importantes (chutes, defesas, gols)</option>
-        <option value="gols">Só gols, início e fim</option>
-        <option value="nenhum">Nada, eu pergunto com Situação agora</option>
-      </select>
-      <label class="inline"><input type="checkbox" id="chk-voz"> Narração por voz (a sua voz gravada nos lances principais, quando houver; o resto na voz do aparelho)</label>
-      <label for="rng-vozvel">Velocidade da voz</label>
-      <input type="range" id="rng-vozvel" min="0.7" max="1.8" step="0.1" value="1.1" aria-valuetext="1,1">
-      <label class="inline"><input type="checkbox" id="chk-sons"> Sons do jogo (apito, chute, gol)</label>
-      <label class="inline"><input type="checkbox" id="chk-bola" aria-describedby="ajuda-bola"> Som que segue a bola</label>
-      <p class="ajuda" id="ajuda-bola">Um toque curto mostra onde a bola está: no fone, vai da esquerda pra direita junto com a bola. Agudo quando o mandante tem a bola, grave quando é o visitante, e mais rápido perto do gol.</p>
-      <label class="inline"><input type="checkbox" id="chk-contraste"> Alto contraste</label>
-      <label class="inline"><input type="checkbox" id="chk-texto"> Texto grande</label>
-      <label class="inline"><input type="checkbox" id="chk-movimento"> Menos movimento na tela</label>
-      <label class="inline"><input type="checkbox" id="chk-atalhos"> Atalhos de uma tecla (Espaço, P, L…)</label>
-      <label for="sel-cartoes">Cartão com foto em cima dos jogadores (3D)</label>
-      <select id="sel-cartoes">
-        <option value="todos">Todos os jogadores</option>
-        <option value="criados">Só os criados pela torcida</option>
-        <option value="nenhum">Nenhum</option>
-      </select>
-      <div class="grupo-botoes"><button type="button" id="btn-ajuda">Ver atalhos de teclado</button></div>
-    </details>
-
-    <details id="painel-treinador">
-      <summary>Treinador</summary>
-      <p class="ajuda" id="ajuda-treinador">Mude a postura do time ou faça substituições com o jogo rolando.</p>
-      <label for="sel-time-treinador">Time</label>
-      <select id="sel-time-treinador"><option value="0">Mandante</option><option value="1">Visitante</option></select>
-      <fieldset>
-        <legend>Postura do time</legend>
-        <label class="inline"><input type="radio" name="ment" value="defensivo"> Mais fechado (tecla 1)</label>
-        <label class="inline"><input type="radio" name="ment" value="equilibrado" checked> Equilibrado (tecla 2)</label>
-        <label class="inline"><input type="radio" name="ment" value="ofensivo"> Pra frente (tecla 3)</label>
-      </fieldset>
-      <label for="sel-formacao">Formação</label>
-      <select id="sel-formacao"></select>
-      <p class="ajuda" id="ajuda-campo">Arraste cada jogador no campinho, ou clique num jogador e use as setas do teclado. O time ataca pra direita. Depois aperte Aplicar no jogo.</p>
-      <div id="campo-formacao" class="campo-formacao" aria-describedby="ajuda-campo"></div>
-      <div class="grupo-botoes"><button type="button" id="btn-aplicar-formacao">Aplicar no jogo</button><button type="button" id="btn-restaurar-formacao">Voltar ao desenho da formação</button></div>
-      <label for="sel-sai">Sai</label>
-      <select id="sel-sai"></select>
-      <label for="sel-entra">Entra</label>
-      <select id="sel-entra"></select>
-      <div id="campo-token" hidden>
-        <label for="in-token">Código do treinador (do servidor)</label>
-        <input type="password" id="in-token" autocomplete="off">
+    </div>
+    <div class="aba-painel" id="aba-notas" role="tabpanel" aria-labelledby="tab-notas" tabindex="-1" hidden>
+      <div class="painel-notas">
+        <h2 id="t-notas">Notas e estatísticas</h2>
+        <p class="ajuda">Nota de 3 a 10, atualizada a cada lance. Mesmo jogo, mesmas notas pra todo mundo.</p>
+        <div id="notas" aria-labelledby="t-notas"></div>
       </div>
-      <div class="grupo-botoes"><button type="button" id="btn-sub">Fazer substituição</button></div>
-      <p class="status" id="status-treinador" role="status"></p>
-    </details>
-
-    <details id="painel-jogador">
-      <summary>Colocar meu jogador no jogo</summary>
-      <p class="ajuda">Criou seu jogador numa IA fora daqui? Traga o nome e a imagem: ele entra no time escolhido, aparece no 3D com a sua foto e tem a estreia narrada.</p>
-      <form id="form-jogador" novalidate>
-        <label for="j-nome">Nome do jogador (obrigatório)</label>
-        <input type="text" id="j-nome" maxlength="40" required autocomplete="off">
-        <label for="j-pos">Posição</label>
-        <select id="j-pos">
-          <option value="ATA">Atacante</option><option value="MEI">Meia</option><option value="VOL">Volante</option>
-          <option value="LAT">Lateral</option><option value="ZAG">Zagueiro</option><option value="GOL">Goleiro</option>
+    </div>
+    <div class="aba-painel" id="aba-tatica" role="tabpanel" aria-labelledby="tab-tatica" tabindex="-1" hidden>
+      <details id="painel-treinador">
+        <summary>Treinador</summary>
+        <p class="ajuda" id="ajuda-treinador">Mude a postura do time ou faça substituições com o jogo rolando.</p>
+        <label for="sel-time-treinador">Time</label>
+        <select id="sel-time-treinador"><option value="0">Mandante</option><option value="1">Visitante</option></select>
+        <fieldset>
+          <legend>Postura do time</legend>
+          <label class="inline"><input type="radio" name="ment" value="defensivo"> Mais fechado (tecla 1)</label>
+          <label class="inline"><input type="radio" name="ment" value="equilibrado" checked> Equilibrado (tecla 2)</label>
+          <label class="inline"><input type="radio" name="ment" value="ofensivo"> Pra frente (tecla 3)</label>
+        </fieldset>
+        <label for="sel-formacao">Formação</label>
+        <select id="sel-formacao"></select>
+        <p class="ajuda" id="ajuda-campo">Arraste cada jogador no campinho, ou clique num jogador e use as setas do teclado. O time ataca pra direita. Depois aperte Aplicar no jogo.</p>
+        <div id="campo-formacao" class="campo-formacao" aria-describedby="ajuda-campo"></div>
+        <div class="grupo-botoes"><button type="button" id="btn-aplicar-formacao">Aplicar no jogo</button><button type="button" id="btn-restaurar-formacao">Voltar ao desenho da formação</button></div>
+        <label for="sel-sai">Sai</label>
+        <select id="sel-sai"></select>
+        <label for="sel-entra">Entra</label>
+        <select id="sel-entra"></select>
+        <div id="campo-token" hidden>
+          <label for="in-token">Código do treinador (do servidor)</label>
+          <input type="password" id="in-token" autocomplete="off">
+        </div>
+        <div class="grupo-botoes"><button type="button" id="btn-sub">Fazer substituição</button></div>
+        <p class="status" id="status-treinador" role="status"></p>
+      </details>
+    </div>
+    <div class="aba-painel" id="aba-chat" role="tabpanel" aria-labelledby="tab-chat" tabindex="-1" hidden></div>
+    <div class="aba-painel" id="aba-jogo" role="tabpanel" aria-labelledby="tab-jogo" tabindex="-1" hidden>
+      <details id="painel-jogo" open>
+        <summary>Escolher o jogo</summary>
+        <label for="sel-casa">Mandante (círculos)</label>
+        <select id="sel-casa"></select>
+        <label for="sel-fora">Visitante (quadrados)</label>
+        <select id="sel-fora"></select>
+        <label for="sel-formato">Formato</label>
+        <select id="sel-formato">
+          <option value="11">Campo, 11 contra 11</option>
+          <option value="7">Society, 7 contra 7</option>
+          <option value="5">Futsal, 5 contra 5</option>
         </select>
-        <label for="j-time">Time</label>
-        <select id="j-time"></select>
-        <label for="j-numero">Número da camisa</label>
-        <input type="number" id="j-numero" min="1" max="99" value="10">
-        <label for="j-img">Link da imagem (https)</label>
-        <input type="url" id="j-img" placeholder="https://…/meu-jogador.png" aria-describedby="ajuda-img">
-        <p class="ajuda" id="ajuda-img">O site da imagem precisa liberar o uso em outras páginas. Se não liberar, o jogador entra com as iniciais.</p>
-        <label for="j-arquivo">Ou escolha uma imagem do aparelho</label>
-        <input type="file" id="j-arquivo" accept="image/*">
-        <label for="j-alt">Descreva a imagem (pra quem não enxerga)</label>
-        <textarea id="j-alt" maxlength="300" placeholder="Ex.: jogador de pele morena, cabelo cacheado, camisa preta e branca, sorrindo."></textarea>
-        <label class="inline"><input type="checkbox" id="j-guardar" checked> Guardar neste navegador</label>
-        <p class="status" id="status-jogador" role="status"></p>
-        <div class="grupo-botoes"><button type="submit" class="principal">Colocar no jogo</button></div>
-      </form>
-      <h3>Jogadores da torcida</h3>
-      <ul id="lista-extras" class="lista-extras"></ul>
-      <div class="grupo-botoes"><button type="button" id="btn-link">Copiar link com esses jogadores</button></div>
-      <h3>Pelo endereço da página</h3>
-      <p class="ajuda">Pra mandar o jogador já pronto num link, use <code>jogador=Nome;POSIÇÃO;linkDaImagem;TIME;número;descrição</code> (pode repetir):</p>
-      <pre>index.html?jogador=Detto%20Galo;ATA;https://site.com/detto.png;TRB;97</pre>
-    </details>
-
-    <details id="painel-export">
-      <summary>Exportar pras redes</summary>
-      <p class="ajuda">Nada é postado sozinho: você baixa o arquivo e posta quando quiser. O vídeo sai em pé (1080×1920), com placar e legenda na tela.</p>
-      <label for="sel-clipe">Tamanho do clipe</label>
-      <select id="sel-clipe"><option value="15">15 segundos</option><option value="30" selected>30 segundos</option><option value="60">60 segundos</option></select>
-      <div class="grupo-botoes">
-        <button type="button" id="btn-gravar">Gravar clipe agora</button>
-        <button type="button" id="btn-gravar-gol">Gravar replay do último gol</button>
-        <button type="button" id="btn-card">Baixar card do placar</button>
-      </div>
-      <p class="status" id="status-export" role="status"></p>
-      <div id="saida-export" class="saida-export" hidden>
-        <a id="link-baixar" class="botao" href="#" download>Baixar</a>
-        <label for="txt-legenda">Legenda sugerida pro post</label>
-        <textarea id="txt-legenda"></textarea>
-        <div class="grupo-botoes"><button type="button" data-copiar="txt-legenda">Copiar legenda</button></div>
-        <label for="txt-alt">Texto alternativo sugerido (descrição da imagem ou do vídeo)</label>
-        <textarea id="txt-alt"></textarea>
-        <div class="grupo-botoes"><button type="button" data-copiar="txt-alt">Copiar texto alternativo</button></div>
-      </div>
-    </details>
-
-    <details id="painel-vivo">
-      <summary>Ao vivo do servidor</summary>
-      <p class="ajuda">Assista ao jogo que roda 24 horas no seu servidor. Os comandos do treinador pedem o código do servidor.</p>
-      <label for="in-servidor">Endereço do servidor</label>
-      <input type="url" id="in-servidor" placeholder="http://localhost:8787/">
-      <div class="grupo-botoes">
-        <button type="button" id="btn-conectar">Conectar</button>
-        <button type="button" id="btn-desconectar" disabled>Voltar pro jogo local</button>
-      </div>
-      <p class="status" id="status-vivo" role="status"></p>
-    </details>
-  </div>
+        <label for="sel-duracao">Duração na tela</label>
+        <select id="sel-duracao">
+          <option value="600">2 tempos de 5 min</option>
+          <option value="1200" selected>2 tempos de 10 min</option>
+          <option value="1800">2 tempos de 15 min</option>
+          <option value="2400">2 tempos de 20 min</option>
+          <option value="5400">2 tempos de 45 min (jogo inteiro)</option>
+        </select>
+        <label for="sel-intervalo">Intervalo entre os tempos</label>
+        <select id="sel-intervalo">
+          <option value="0">Sem pausa</option>
+          <option value="60">1 minuto</option>
+          <option value="180">3 minutos</option>
+          <option value="300" selected>5 minutos</option>
+          <option value="360">6 minutos</option>
+        </select>
+        <label for="in-semente">Semente do jogo</label>
+        <input type="number" id="in-semente" min="1" max="999999999" inputmode="numeric" aria-describedby="ajuda-semente">
+        <p class="ajuda" id="ajuda-semente">Mesma semente, mesmos times e mesmos comandos dão o mesmo jogo, aqui ou no servidor.</p>
+        <div class="grupo-botoes">
+          <button type="button" id="btn-novo" class="principal">Começar este jogo</button>
+          <button type="button" id="btn-sortear">Sortear semente</button>
+        </div>
+      </details>
+      <details id="painel-vivo">
+        <summary>Ao vivo do servidor</summary>
+        <p class="ajuda">Assista ao jogo que roda 24 horas no seu servidor. Os comandos do treinador pedem o código do servidor.</p>
+        <label for="in-servidor">Endereço do servidor</label>
+        <input type="url" id="in-servidor" placeholder="http://localhost:8787/">
+        <div class="grupo-botoes">
+          <button type="button" id="btn-conectar">Conectar</button>
+          <button type="button" id="btn-desconectar" disabled>Voltar pro jogo local</button>
+        </div>
+        <p class="status" id="status-vivo" role="status"></p>
+      </details>
+    </div>
+    <div class="aba-painel" id="aba-jogador" role="tabpanel" aria-labelledby="tab-jogador" tabindex="-1" hidden>
+      <details id="painel-jogador">
+        <summary>Colocar meu jogador no jogo</summary>
+        <p class="ajuda">Criou seu jogador numa IA fora daqui? Traga o nome e a imagem: ele entra no time escolhido, aparece no 3D com a sua foto e tem a estreia narrada.</p>
+        <form id="form-jogador" novalidate>
+          <label for="j-nome">Nome do jogador (obrigatório)</label>
+          <input type="text" id="j-nome" maxlength="40" required autocomplete="off">
+          <label for="j-pos">Posição</label>
+          <select id="j-pos">
+            <option value="ATA">Atacante</option><option value="MEI">Meia</option><option value="VOL">Volante</option>
+            <option value="LAT">Lateral</option><option value="ZAG">Zagueiro</option><option value="GOL">Goleiro</option>
+          </select>
+          <label for="j-time">Time</label>
+          <select id="j-time"></select>
+          <label for="j-numero">Número da camisa</label>
+          <input type="number" id="j-numero" min="1" max="99" value="10">
+          <label for="j-img">Link da imagem (https)</label>
+          <input type="url" id="j-img" placeholder="https://…/meu-jogador.png" aria-describedby="ajuda-img">
+          <p class="ajuda" id="ajuda-img">O site da imagem precisa liberar o uso em outras páginas. Se não liberar, o jogador entra com as iniciais.</p>
+          <label for="j-arquivo">Ou escolha uma imagem do aparelho</label>
+          <input type="file" id="j-arquivo" accept="image/*">
+          <label for="j-alt">Descreva a imagem (pra quem não enxerga)</label>
+          <textarea id="j-alt" maxlength="300" placeholder="Ex.: jogador de pele morena, cabelo cacheado, camisa preta e branca, sorrindo."></textarea>
+          <label class="inline"><input type="checkbox" id="j-guardar" checked> Guardar neste navegador</label>
+          <p class="status" id="status-jogador" role="status"></p>
+          <div class="grupo-botoes"><button type="submit" class="principal">Colocar no jogo</button></div>
+        </form>
+        <h3>Jogadores da torcida</h3>
+        <ul id="lista-extras" class="lista-extras"></ul>
+        <div class="grupo-botoes"><button type="button" id="btn-link">Copiar link com esses jogadores</button></div>
+        <h3>Pelo endereço da página</h3>
+        <p class="ajuda">Pra mandar o jogador já pronto num link, use <code>jogador=Nome;POSIÇÃO;linkDaImagem;TIME;número;descrição</code> (pode repetir):</p>
+        <pre>index.html?jogador=Detto%20Galo;ATA;https://site.com/detto.png;TRB;97</pre>
+      </details>
+    </div>
+    <div class="aba-painel" id="aba-export" role="tabpanel" aria-labelledby="tab-export" tabindex="-1" hidden>
+      <details id="painel-export">
+        <summary>Exportar pras redes</summary>
+        <p class="ajuda">Nada é postado sozinho: você baixa o arquivo e posta quando quiser. O vídeo sai em pé (1080×1920), com placar e legenda na tela.</p>
+        <label for="sel-clipe">Tamanho do clipe</label>
+        <select id="sel-clipe"><option value="15">15 segundos</option><option value="30" selected>30 segundos</option><option value="60">60 segundos</option></select>
+        <div class="grupo-botoes">
+          <button type="button" id="btn-gravar">Gravar clipe agora</button>
+          <button type="button" id="btn-gravar-gol">Gravar replay do último gol</button>
+          <button type="button" id="btn-card">Baixar card do placar</button>
+        </div>
+        <p class="status" id="status-export" role="status"></p>
+        <div id="saida-export" class="saida-export" hidden>
+          <a id="link-baixar" class="botao" href="#" download>Baixar</a>
+          <label for="txt-legenda">Legenda sugerida pro post</label>
+          <textarea id="txt-legenda"></textarea>
+          <div class="grupo-botoes"><button type="button" data-copiar="txt-legenda">Copiar legenda</button></div>
+          <label for="txt-alt">Texto alternativo sugerido (descrição da imagem ou do vídeo)</label>
+          <textarea id="txt-alt"></textarea>
+          <div class="grupo-botoes"><button type="button" data-copiar="txt-alt">Copiar texto alternativo</button></div>
+        </div>
+      </details>
+    </div>
+    <div class="aba-painel" id="aba-opcoes" role="tabpanel" aria-labelledby="tab-opcoes" tabindex="-1" hidden>
+      <details id="painel-acess">
+        <summary>Acessibilidade e som</summary>
+        <fieldset>
+          <legend>Visão do jogo</legend>
+          <label class="sr-only" for="sel-vel">Velocidade</label>
+          <select id="sel-vel" aria-label="Velocidade do jogo">
+            <option value="0.5">Velocidade 0,5x</option>
+            <option value="1" selected>Velocidade 1x</option>
+            <option value="2">Velocidade 2x</option>
+            <option value="4">Velocidade 4x</option>
+          </select>
+          <select id="sel-camera" aria-label="Câmera da visão 3D">
+            <option value="tv">Câmera de TV</option>
+            <option value="cima">Câmera de cima</option>
+            <option value="bola">Câmera atrás da bola</option>
+          </select>
+          <select id="sel-ceu" aria-label="Horário do jogo no 3D">
+            <option value="noite">Jogo à noite (refletores)</option>
+            <option value="dia">Jogo de dia</option>
+          </select>
+          <select id="sel-efeitos" aria-label="Efeitos do 3D">
+            <option value="completo">Efeitos completos (brilho)</option>
+            <option value="leve">Efeitos leves (computador mais fraco)</option>
+          </select>
+        </fieldset>
+        <label for="sel-anuncios">O que o leitor de tela anuncia sozinho</label>
+        <select id="sel-anuncios">
+          <option value="todos">Todos os lances</option>
+          <option value="importantes">Lances importantes (chutes, defesas, gols)</option>
+          <option value="gols">Só gols, início e fim</option>
+          <option value="nenhum">Nada, eu pergunto com Situação agora</option>
+        </select>
+        <label class="inline"><input type="checkbox" id="chk-voz"> Narração por voz (a sua voz gravada nos lances principais, quando houver; o resto na voz do aparelho)</label>
+        <label for="rng-vozvel">Velocidade da voz</label>
+        <input type="range" id="rng-vozvel" min="0.7" max="1.8" step="0.1" value="1.1" aria-valuetext="1,1">
+        <label class="inline"><input type="checkbox" id="chk-sons"> Sons do jogo (apito, chute, gol)</label>
+        <label class="inline"><input type="checkbox" id="chk-bola" aria-describedby="ajuda-bola"> Som que segue a bola</label>
+        <p class="ajuda" id="ajuda-bola">Um toque curto mostra onde a bola está: no fone, vai da esquerda pra direita junto com a bola. Agudo quando o mandante tem a bola, grave quando é o visitante, e mais rápido perto do gol.</p>
+        <label class="inline"><input type="checkbox" id="chk-contraste"> Alto contraste</label>
+        <label class="inline"><input type="checkbox" id="chk-texto"> Texto grande</label>
+        <label class="inline"><input type="checkbox" id="chk-movimento"> Menos movimento na tela</label>
+        <label class="inline"><input type="checkbox" id="chk-atalhos"> Atalhos de uma tecla (Espaço, P, L…)</label>
+        <label for="sel-cartoes">Cartão com foto em cima dos jogadores (3D)</label>
+        <select id="sel-cartoes">
+          <option value="todos">Todos os jogadores</option>
+          <option value="criados">Só os criados pela torcida</option>
+          <option value="nenhum">Nenhum</option>
+        </select>
+        <div class="grupo-botoes"><button type="button" id="btn-ajuda">Ver atalhos de teclado</button></div>
+      </details>
+    </div>
+  </section>
 </main>
 
 <script src="aovivo-chat.js"></script>

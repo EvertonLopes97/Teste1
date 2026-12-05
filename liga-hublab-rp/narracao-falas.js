@@ -31,7 +31,14 @@ window.LigaFalasNarracao = {
   "arrancada": "Arrancada ou drible",
   "escanteio": "Escanteio",
   "lateral": "Lateral",
-  "tiro_de_meta": "Tiro de meta"
+  "tiro_de_meta": "Tiro de meta",
+  "cartao_amarelo": "Cartão amarelo",
+  "cartao_vermelho": "Cartão vermelho",
+  "impedimento": "Impedimento",
+  "cabeceio": "Cabeçada",
+  "acrescimo": "Acréscimo",
+  "vantagem": "Lei da vantagem",
+  "cobranca_falta": "Cobrança de falta direta"
  },
  "falas": [
   {
@@ -488,6 +495,96 @@ window.LigaFalasNarracao = {
    "id": "grito_gol-x06",
    "grupo": "grito_gol",
    "texto": "Olha o gol, olha o gol... É GOL!"
+  },
+  {
+   "id": "cartao_amarelo-01",
+   "grupo": "cartao_amarelo",
+   "texto": "Amarelo pra ele!"
+  },
+  {
+   "id": "cartao_amarelo-02",
+   "grupo": "cartao_amarelo",
+   "texto": "O juiz puxa o cartão amarelo."
+  },
+  {
+   "id": "cartao_amarelo-03",
+   "grupo": "cartao_amarelo",
+   "texto": "Tá advertido, uai. Amarelo."
+  },
+  {
+   "id": "cartao_vermelho-01",
+   "grupo": "cartao_vermelho",
+   "texto": "Vermelho! Tá expulso!"
+  },
+  {
+   "id": "cartao_vermelho-02",
+   "grupo": "cartao_vermelho",
+   "texto": "Segundo amarelo, e é vermelho. Vai mais cedo pro chuveiro!"
+  },
+  {
+   "id": "cartao_vermelho-03",
+   "grupo": "cartao_vermelho",
+   "texto": "Expulso de campo! O time fica com um a menos."
+  },
+  {
+   "id": "impedimento-01",
+   "grupo": "impedimento",
+   "texto": "Bandeira levantada, impedimento."
+  },
+  {
+   "id": "impedimento-02",
+   "grupo": "impedimento",
+   "texto": "Tava adiantado. Impedimento."
+  },
+  {
+   "id": "impedimento-03",
+   "grupo": "impedimento",
+   "texto": "O bandeirinha marcou impedimento."
+  },
+  {
+   "id": "cabeceio-01",
+   "grupo": "cabeceio",
+   "texto": "Subiu de cabeça!"
+  },
+  {
+   "id": "cabeceio-02",
+   "grupo": "cabeceio",
+   "texto": "Cabeceou firme!"
+  },
+  {
+   "id": "cabeceio-03",
+   "grupo": "cabeceio",
+   "texto": "Testou pro gol!"
+  },
+  {
+   "id": "acrescimo-01",
+   "grupo": "acrescimo",
+   "texto": "Placa levantada: tem acréscimo."
+  },
+  {
+   "id": "acrescimo-02",
+   "grupo": "acrescimo",
+   "texto": "O quarto árbitro mostra os minutos de acréscimo."
+  },
+  {
+   "id": "vantagem-01",
+   "grupo": "vantagem",
+   "texto": "Deixa seguir, lei da vantagem!"
+  },
+  {
+   "id": "vantagem-02",
+   "grupo": "vantagem",
+   "texto": "O juiz dá a vantagem, segue o jogo."
+  },
+  {
+   "id": "cobranca_falta-01",
+   "grupo": "cobranca_falta",
+   "texto": "Bola parada, perigo de gol."
+  },
+  {
+   "id": "cobranca_falta-02",
+   "grupo": "cobranca_falta",
+   "texto": "Ajeitou a bola, barreira formada... vai bater!"
   }
  ]
 };

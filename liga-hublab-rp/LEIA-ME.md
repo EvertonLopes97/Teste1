@@ -349,3 +349,30 @@ Pelo terminal é a mesma coisa: `node servidor/contas.js nova "Everton" --admin`
 - Arte melhor de uniforme e escudo, numa tela só, e editor de jogador estilo avatar de game (girar, foto ou anime aplicado). Os prompts pra outra IA de imagem estão em `PROMPTS-ARTE.md`.
 - Layout especial de jogos e tabela, e foto do jogador em todas as telas (hoje aparece no botão da escalação e na ficha).
 - Central de notícias, coletivas com perguntas da IA e resposta em texto ou áudio, e o corte em vídeo. Postar em rede só com o seu ok e nas contas que você liberar.
+
+## Regras do futebol de verdade e tela única (05/12, tarde)
+
+Base: as Regras do Jogo da IFAB (Laws of the Game, texto público). Escrito do zero em `sim.js`; nada copiado de jogo nenhum.
+
+O que entrou no simulador:
+- **Juiz e dois bandeirinhas** correndo: o juiz na diagonal, perto da jogada; cada bandeirinha na linha do penúltimo zagueiro do seu lado, e no escanteio ele vai até a bandeira de canto e aponta (regras 5 e 6).
+- **Faltas e cartões** (regra 12): falta por entrada atrasada ou puxão, mais quando o time pressiona alto e contra quem dribla. Amarelo por falta tática, vermelho por impedir chance clara de gol (raro dentro da área), segundo amarelo vira vermelho e o expulso sai pelo túnel. Lei da vantagem quando o time atacando segue com a bola.
+- **Falta direta com barreira** a 9,15 m, cobrança em cruzamento quando é de lado, **pênalti** com o batedor escolhido no time (regras 13 e 14).
+- **Impedimento** marcado pelo bandeirinha, com tiro livre indireto; não tem em lateral, escanteio e tiro de meta (regra 11).
+- **Lateral com as duas mãos acima da cabeça**, sem impedimento (regra 15). No 3D o cobrador segura a bola lá em cima.
+- **Escanteio com cabeçada**: cruzamento na altura da cabeça, disputa no alto, cabeçada pro gol ou corte de zagueiro.
+- **Acréscimo** no fim de cada tempo, conforme as paradas (gols, trocas, cartões, lesões); o relógio passa de 45:00 e 90:00 e a placa "+X" aparece na TV (regra 7).
+- **Cansaço e substituições**: o fôlego cai com a corrida; o treinador do computador troca quem está mais cansado do meio do segundo tempo em diante (até 3), e o seu treinador troca pela aba Tática. Lesão às vezes obriga a troca.
+
+Na tela:
+- **Tudo numa tela só, sem rolar a página.** O jogo e o placar à esquerda; à direita, botões: Lances, Escalação e notas, Tática, Chat (quando é ao vivo), Jogo, Meu jogador, Exportar e Opções. Só o conteúdo da aba rola. No celular fica um embaixo do outro, também sem rolar a página.
+- **Cartão na TV** com a cor, o time, o número e o nome; ícone do cartão na lista de lances; minuto do acréscimo como "45+2".
+- **Notas e estatísticas** contam cartões (amarelo tira 0,3; vermelho tira mais), impedimentos e cortes de cabeça.
+- **Ao vivo e notas sem login**: o link `/assistir` do servidor (ou `index.html?tv=1`) mostra o jogo, os lances, as notas e o chat pra qualquer um, sem código. Comentar no chat continua pedindo o código.
+- Sons: apito curto em falta, cartão, impedimento e pênalti.
+- Narração gravada: novas falas pra gravar (cartão amarelo, vermelho, impedimento, cabeçada, acréscimo, vantagem, falta direta) em `gravar-narracao.html` e `ferramentas/narracao/falas.json`. Enquanto não gravar, a voz do aparelho fala esses lances.
+
+Números de 60 jogos (o jogo comprime 90 minutos em menos tempo de bola rolando, então os lances corridos aparecem menos que na TV): uns 3 gols, 14 faltas, 3,6 amarelos, 1 vermelho a cada 4 ou 5 jogos, 10 escanteios, 10 laterais, meio pênalti e 2 a 4 minutos de acréscimo por tempo.
+
+### Fica pra depois (regras)
+VAR, prorrogação e pênaltis em mata-mata, mão na bola, recuo pro goleiro, bola ao chão, comemoração tirando a camisa (amarelo), braçadeira de capitão no boneco, quarto árbitro na beira do campo com a placa em 3D, e mais impedimentos (hoje ainda ficam abaixo do jogo real).

@@ -25,7 +25,7 @@
     function jog(t, nome) {
       var k = chave(t, nome);
       if (!J[k]) { var p = pos(t, nome) || {}; J[k] = { time: t, nome: nome, numero: p.numero || '', pos: p.pos || '', criado: !!p.criado, titular: false,
-                                                          nota: 6.0, gols: 0, assist: 0, passes: 0, desarmes: 0, defesas: 0, chutes: 0, entrou: null, saiu: null }; }
+                                                          nota: 6.0, gols: 0, assist: 0, passes: 0, desarmes: 0, defesas: 0, chutes: 0, amarelos: 0, expulso: false, entrou: null, saiu: null }; }
       return J[k];
     }
     info.times.forEach(function (T, t) { T.escalacao.forEach(function (p) { var x = jog(t, p.nome); x.titular = true; }); });
@@ -63,9 +63,17 @@
         case 'desarme': jog(t, ev.nome).nota += 0.18; jog(t, ev.nome).desarmes++; st[t].desarmes++; break;
         case 'falta': jog(t, ev.nome).nota -= 0.1; st[t].faltas++; break;
         case 'escanteio': st[ev.time].escanteios++; break;
+        case 'cartao':
+          var cj = jog(t, ev.nome);
+          if (ev.cor === 'vermelho') { cj.expulso = true; cj.nota -= ev.segundo ? 0.8 : 1.2; st[t].vermelhos++; if (ev.segundo) { cj.amarelos++; st[t].amarelos++; } }
+          else { cj.amarelos++; cj.nota -= 0.3; st[t].amarelos++; }
+          break;
+        case 'impedimento': jog(t, ev.nome).nota -= 0.05; st[t].impedimentos++; break;
+        case 'cabeceio': if (ev.corte) jog(t, ev.nome).nota += 0.08; break;
         case 'substituicao':
           var tt = ev.time, entra = jog(tt, ev.nome), sai = jog(tt, ev.outro);
-          entra.entrou = ev.min; sai.saiu = ev.min; subs.push({ time: tt, min: ev.min, entra: ev.nome, sai: ev.outro });
+          var mt = ev.minTexto || ev.min;
+          entra.entrou = mt; sai.saiu = mt; subs.push({ time: tt, min: mt, entra: ev.nome, sai: ev.outro });
           break;
       }
     }
@@ -75,7 +83,7 @@
     var melhor = null; lista.forEach(function (x) { if (!melhor || x.nota > melhor.nota) melhor = x; });
     return { jogadores: lista, stats: st, subs: subs, melhor: melhor };
   }
-  function novo() { return { gols: 0, chutes: 0, noAlvo: 0, passes: 0, desarmes: 0, faltas: 0, escanteios: 0 }; }
+  function novo() { return { gols: 0, chutes: 0, noAlvo: 0, passes: 0, desarmes: 0, faltas: 0, escanteios: 0, impedimentos: 0, amarelos: 0, vermelhos: 0 }; }
 
   function corNota(n) { return n >= 8 ? '#2563eb' : n >= 7 ? '#16a34a' : n >= 6.5 ? '#65a30d' : n >= 6 ? '#ca8a04' : '#dc2626'; }
 
@@ -91,7 +99,8 @@
     tab.appendChild(cab);
     var linhas = [['Posse de bola', posse ? posse[0] + '%' : '-', posse ? posse[1] + '%' : '-'],
                   ['Finalizações', st[0].chutes, st[1].chutes], ['No gol', st[0].noAlvo, st[1].noAlvo], ['Passes', st[0].passes, st[1].passes],
-                  ['Desarmes', st[0].desarmes, st[1].desarmes], ['Faltas', st[0].faltas, st[1].faltas], ['Escanteios', st[0].escanteios, st[1].escanteios]];
+                  ['Desarmes', st[0].desarmes, st[1].desarmes], ['Faltas', st[0].faltas, st[1].faltas], ['Escanteios', st[0].escanteios, st[1].escanteios],
+                  ['Impedimentos', st[0].impedimentos || 0, st[1].impedimentos || 0], ['Cartões amarelos', st[0].amarelos || 0, st[1].amarelos || 0], ['Cartões vermelhos', st[0].vermelhos || 0, st[1].vermelhos || 0]];
     linhas.forEach(function (l) {
       var tr = d.createElement('tr'), th = d.createElement('th'); th.scope = 'row'; th.textContent = l[0]; tr.appendChild(th);
       [l[1], l[2]].forEach(function (v) { var td = d.createElement('td'); td.textContent = String(v); tr.appendChild(td); });
@@ -111,11 +120,13 @@
           if (x.gols) extra.push(x.gols + (x.gols > 1 ? ' gols' : ' gol'));
           if (x.assist) extra.push(x.assist + (x.assist > 1 ? ' assistências' : ' assistência'));
           if (x.defesas) extra.push(x.defesas + (x.defesas > 1 ? ' defesas' : ' defesa'));
+          if (x.expulso) extra.push(x.amarelos ? 'expulso (2º amarelo)' : 'expulso');
+          else if (x.amarelos) extra.push('cartão amarelo');
           if (x.entrou !== null) extra.push('entrou aos ' + x.entrou + "'");
           if (x.saiu !== null) extra.push('saiu aos ' + x.saiu + "'");
           if (x === dados.melhor) extra.push('melhor em campo');
           li.appendChild(nota); li.appendChild(d.createTextNode(' ' + txt + (extra.length ? ': ' + extra.join(', ') : '') + (x.criado ? ' ★' : '')));
-          if (x.saiu !== null) li.className = 'saiu';
+          if (x.saiu !== null || x.expulso) li.className = 'saiu';
           ul.appendChild(li);
         });
       el.appendChild(ul);

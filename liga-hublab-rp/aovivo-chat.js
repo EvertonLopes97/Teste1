@@ -29,8 +29,9 @@
     var rodape = el('div', 'rodape'); c.appendChild(rodape);
     st.caixa = { raiz: c, pub: pub, nomes: nomes, lista: lista, rodape: rodape };
     montarRodape();
-    var alvo = document.querySelector('.lances-caixa');
-    if (alvo && alvo.parentNode) alvo.parentNode.insertBefore(c, alvo.nextSibling); else document.body.appendChild(c);
+    var aba = document.getElementById('aba-chat'), alvo = document.querySelector('.lances-caixa');
+    if (aba) { aba.appendChild(c); if (window.LigaAbas) window.LigaAbas.liberar('aba-chat'); } // tela de abas: o chat ganha a aba dele
+    else if (alvo && alvo.parentNode) alvo.parentNode.insertBefore(c, alvo.nextSibling); else document.body.appendChild(c);
     return st.caixa;
   }
 

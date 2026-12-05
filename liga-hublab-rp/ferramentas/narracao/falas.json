@@ -625,6 +625,114 @@
    "grupo": "vitoria_time:PEQ",
    "clima": "comemorando",
    "texto": "Vitória do Pequi!"
+  },
+  {
+   "id": "cartao_amarelo-01",
+   "grupo": "cartao_amarelo",
+   "clima": "tenso",
+   "texto": "Amarelo pra ele!"
+  },
+  {
+   "id": "cartao_amarelo-02",
+   "grupo": "cartao_amarelo",
+   "clima": "tenso",
+   "texto": "O juiz puxa o cartão amarelo."
+  },
+  {
+   "id": "cartao_amarelo-03",
+   "grupo": "cartao_amarelo",
+   "clima": "tenso",
+   "texto": "Tá advertido, uai. Amarelo."
+  },
+  {
+   "id": "cartao_vermelho-01",
+   "grupo": "cartao_vermelho",
+   "clima": "tenso",
+   "texto": "Vermelho! Tá expulso!"
+  },
+  {
+   "id": "cartao_vermelho-02",
+   "grupo": "cartao_vermelho",
+   "clima": "tenso",
+   "texto": "Segundo amarelo, e é vermelho. Vai mais cedo pro chuveiro!"
+  },
+  {
+   "id": "cartao_vermelho-03",
+   "grupo": "cartao_vermelho",
+   "clima": "tenso",
+   "texto": "Expulso de campo! O time fica com um a menos."
+  },
+  {
+   "id": "impedimento-01",
+   "grupo": "impedimento",
+   "clima": "normal",
+   "texto": "Bandeira levantada, impedimento."
+  },
+  {
+   "id": "impedimento-02",
+   "grupo": "impedimento",
+   "clima": "normal",
+   "texto": "Tava adiantado. Impedimento."
+  },
+  {
+   "id": "impedimento-03",
+   "grupo": "impedimento",
+   "clima": "normal",
+   "texto": "O bandeirinha marcou impedimento."
+  },
+  {
+   "id": "cabeceio-01",
+   "grupo": "cabeceio",
+   "clima": "animado",
+   "texto": "Subiu de cabeça!"
+  },
+  {
+   "id": "cabeceio-02",
+   "grupo": "cabeceio",
+   "clima": "animado",
+   "texto": "Cabeceou firme!"
+  },
+  {
+   "id": "cabeceio-03",
+   "grupo": "cabeceio",
+   "clima": "animado",
+   "texto": "Testou pro gol!"
+  },
+  {
+   "id": "acrescimo-01",
+   "grupo": "acrescimo",
+   "clima": "normal",
+   "texto": "Placa levantada: tem acréscimo."
+  },
+  {
+   "id": "acrescimo-02",
+   "grupo": "acrescimo",
+   "clima": "normal",
+   "texto": "O quarto árbitro mostra os minutos de acréscimo."
+  },
+  {
+   "id": "vantagem-01",
+   "grupo": "vantagem",
+   "clima": "normal",
+   "texto": "Deixa seguir, lei da vantagem!"
+  },
+  {
+   "id": "vantagem-02",
+   "grupo": "vantagem",
+   "clima": "normal",
+   "texto": "O juiz dá a vantagem, segue o jogo."
+  },
+  {
+   "id": "cobranca_falta-01",
+   "grupo": "cobranca_falta",
+   "clima": "tenso",
+   "texto": "Bola parada, perigo de gol."
+  },
+  {
+   "id": "cobranca_falta-02",
+   "grupo": "cobranca_falta",
+   "clima": "tenso",
+   "texto": "Ajeitou a bola, barreira formada... vai bater!"
   }
  ]
 }

@@ -78,6 +78,7 @@
     if (!hc) this.estadio(g, est, info);
     this.jogadores(g, info);
     this.gandulas(g, info);
+    this.arbitragem(g, info);
     this.bolaEsombra(g);
     this.atualizarArtes();
     this.montadoCom = (hc ? 'hc' : 'n') + (noite ? 'N' : 'D') + info.n + '|' + info.times[0].sigla;
@@ -673,7 +674,9 @@
     var pos = new T.Group(); pos.add(raizB); pos.add(marcador); pos.add(cartao); g.add(pos);
     var pe = hashTxt(j.nome) % 5 === 0 ? 'L' : 'R'; // um em cada cinco é canhoto
     return { g: pos, raiz: raizB, corpo: corpo, modelo: modelo, mixer: mixer, A: A, animado: true, rosto: rosto || { visible: false }, mRosto: mRosto,
-             coxa: ossos['UpperLeg' + pe], canela: ossos['LowerLeg' + pe], marcador: marcador, cartao: cartao, chave: '', goleiro: goleiro,
+             coxa: ossos['UpperLeg' + pe], canela: ossos['LowerLeg' + pe],
+             ossosBraco: { L: { braco: ossos.UpperArmL, antebraco: ossos.LowerArmL, mao: ossos.PalmL },
+                           R: { braco: ossos.UpperArmR, antebraco: ossos.LowerArmR, mao: ossos.PalmR } }, marcador: marcador, cartao: cartao, chave: '', goleiro: goleiro,
              visual: v, escala: escala, dir: t === 0 ? Math.PI / 2 : -Math.PI / 2, vel: 0, chute: 0, especial: null, mergulho: null, esperaPulo: 0 };
   };
 
@@ -865,6 +868,148 @@
     });
   };
 
+
+  // ===================== juiz e bandeirinhas =====================
+  // o simulador manda a posição deles no fim de cada quadro (ver EXTRAS no sim.js); jogo antigo não tem, e eles somem
+  function boneco3D(T, cores) {
+    var gg = new T.Group(), corpo = new T.Group(); gg.add(corpo);
+    var mCam = new T.MeshStandardMaterial({ color: cores.camisa, roughness: 0.6 });
+    var mDet = new T.MeshStandardMaterial({ color: cores.detalhe, roughness: 0.6 });
+    var mCal = new T.MeshStandardMaterial({ color: 0x0b0b0b, roughness: 0.8 });
+    var mPele = new T.MeshStandardMaterial({ color: cores.pele, roughness: 0.8 });
+    var pernas = [-1, 1].map(function (l) {
+      var q = new T.Group(); q.position.set(l * 0.11, 0.92, 0); corpo.add(q);
+      var coxa = new T.Mesh(new T.CylinderGeometry(0.085, 0.075, 0.45, 8), mCal); coxa.position.y = -0.22; q.add(coxa);
+      var jo = new T.Group(); jo.position.y = -0.45; q.add(jo);
+      var can = new T.Mesh(new T.CylinderGeometry(0.07, 0.055, 0.45, 8), mCal); can.position.y = -0.22; jo.add(can);
+      var pe = new T.Mesh(new T.BoxGeometry(0.1, 0.07, 0.24), mCal); pe.position.set(0, -0.45, 0.05); jo.add(pe);
+      coxa.castShadow = can.castShadow = true;
+      return { quadril: q, joelho: jo };
+    });
+    var tronco = new T.Mesh(new T.CylinderGeometry(0.21, 0.17, 0.62, 10), mCam); tronco.position.y = 1.22; tronco.castShadow = true; corpo.add(tronco);
+    var gola = new T.Mesh(new T.CylinderGeometry(0.1, 0.12, 0.06, 10), mDet); gola.position.y = 1.55; corpo.add(gola);
+    var cab = new T.Mesh(new T.SphereGeometry(0.13, 12, 10), mPele); cab.position.y = 1.7; cab.castShadow = true; corpo.add(cab);
+    var bracos = [-1, 1].map(function (l) {
+      var om = new T.Group(); om.position.set(l * 0.26, 1.48, 0); corpo.add(om);
+      var b = new T.Mesh(new T.CylinderGeometry(0.055, 0.05, 0.3, 6), mDet); b.position.y = -0.15; om.add(b);
+      var co = new T.Group(); co.position.y = -0.3; om.add(co);
+      var a = new T.Mesh(new T.CylinderGeometry(0.045, 0.04, 0.28, 6), mPele); a.position.y = -0.14; co.add(a);
+      var mao = new T.Group(); mao.position.y = -0.3; co.add(mao);
+      return { ombro: om, cotovelo: co, mao: mao, lado: l };
+    });
+    return { g: gg, corpo: corpo, pernas: pernas, bracos: bracos, fase: Math.random() * 6, x: 0, z: 0, vel: 0, dir: 0 };
+  }
+  Visao3D.prototype.arbitragem = function (g, info) {
+    var T = this.T, C = this.C, MW = C.w / 2, MH = C.h / 2, hc = this.hc;
+    this.oficiais = null;
+    if (!info.idxExtras || !info.extras) return; // jogo gravado antes do juiz
+    var ix = {}; info.extras.forEach(function (nome, i) { ix[nome] = info.idxExtras + i; });
+    var juiz = boneco3D(T, { camisa: hc ? 0xffffff : 0x111111, detalhe: hc ? 0xffffff : 0xfacc15, pele: 0xc68642 });
+    g.add(juiz.g);
+    // cartão na mão direita (aparece só quando o juiz mostra)
+    var mCart = new T.MeshBasicMaterial({ color: 0xfacc15, side: T.DoubleSide });
+    var cart = new T.Mesh(new T.PlaneGeometry(0.11, 0.16), mCart); cart.position.set(0, -0.06, 0.03); cart.visible = false;
+    juiz.bracos[1].mao.add(cart); juiz.cartao = cart; juiz.mCart = mCart;
+    // apito no pescoço
+    var ap = new T.Mesh(new T.SphereGeometry(0.03, 6, 6), new T.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.7, roughness: 0.3 }));
+    ap.position.set(0, 1.42, 0.17); juiz.corpo.add(ap);
+    var self = this, ass = [0, 1].map(function (k) {
+      var a = boneco3D(T, { camisa: hc ? 0xffffff : 0x111111, detalhe: hc ? 0xffffff : 0xfacc15, pele: k ? 0x8d5524 : 0xe0ac69 });
+      // bandeira quadriculada vermelha e amarela na mão direita
+      var cv = document.createElement('canvas'); cv.width = cv.height = 32; var x = cv.getContext('2d');
+      for (var a1 = 0; a1 < 4; a1++) for (var b1 = 0; b1 < 4; b1++) { x.fillStyle = (a1 + b1) % 2 ? '#facc15' : '#dc2626'; x.fillRect(a1 * 8, b1 * 8, 8, 8); }
+      var haste = new T.Mesh(new T.CylinderGeometry(0.012, 0.012, 0.6, 6), new T.MeshStandardMaterial({ color: 0x222222 }));
+      haste.position.y = -0.22; haste.rotation.x = 0;
+      var pano = new T.Mesh(new T.PlaneGeometry(0.34, 0.26), new T.MeshBasicMaterial({ map: self.texturaCanvas(cv), side: T.DoubleSide }));
+      pano.position.set(0, -0.38, 0.17); pano.rotation.y = Math.PI / 2;
+      var band = new T.Group(); band.add(haste); band.add(pano); a.bracos[1].mao.add(band); a.bandeira = band; a.pano = pano;
+      a.z = (k === 0 ? -1 : 1) * (MH + 1.1); a.g.position.set(0, 0, a.z);
+      g.add(a.g); return a;
+    });
+    this.oficiais = { ix: ix, juiz: juiz, ass: ass, cartaoAnt: 0, cabeceioAnt: -1 };
+  };
+  // pernas e braços de quem corre (juiz e bandeirinhas)
+  function andarOficial(O, dt, calmo) {
+    var v = O.vel, corre = Math.min(1, v / 6), A = calmo || v < 0.3 ? 0 : 0.2 + corre * 0.7;
+    O.fase += dt * (4 + v * 1.3);
+    var s = Math.sin(O.fase), c = Math.cos(O.fase);
+    O.pernas[0].quadril.rotation.x = -s * A; O.pernas[1].quadril.rotation.x = s * A;
+    O.pernas[0].joelho.rotation.x = Math.max(0, c) * A * 1.3; O.pernas[1].joelho.rotation.x = Math.max(0, -c) * A * 1.3;
+    O.corpo.position.y = calmo ? 0 : Math.abs(s) * 0.05 * corre;
+    O.bracos[0].ombro.rotation.x = s * A * 0.8; O.bracos[1].ombro.rotation.x = -s * A * 0.8;
+    O.bracos.forEach(function (b) { b.ombro.rotation.z = b.lado * 0.08; b.cotovelo.rotation.x = -0.3 - corre * 0.8; });
+  }
+  Visao3D.prototype.desenharOficiais = function (fA, fB, alfa, dt, calmo, bx, by) {
+    var O = this.oficiais; if (!O) return null;
+    var ix = O.ix, T = this.T, C = this.C, MW = C.w / 2, MH = C.h / 2;
+    if (fB.length <= ix.cabeceio) { O.juiz.g.visible = false; O.ass[0].g.visible = O.ass[1].g.visible = false; return null; }
+    var E = function (f, nome) { return f[ix[nome]]; };
+    fA = fA && fA.length > ix.cabeceio ? fA : fB;
+    // juiz: corre na diagonal, olha pra bola; mostra o cartão com o braço lá em cima
+    var J = O.juiz, x = lerp(E(fA, 'arbX'), E(fB, 'arbX'), alfa), z = lerp(E(fA, 'arbY'), E(fB, 'arbY'), alfa);
+    var v = Math.sqrt(Math.pow(E(fB, 'arbX') - E(fA, 'arbX'), 2) + Math.pow(E(fB, 'arbY') - E(fA, 'arbY'), 2)) * 10;
+    J.vel = lerp(J.vel, v, 1 - Math.exp(-dt * 8)); J.g.visible = true; J.g.position.set(x, 0, z);
+    var cartao = E(fB, 'cartao'), alvoDir = Math.atan2(bx - x, by - z);
+    var dd = alvoDir - J.dir; while (dd > Math.PI) dd -= Math.PI * 2; while (dd < -Math.PI) dd += Math.PI * 2; J.dir += dd * (1 - Math.exp(-dt * 6));
+    J.g.rotation.y = J.dir;
+    andarOficial(J, dt, calmo);
+    J.cartao.visible = cartao > 0;
+    if (cartao > 0) {
+      J.mCart.color.setHex(cartao === 2 ? 0xdc2626 : 0xfacc15);
+      var b = J.bracos[1]; b.ombro.rotation.x = -2.95; b.ombro.rotation.z = 0.05; b.cotovelo.rotation.x = 0;
+    }
+    // bandeirinhas: correm na linha do penúltimo zagueiro, de frente pro campo; bandeira pra cima no impedimento,
+    // apontada pro escanteio quando a bola sai pela linha de fundo
+    for (var k = 0; k < 2; k++) {
+      var A = O.ass[k], ax = lerp(E(fA, k ? 'ass1X' : 'ass0X'), E(fB, k ? 'ass1X' : 'ass0X'), alfa);
+      A.vel = lerp(A.vel, Math.abs(E(fB, k ? 'ass1X' : 'ass0X') - E(fA, k ? 'ass1X' : 'ass0X')) * 10, 1 - Math.exp(-dt * 8));
+      A.g.visible = true; A.g.position.set(ax, 0, A.z);
+      var band = E(fB, k ? 'bandeira1' : 'bandeira0'), frente = k === 0 ? 0 : Math.PI; // olha pro meio do campo
+      var lado = k === 0 ? 1 : -1, cantoX = lado * MW;
+      var alvoA = band === 2 ? Math.atan2(cantoX - ax, -A.z * 0.15) : frente;
+      var d2 = alvoA - A.dir; while (d2 > Math.PI) d2 -= Math.PI * 2; while (d2 < -Math.PI) d2 += Math.PI * 2;
+      A.dir += d2 * (1 - Math.exp(-dt * 6)); A.g.rotation.y = A.dir;
+      andarOficial(A, dt, calmo);
+      var br = A.bracos[1];
+      if (band === 1) { br.ombro.rotation.x = -3.0; br.ombro.rotation.z = 0; br.cotovelo.rotation.x = 0; }
+      else if (band === 2) { br.ombro.rotation.x = -1.2; br.ombro.rotation.z = 0; br.cotovelo.rotation.x = 0; }
+      else { br.ombro.rotation.x = Math.min(br.ombro.rotation.x, 0.1); }
+      A.pano.rotation.z = calmo ? 0 : Math.sin(this.tempo * 9 + k) * (band ? 0.35 : 0.08);
+    }
+    return { cartao: cartao, lateral: E(fB, 'lateral'), cabeceio: E(fB, 'cabeceio'), periodo: E(fB, 'periodo'), expulsos: E(fB, 'expulsos') };
+  };
+  // aponta um osso do boneco (braço) pra uma direção do mundo, por cima da animação
+  var _qa = null, _qb = null, _va = null, _vb = null, _vc = null;
+  function apontarOsso(T, osso, filho, dirMundo) {
+    if (!osso || !filho) return;
+    if (!_qa) { _qa = new T.Quaternion(); _qb = new T.Quaternion(); _va = new T.Vector3(); _vb = new T.Vector3(); _vc = new T.Vector3(); }
+    osso.updateWorldMatrix(true, true);
+    osso.getWorldPosition(_va); filho.getWorldPosition(_vb);
+    _vc.subVectors(_vb, _va); if (_vc.lengthSq() < 1e-8) return; _vc.normalize();
+    var R = _qb.setFromUnitVectors(_vc, dirMundo);
+    osso.parent.getWorldQuaternion(_qa);
+    var P = _qa.clone(), Pinv = _qa.clone().invert();
+    osso.quaternion.copy(Pinv.multiply(R).multiply(P).multiply(osso.quaternion));
+  }
+  // lateral: quem cobra segura a bola com as duas mãos acima da cabeça
+  Visao3D.prototype.poseLateral = function (J) {
+    var T = this.T;
+    if (!J.animado) {
+      J.bracos.forEach(function (b) { b.ombro.rotation.x = -2.75; b.ombro.rotation.z = -b.lado * 0.12; b.cotovelo.rotation.x = -0.9; });
+      J.cabeca.rotation.x = -0.15; return;
+    }
+    if (!J.ossosBraco) return;
+    J.raiz.updateMatrixWorld(true);
+    var frente = new T.Vector3(Math.sin(J.dir), 0, Math.cos(J.dir));
+    var cima = new T.Vector3(0, 1, 0).addScaledVector(frente, -0.25).normalize();   // braço pra cima, um pouco pra trás
+    var ante = new T.Vector3(0, 0.55, 0).addScaledVector(frente, -0.85).normalize(); // antebraço dobrado atrás da cabeça
+    ['L', 'R'].forEach(function (l) {
+      var o = J.ossosBraco[l]; if (!o) return;
+      apontarOsso(T, o.braco, o.antebraco, cima);
+      apontarOsso(T, o.antebraco, o.mao, ante);
+    });
+  };
+
   Visao3D.prototype.desenhar = function (fA, fB, alfa, dt) {
     if (!fB || !this.info) return;
     var T = this.T, n = this.info.n, C = this.C, MW = C.w / 2, MH = C.h / 2, esc = C.w / 105, pref = this.ctx.pref(), calmo = pref.menosMov;
@@ -873,6 +1018,14 @@
     var donoB = fB[4], carregador = donoB <= -2 ? -donoB - 2 : -1;
     if (this.jog[0] && this.jog[0].animado && fB !== this._ultimoFB) { this._ultimoFB = fB; this.lances(fA, fB, MW); }
     var bx = lerp(fA[1], fB[1], alfa), by = lerp(fA[2], fB[2], alfa), bz = lerp(fA[3], fB[3], alfa);
+    var ext = this.desenharOficiais(fA, fB, alfa, dt, calmo, bx, by);
+    this.extAtual = ext;
+    if (ext && ext.cabeceio !== this._cabAnt) { // quem cabeceou pula (o boneco novo toca o salto)
+      this._cabAnt = ext.cabeceio;
+      var Jh = ext.cabeceio >= 0 ? this.jog[ext.cabeceio] : null;
+      if (Jh && Jh.animado && !Jh.mergulho && !Jh.especial) { this.tocarUmaVez(Jh, 'cabeceio'); Jh.esperaPulo = 1.5; }
+      else if (Jh) Jh.pulo = 0.45;
+    }
     for (var i = 0; i < n * 2; i++) {
       var k = 5 + i * 2, J = this.jog[i];
       var x = lerp(fA[k], fB[k], alfa), y = lerp(fA[k + 1], fB[k + 1], alfa);
@@ -884,7 +1037,10 @@
       var dd = alvoDir - J.dir; while (dd > Math.PI) dd -= Math.PI * 2; while (dd < -Math.PI) dd += Math.PI * 2;
       J.dir += dd * (1 - Math.exp(-dt * 7));
       J.raiz.rotation.y = J.dir;
-      this.animar(J, dt, calmo, i === carregador, i === donoB);
+      var lateral = ext && ext.lateral === i && carregador !== i;
+      this.animar(J, dt, calmo, i === carregador && !lateral, i === donoB);
+      if (lateral) this.poseLateral(J);
+      if (!J.animado && J.pulo > 0) { J.pulo = Math.max(0, J.pulo - dt); J.corpo.position.y += Math.sin((1 - J.pulo / 0.45) * Math.PI) * 0.45; J.cabeca.rotation.x = -0.35; }
       if (i === 0 || i === n) { // goleiro: mergulha pro lado da bola e fica caído no canto um instante
         var est = fB[5 + n * 4 + (i === 0 ? 0 : 1)] || 0, lado = est > 0 ? 1 : est < 0 ? -1 : 0;
         var alvoRol = Math.abs(est) === 1 ? lado * 1.2 : Math.abs(est) === 2 ? lado * 1.45 : 0;
@@ -1012,7 +1168,7 @@
       pos.set(0, h, 0.01); alvo.set(0, 0, 0);
     } else if (modo === 'bola') {
       var dono = fB[4] >= 0 ? fB[4] : carregador, tm = dono >= 0 ? (dono < n ? 0 : 1) : -1;
-      var seg = fB[0] >= this.info.totalTicks / 2;
+      var ex3 = this.extAtual, seg = ex3 ? ex3.periodo >= 1 : fB[0] >= this.info.totalTicks / 2;
       var dir = tm < 0 ? (this.dirAnt || 1) : ((tm === 0 ? 1 : -1) * (seg ? -1 : 1));
       this.dirAnt = dir;
       pos.set(bx - dir * 13 * esc, 6.5 * Math.max(esc, 0.6), by * 0.85); alvo.set(bx + dir * 9 * esc, 0.8, by * 0.9);

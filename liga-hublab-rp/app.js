@@ -130,6 +130,7 @@
       var g = c.createGain(); g.gain.value = vol;
       s.connect(f); f.connect(g); g.connect(Som.mestre); s.start();
     },
+    apitoCurto: function () { if (!pref.sons || !Som.garantir()) return; Som.tom(2900, 0.16, 'square', 0.04); },
     apito: function () { if (!pref.sons || !Som.garantir()) return; Som.tom(2900, 0.22, 'square', 0.05); Som.tom(2900, 0.5, 'square', 0.05, 0, 0.3); },
     chute: function (pan) { if (!pref.sons || !Som.garantir()) return; Som.tom(110, 0.12, 'sine', 0.35, pan); },
     gol: function () {
@@ -298,6 +299,18 @@
       if (j.criado) { c.strokeStyle = '#fbbf24'; c.lineWidth = Math.max(3, raio * 0.25); c.beginPath(); c.arc(px, py, raio * 1.45, 0, Math.PI * 2); c.stroke(); }
       if (f[4] === i) { c.strokeStyle = hc ? '#fff' : '#ffffffcc'; c.setLineDash([4, 4]); c.lineWidth = 2; c.beginPath(); c.arc(px, py, raio * 1.9, 0, Math.PI * 2); c.stroke(); c.setLineDash([]); }
     }
+    var ex2 = Sim.lerExtras ? Sim.lerExtras(f, n) : null;
+    if (ex2) { // juiz (preto, com o cartão quando mostra) e bandeirinhas (amarelo, com a bandeira em pé no impedimento)
+      var rr = Math.max(4, raio * 0.5);
+      c.fillStyle = hc ? '#fff' : '#111'; c.strokeStyle = '#facc15'; c.lineWidth = 2;
+      c.beginPath(); c.arc(X(ex2.arbX), Y(ex2.arbY), rr, 0, Math.PI * 2); c.fill(); c.stroke();
+      if (ex2.cartao) { c.fillStyle = ex2.cartao === 2 ? '#dc2626' : '#facc15'; c.fillRect(X(ex2.arbX) + rr, Y(ex2.arbY) - rr * 2.6, rr * 1.1, rr * 1.6); }
+      [[ex2.ass0X, -(MH + 1), ex2.bandeira0], [ex2.ass1X, MH + 1, ex2.bandeira1]].forEach(function (a2) {
+        c.fillStyle = hc ? '#fff' : '#111'; c.strokeStyle = '#facc15';
+        c.beginPath(); c.arc(X(a2[0]), Y(a2[1]), rr, 0, Math.PI * 2); c.fill(); c.stroke();
+        if (a2[2]) { c.fillStyle = '#dc2626'; c.fillRect(X(a2[0]) + rr * 0.6, Y(a2[1]) - rr * (a2[2] === 1 ? 3 : 1.4), rr * 1.3, rr * 0.9); }
+      });
+    }
     var bz = f[3], br = Math.max(5, esc * 0.45) * (1 + bz * 0.12);
     if (bz > 0.2) { c.fillStyle = 'rgba(0,0,0,.35)'; c.beginPath(); c.arc(X(f[1]) + bz * esc * 0.3, Y(f[2]) + bz * esc * 0.3, br * 0.8, 0, Math.PI * 2); c.fill(); }
     c.fillStyle = hc ? '#fff' : '#fff'; c.strokeStyle = '#000'; c.lineWidth = Math.max(2, br * 0.3);
@@ -428,8 +441,10 @@
     var fala = narrar(ev);
     var li = document.createElement('li');
     li.className = 'p' + ev.prio;
-    var min = document.createElement('span'); min.className = 'min'; min.textContent = ev.min + "'";
-    li.appendChild(min); li.appendChild(document.createTextNode(' ' + fala + (ev.criado ? ' ★' : '')));
+    var min = document.createElement('span'); min.className = 'min'; min.textContent = (ev.minTexto || ev.min) + "'";
+    li.appendChild(min);
+    if (ev.tipo === 'cartao') { var ct = document.createElement('span'); ct.className = 'cartao-ico ' + (ev.cor === 'vermelho' ? 'verm' : 'amar'); ct.setAttribute('aria-hidden', 'true'); li.appendChild(ct); }
+    li.appendChild(document.createTextNode(' ' + fala + (ev.criado ? ' ★' : '')));
     var lista = $('lances'); lista.insertBefore(li, lista.firstChild);
     while (lista.children.length > 200) lista.removeChild(lista.lastChild);
     if (ev.tipo === 'gol') {
@@ -444,6 +459,7 @@
       app.pausaAte = agora() + app.intervaloSeg * 1000; $('tv-intervalo').hidden = false;
     }
     if ((ev.tipo === 'aviso_troca' || ev.tipo === 'substituicao') && !silencioso && app.info) mostrarTroca(ev);
+    if (ev.tipo === 'cartao' && !silencioso && app.info) mostrarCartao(ev);
     if ((ev.tipo === 'intervalo' || ev.tipo === 'fim') && !silencioso && app.modo === 'local') {
       var momento = ev.tipo === 'fim' ? 'fim' : 'intervalo';
       setTimeout(function () { abrirEntrevista(momento); }, ev.tipo === 'fim' ? 2500 : 1200);
@@ -473,6 +489,7 @@
     }
     if (ev.tipo === 'gol') Som.gol();
     else if (ev.tipo === 'inicio' || ev.tipo === 'intervalo' || ev.tipo === 'fim') Som.apito();
+    else if (ev.tipo === 'falta' || ev.tipo === 'cartao' || ev.tipo === 'impedimento' || ev.tipo === 'penalti') Som.apitoCurto();
     else if (ev.tipo === 'defesa' || ev.tipo === 'chute_fora' || ev.tipo === 'trave' || ev.tipo === 'espalmada') Som.chute(0);
     if (ev.tipo === 'fim') aoTerminar();
   }
@@ -512,22 +529,35 @@
 
   // ===================== placar, situação e descrição do campo =====================
   function tickAtual() { return app.fB ? app.fB[0] : 0; }
+  // o jogo novo manda no fim de cada quadro o relógio de verdade, o tempo (1º, 2º, fim) e o acréscimo; o antigo não
+  function extras(f) {
+    f = f || app.fB;
+    if (!f || !app.info || !Sim || !Sim.lerExtras) return null;
+    try { return Sim.lerExtras(f, app.info.n); } catch (e) { return null; }
+  }
   function relogioDe(tick) {
+    var ex = app.fB && app.fB[0] === tick ? extras() : null;
+    if (ex) return Sim.textoRelogio(ex.segJogo);
     var tot = app.info ? app.info.totalTicks : 6000, seg = Math.floor(Math.min(tick, tot) / tot * 5400);
     var mm = Math.floor(seg / 60), ss = seg % 60;
     return (mm < 10 ? '0' : '') + mm + ':' + (ss < 10 ? '0' : '') + ss;
   }
+  function jogoAcabou() { var ex = extras(); return app.fimAnunciado || (ex ? ex.periodo >= 2 : tickAtual() >= app.info.totalTicks); }
+  function segundoTempo() { var ex = extras(); return ex ? ex.periodo >= 1 : (app.info && tickAtual() >= app.info.totalTicks / 2); }
+  function acrescimoTexto() { var ex = extras(); return ex && ex.acrescimo > 0 && ex.periodo < 2 ? '+' + ex.acrescimo : ''; }
   function atualizarPlacar() {
     if (!app.info) return;
     $('gols-casa').textContent = app.placar[0]; $('gols-fora').textContent = app.placar[1];
-    var tk = tickAtual(), tot = app.info.totalTicks;
+    var tk = tickAtual(), acabou = jogoAcabou(), acr = acrescimoTexto();
     $('relogio').textContent = relogioDe(tk);
-    var fase = app.fimAnunciado || tk >= tot ? 'Fim de jogo' : (!app.comecou ? 'Antes do jogo' : (tk >= tot / 2 ? '2º tempo' : '1º tempo'));
+    var fase = acabou ? 'Fim de jogo' : (!app.comecou ? 'Antes do jogo' : (segundoTempo() ? '2º tempo' : '1º tempo'));
+    if (acr && !acabou) fase += ' • acréscimo ' + acr;
     if (app.modo === 'aovivo') fase += ' • ao vivo';
     if (app.modo === 'replay') fase = 'Replay';
     $('fase').textContent = fase;
     $('tv-gols').textContent = app.placar[0] + ' - ' + app.placar[1];
-    $('tv-relogio').textContent = app.fimAnunciado || tk >= tot ? 'FIM' : (app.pausaAte > agora() ? 'INT' : relogioDe(tk));
+    $('tv-relogio').textContent = acabou ? 'FIM' : (app.pausaAte > agora() ? 'INT' : relogioDe(tk));
+    var ta = $('tv-acrescimo'); if (ta) { var mostra = acr && !acabou && app.pausaAte <= agora(); ta.hidden = !mostra; if (mostra) ta.textContent = acr; }
   }
   function escudoUrl(T) {
     var V = window.LigaVisual; if (!V || !V.desenharEscudo) return '';
@@ -548,12 +578,12 @@
   }
   function placarTelao() {
     if (!app.info) return { texto: '', sub: '' };
-    var T = app.info.times, tk = tickAtual(), tot = app.info.totalTicks;
-    var sub = app.fimAnunciado || tk >= tot ? 'FIM DE JOGO' : (app.pausaAte > agora() ? 'INTERVALO' : (!app.comecou ? 'ANTES DO JOGO' : relogioDe(tk)));
+    var T = app.info.times, tk = tickAtual(), acr = acrescimoTexto();
+    var sub = jogoAcabou() ? 'FIM DE JOGO' : (app.pausaAte > agora() ? 'INTERVALO' : (!app.comecou ? 'ANTES DO JOGO' : relogioDe(tk) + (acr ? ' ' + acr : '')));
     return { texto: (T[0].sigla || 'CAS') + ' ' + app.placar[0] + ' x ' + app.placar[1] + ' ' + (T[1].sigla || 'FOR'), sub: sub };
   }
   function direcaoAtaque(t) { // lado do gol que o time ataca agora (+1 direita, -1 esquerda)
-    var seg = app.info && tickAtual() >= app.info.totalTicks / 2;
+    var seg = segundoTempo();
     return (t === 0 ? 1 : -1) * (seg ? -1 : 1);
   }
   function atualizarNotas() {
@@ -570,12 +600,13 @@
     if (!app.info || !app.fB) return '';
     if (app.modo === 'local' && app.partida) return app.partida.situacao();
     var f = app.fB, info = app.info, n = info.n, C = info.campo, MW = C.w / 2, tk = f[0];
-    var min = Math.min(90, Math.floor(tk / info.totalTicks * 90) + 1);
-    var base = min + ' minutos. ' + placarTexto() + '. ';
+    var ex = extras(f), min = ex ? Math.max(1, Math.floor(ex.segJogo / 60) + 1) : Math.min(90, Math.floor(tk / info.totalTicks * 90) + 1);
+    var minTxt = ex && ex.periodo === 0 && min > 45 ? '45 mais ' + (min - 45) : (ex && min > 90 ? '90 mais ' + (min - 90) : String(min));
+    var base = minTxt + ' minutos. ' + placarTexto() + '. ';
     var dono = f[4];
     if (dono < 0) return base + 'Bola sem dono.';
     var t = dono < n ? 0 : 1, j = info.times[t].escalacao[dono % n];
-    var dir = (t === 0 ? 1 : -1) * (tk >= info.totalTicks / 2 ? -1 : 1), x = f[5 + dono * 2] * dir;
+    var dir = direcaoAtaque(t), x = f[5 + dono * 2] * dir;
     var zona = x < -MW / 3 ? 'no campo de defesa' : (x < MW / 3 ? 'no meio-campo' : 'no ataque');
     return base + j.nome + ', do ' + info.times[t].nome + ', está com a bola ' + zona + '.';
   }
@@ -598,6 +629,7 @@
     }
     if (app.entrevista) tickEntrevista();
     if (app.subAte && agora() > app.subAte) { app.subAte = 0; $('tv-sub').hidden = true; }
+    if (app.cartaoAte && agora() > app.cartaoAte) { app.cartaoAte = 0; if ($('tv-cartao')) $('tv-cartao').hidden = true; }
     if (app.modo === 'local' && app.rodando && app.partida && !(app.pausaAte > 0) && !app.entrevista) {
       app.acum += dt * 10 * app.vel;
       var guarda = 0;
@@ -779,6 +811,15 @@
     T.escalacao.concat(T.reservas).forEach(function (j) { if (!r && j.nome === nome) r = j; });
     return r;
   }
+  // cartão na tela, como na TV: cor, time, número e nome (some em 5 s)
+  function mostrarCartao(ev) {
+    var T = app.info.times[ev.time], box = $('tv-cartao'); if (!T || !box) return;
+    var j = jogadorPorNome(ev.time, ev.nome);
+    box.className = 'tv-cartao ' + (ev.cor === 'vermelho' ? 'verm' : 'amar');
+    $('tv-cartao-tipo').textContent = (ev.cor === 'vermelho' ? (ev.segundo ? 'SEGUNDO AMARELO • EXPULSO' : 'CARTÃO VERMELHO') : 'CARTÃO AMARELO') + ' • ' + (T.sigla || T.nome);
+    $('tv-cartao-nome').textContent = (j && j.numero ? j.numero + ' ' : '') + ev.nome;
+    box.hidden = false; app.cartaoAte = agora() + 5000;
+  }
   function mostrarTroca(ev) {
     var T = app.info.times[ev.time]; if (!T) return;
     var saiNome = ev.tipo === 'aviso_troca' ? ev.nome : ev.outro, entraNome = ev.tipo === 'aviso_troca' ? ev.outro : ev.nome;
@@ -936,7 +977,7 @@
     var k = e.key;
     if (k === ' ' || k === 'Spacebar') { if (tag === 'button' || tag === 'a' || tag === 'summary') return; e.preventDefault(); alternarPlay(); }
     else if (k === 'p' || k === 'P') falarSituacao();
-    else if (k === 'l' || k === 'L') { $('lances').focus(); }
+    else if (k === 'l' || k === 'L') { Abas.mostrar('aba-lances'); $('lances').focus(); }
     else if (k === 'n' || k === 'N') $('btn-voz').click();
     else if (k === 'b' || k === 'B') { Som.garantir(); mudarPref('bolaSonora', !pref.bolaSonora, pref.bolaSonora ? 'Som da bola desligado.' : 'Som da bola ligado.'); }
     else if (k === 'v' || k === 'V') { if (app.v3d) $('btn-visao').click(); else anunciar('A visão 3D não carregou. Seguimos nas bolinhas.', false); }
@@ -1175,7 +1216,7 @@
     if (a.href && a.href.indexOf('blob:') === 0) URL.revokeObjectURL(a.href);
     a.href = URL.createObjectURL(blob); a.download = nome; a.textContent = 'Baixar ' + nome;
     $('txt-legenda').value = legendaSugerida(); $('txt-alt').value = altSugerido(tipo);
-    $('saida-export').hidden = false; $('painel-export').open = true;
+    $('saida-export').hidden = false; $('painel-export').open = true; Abas.mostrar('aba-export');
     setStatus('status-export', 'Pronto: ' + nome + '. Use o botão Baixar logo abaixo.', 'ok');
     anunciar('Arquivo pronto pra baixar.', true);
   }
@@ -1288,8 +1329,45 @@
     $('tela3d').setAttribute('aria-label', app.v3d ? 'Campo em 3D. ' + (app.info ? situacao() : '') : 'O 3D não abriu neste aparelho.');
     aplicarPref();
   }
+  // ===================== abas ao lado do jogo (a página não rola; cada aba rola por dentro) =====================
+  var Abas = {
+    lista: function () { return [].slice.call(document.querySelectorAll('.abas [role=tab]')).filter(function (b) { return !b.hidden && getComputedStyle(b).display !== 'none'; }); },
+    mostrar: function (id, focar) {
+      var alvo = document.getElementById(id); if (!alvo) return;
+      [].forEach.call(document.querySelectorAll('.abas [role=tab]'), function (b) {
+        var sel = b.getAttribute('aria-controls') === id;
+        b.setAttribute('aria-selected', sel ? 'true' : 'false'); b.tabIndex = sel ? 0 : -1;
+        var pn = document.getElementById(b.getAttribute('aria-controls')); if (pn) pn.hidden = !sel;
+        if (sel && focar) b.focus();
+      });
+      try { localStorage.setItem('ligaHubLab.aba' + (document.body.classList.contains('modo-tv') ? 'TV' : ''), id); } catch (e) { /* tudo bem */ }
+    },
+    liberar: function (id) { var b = document.querySelector('.abas [aria-controls="' + id + '"]'); if (b) b.hidden = false; },
+    iniciar: function () {
+      var tv = document.body.classList.contains('modo-tv');
+      [].forEach.call(document.querySelectorAll('.aba-painel > details'), function (d) { // dentro da aba, cada painel fica aberto
+        d.open = true; var s = d.querySelector('summary');
+        if (s) { s.tabIndex = -1; s.addEventListener('click', function (e) { e.preventDefault(); }); }
+      });
+      [].forEach.call(document.querySelectorAll('.abas [role=tab]'), function (b) {
+        b.addEventListener('click', function () { Abas.mostrar(b.getAttribute('aria-controls')); });
+        b.addEventListener('keydown', function (e) {
+          var l = Abas.lista(), i = l.indexOf(b), j = -1;
+          if (e.key === 'ArrowRight' || e.key === 'ArrowDown') j = (i + 1) % l.length;
+          else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') j = (i - 1 + l.length) % l.length;
+          else if (e.key === 'Home') j = 0; else if (e.key === 'End') j = l.length - 1;
+          if (j >= 0) { e.preventDefault(); Abas.mostrar(l[j].getAttribute('aria-controls'), true); }
+        });
+      });
+      var salva = null; try { salva = localStorage.getItem('ligaHubLab.aba' + (tv ? 'TV' : '')); } catch (e) { salva = null; }
+      var b0 = salva && document.querySelector('.abas [aria-controls="' + salva + '"]');
+      Abas.mostrar(b0 && !b0.hidden && (!tv || b0.hasAttribute('data-tv')) ? salva : 'aba-lances');
+    }
+  };
+  window.LigaAbas = Abas;
   function iniciar() {
     if (params.get('tv') === '1') document.body.classList.add('modo-tv'); // só o jogo, sem botões (link pra quem quer só assistir)
+    Abas.iniciar();
     preencherSelects();
     app.v2d = new Visao2D($('tela2d'));
     app.extras = lerExtrasGuardados().map(normalizarExtra).filter(Boolean);
