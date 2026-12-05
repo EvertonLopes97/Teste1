@@ -71,12 +71,12 @@ function Contas(arq) {
 
 // ---------- quem pode chamar cada ação ----------
 // TIME: o 1º argumento é a sigla do time que age; PESSOA: o 1º argumento é a pessoa (o servidor põe a do código)
-const TIME = ['escalar', 'mudarTatica', 'treinar', 'treinarJogador', 'treinarPosicao', 'peneira', 'promoverBase', 'dispensarBase',
+const TIME = ['escalar', 'mudarTatica', 'treinar', 'passarFicha', 'definirFuncao', 'peneira', 'promoverBase', 'dispensarBase',
   'darVitamina', 'comprarLivre', 'venderParaLiga', 'anunciar', 'comprarAnunciado', 'fazerProposta', 'melhorarProposta',
   'cancelarProposta', 'responderProposta', 'renovarContrato', 'responderEntrada', 'melhorarEstadio', 'personalizarEstadio',
-  'editarClube', 'editarIdentidade', 'editarTreinador'];
-const PESSOA = ['editarJogador', 'responderComoJogador', 'pedirEntrada', 'treinarMeuJogador'];
-const ESPECIAIS = ['criarMeuJogador', 'substituirTime', 'passarTime', 'simularJogo'];
+  'editarClube', 'editarIdentidade', 'editarTreinador', 'mudarNumero', 'cancelarNumero', 'rescindir'];
+const PESSOA = ['editarJogador', 'responderComoJogador', 'pedirEntrada', 'treinarMeuJogador', 'responderNumero'];
+const ESPECIAIS = ['criarMeuJogador', 'substituirTime', 'passarTime', 'simularJogo', 'configurarLiga'];
 const ACOES = TIME.concat(PESSOA, ESPECIAIS);
 
 function LigaServidor(op) {
@@ -113,6 +113,7 @@ function LigaServidor(op) {
       return null;
     }
     if (fn === 'simularJogo') return quem.admin ? null : 'Só quem organiza a liga simula jogo.';
+    if (fn === 'configurarLiga') return quem.admin ? null : 'Só quem organiza a liga mexe nos ajustes dela.';
     return 'Essa ação não existe.';
   }
 

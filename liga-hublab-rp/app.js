@@ -459,7 +459,9 @@
     if (silencioso) return;
     if (deveAnunciar(ev.prio)) anunciar(fala, ev.prio >= 3);
     if (ev.tipo === 'passe') { // narração de passe só no modo "todos" e sem atropelar (1 a cada ~4 s)
-      if (pref.anuncios === 'todos' && agora() - app.ultimaVozPasse > 4000) { app.ultimaVozPasse = agora(); Voz.falar(fala, 1); }
+      var gp = window.LigaVozGravada ? window.LigaVozGravada.grupos(ev, app.info && app.info.times) : [];
+      if (gp.length && agora() - app.ultimaVozPasse > 6000) { app.ultimaVozPasse = agora(); vozGravada(gp, ev.k, 1); } // fala gravada de passe: enfeite, só com o narrador livre
+      else if (pref.anuncios === 'todos' && agora() - app.ultimaVozPasse > 4000) { app.ultimaVozPasse = agora(); Voz.falar(fala, 1); }
     } else if (!vozGravada(window.LigaVozGravada ? window.LigaVozGravada.grupos(ev, app.info && app.info.times) : [], ev.k, ev.tipo === 'gol' || ev.tipo === 'inicio' || ev.tipo === 'fim' ? 3 : ev.prio)) Voz.falar(fala, ev.prio);
     var marco = Math.floor(ev.min / 15) * 15;
     if (marco > 0 && marco !== 45 && marco < 90 && marco > app.minutoPatro && window.LigaNarrador) {
@@ -1238,6 +1240,7 @@
     app.servidor = base.toString();
     setStatus('status-vivo', 'Conectando…', '');
     var es = app.es = new EventSource(new URL('ao-vivo', base));
+    if (window.LigaChatVivo) window.LigaChatVivo.ligar(es, app.servidor); // quem está vendo + comentários (aovivo-chat.js)
     es.addEventListener('init', function (e) {
       var d = JSON.parse(e.data);
       app.modo = 'aovivo'; app.partida = null; app.info = d.info; app.placar = d.placar || [0, 0];
@@ -1286,6 +1289,7 @@
     aplicarPref();
   }
   function iniciar() {
+    if (params.get('tv') === '1') document.body.classList.add('modo-tv'); // só o jogo, sem botões (link pra quem quer só assistir)
     preencherSelects();
     app.v2d = new Visao2D($('tela2d'));
     app.extras = lerExtrasGuardados().map(normalizarExtra).filter(Boolean);
@@ -1316,6 +1320,7 @@
         setStatus('status-vivo', 'Partida gravada carregada: é o mesmo jogo, lance por lance.', 'ok');
       } else if (!(params.get('ligaJogo') && abrirJogoDaLiga(params.get('ligaJogo')))) novoJogo();
       if (params.get('aovivo')) conectar(params.get('aovivo'));
+      else if (params.get('tv') === '1' && /^https?:$/.test(location.protocol)) conectar('./');
       if (params.get('autoplay') === '1') alternarPlay();
     });
     if (window.THREE) iniciar3D(); else window.addEventListener('three-pronto', iniciar3D);

@@ -127,6 +127,18 @@
   .tab-stats { width: 100%; border-collapse: collapse; margin-bottom: .8rem; }
   .tab-stats caption { text-align: left; font-weight: 700; margin-bottom: .3rem; }
   @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
+  /* modo TV (index.html?tv=1, ou /assistir no servidor): só o jogo, o placar, os lances e o chat */
+  body.modo-tv header.topo, body.modo-tv .paineis, body.modo-tv .grupo-botoes, body.modo-tv .painel-notas, body.modo-tv .lances-caixa .ajuda { display: none !important; }
+  body.modo-tv main { max-width: none; grid-template-columns: minmax(0, 3fr) minmax(17rem, 1fr); align-items: start; }
+  body.modo-tv .lances-caixa .lances { max-height: 22vh; overflow: auto; }
+  @media (max-width: 900px) { body.modo-tv main { grid-template-columns: 1fr; } }
+  .chat-vivo { background: var(--painel, #1e293b); border: 1px solid var(--borda, #475569); border-radius: .6rem; padding: .6rem .8rem; margin-top: .8rem; display: flex; flex-direction: column; gap: .4rem; }
+  .chat-vivo h2 { margin: 0; font-size: 1.05em; }
+  .chat-vivo .publico { font-weight: 700; }
+  .chat-vivo .nomes { font-size: .85em; opacity: .85; }
+  .chat-vivo ol { list-style: none; margin: 0; padding: 0; max-height: 40vh; overflow: auto; display: flex; flex-direction: column; gap: .25rem; }
+  .chat-vivo li b { margin-right: .3rem; } .chat-vivo li.adm b { color: #fbbf24; }
+  .chat-vivo form { display: flex; gap: .4rem; } .chat-vivo input { flex: 1; min-height: 44px; }
 </style>
 <script type="importmap">
   { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
@@ -397,6 +409,7 @@
   </div>
 </main>
 
+<script src="aovivo-chat.js"></script>
 <div id="anuncio-polido" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 <div id="anuncio-urgente" class="sr-only" aria-live="assertive" aria-atomic="true"></div>
 

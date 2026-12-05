@@ -279,7 +279,55 @@ function aoVivo(req, res) {
   clientes.add(res);
   if (partida) enviar(res, 'init', pacoteInit());
   if (emIntervalo) enviar(res, 'intervalo-entre-jogos', infoIntervalo());
-  req.on('close', () => clientes.delete(res));
+  enviar(res, 'chat-historico', chat.slice(-50));
+  avisarPublico();
+  req.on('close', () => { clientes.delete(res); avisarPublico(); });
+}
+
+// ---------------- quem está assistindo e chat do jogo ----------------
+// Assistir não precisa de nada. Comentar precisa do código da liga (o mesmo do painel).
+// Os nomes que aparecem são só de quem tem código e avisou que está vendo (POST /presenca a cada ~30 s).
+const presentes = new Map(); // pessoa -> último aviso (ms)
+const chat = []; let chatSeq = 0;
+const ultimoComentario = new Map();
+let timerPublico = null;
+function nomesPresentes() {
+  const agora = Date.now();
+  for (const [k, t] of presentes) if (agora - t > 70000) presentes.delete(k);
+  return [...presentes.keys()].sort().slice(0, 50);
+}
+function avisarPublico() { // junta vários avisos seguidos num só
+  if (timerPublico) return;
+  timerPublico = setTimeout(() => { timerPublico = null; espalhar('publico', { assistindo: clientes.size, nomes: nomesPresentes() }); }, 1000);
+}
+setInterval(avisarPublico, 30000).unref();
+function textoLimpo(t) { return String(t || '').replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200); }
+async function chatPost(req, res, ip) {
+  if (!podeIP(ip, 30, 60000)) return responder(res, 429, { erro: 'calma, muitas mensagens' });
+  const quem = quemDoPedido(req);
+  if (!quem) return responder(res, 401, { erro: 'Pra comentar, entre com o seu código da liga.' });
+  let c; try { c = await lerCorpo(req, 2048); } catch (e) { return responder(res, 400, { erro: e.message }); }
+  if (c.apagar !== undefined) { // só quem organiza a liga apaga
+    if (!quem.admin) return responder(res, 403, { erro: 'Só quem organiza a liga apaga mensagem.' });
+    const i = chat.findIndex(m => m.id === Number(c.apagar)); if (i < 0) return responder(res, 404, { erro: 'Mensagem não encontrada.' });
+    chat.splice(i, 1); espalhar('chat-apagar', { id: Number(c.apagar) }); return responder(res, 200, { ok: true });
+  }
+  const texto = textoLimpo(c.texto); if (!texto) return responder(res, 400, { erro: 'Mensagem vazia.' });
+  const agora = Date.now(), ult = ultimoComentario.get(quem.pessoa) || 0;
+  if (agora - ult < 3000) return responder(res, 429, { erro: 'Espera uns segundinhos entre uma mensagem e outra.' });
+  ultimoComentario.set(quem.pessoa, agora); presentes.set(quem.pessoa, agora);
+  const m = { id: ++chatSeq, quem: quem.pessoa, texto, quando: new Date(agora).toISOString(), admin: quem.admin };
+  chat.push(m); if (chat.length > 200) chat.splice(0, chat.length - 200);
+  espalhar('chat', m); avisarPublico();
+  responder(res, 201, { ok: true });
+}
+function presenca(req, res, ip) {
+  if (!podeIP(ip, 20, 60000)) return responder(res, 429, { erro: 'muitos pedidos' });
+  const quem = quemDoPedido(req);
+  if (!quem) return responder(res, 401, { erro: 'Código inválido.' });
+  const novo = !presentes.has(quem.pessoa); presentes.set(quem.pessoa, Date.now());
+  if (novo) avisarPublico();
+  responder(res, 200, { ok: true, pessoa: quem.pessoa, admin: quem.admin });
 }
 setInterval(() => { for (const res of clientes) { try { res.write(': ping\n\n'); } catch (e) { clientes.delete(res); } } }, 15000).unref();
 
@@ -376,6 +424,9 @@ const servidor = http.createServer((req, res) => {
       intervalo: emIntervalo ? infoIntervalo() : null,
     }, CORS);
   }
+  if (req.method === 'GET' && (p === '/assistir' || p === '/assistir/')) { res.writeHead(302, { Location: '/index.html?tv=1&aovivo=/' }); return res.end(); }
+  if (req.method === 'POST' && p === '/chat') return chatPost(req, res, ip).catch(e => responder(res, 500, { erro: 'falhou' }));
+  if (req.method === 'POST' && p === '/presenca') return presenca(req, res, ip);
   if (req.method === 'GET' && p === '/liga/info') return responder(res, 200, { modo: 'servidor', versao: LIGA.versao(), automatico: LIGA_AUTO });
   if (req.method === 'GET' && p === '/liga') return ligaGet(req, res, ip);
   if (req.method === 'POST' && p === '/liga/acao') return ligaAcao(req, res, ip).catch(e => responder(res, 500, { erro: 'falhou' }));

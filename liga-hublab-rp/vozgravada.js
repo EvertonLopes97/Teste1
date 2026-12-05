@@ -1,6 +1,7 @@
 /*
  * Liga HubLab RP: toca as falas do narrador gravadas com a voz do Everton no VoiceStudio.
- * As falas ficam em audio/narracao/ e a lista em audio/narracao/manifesto.js (os dois criados por GERAR-NARRACAO.bat).
+ * As falas ficam em audio/narracao/ e a lista em audio/narracao/manifesto.js: gravadas por ele em gravar-narracao.html
+ * (o jeito principal) ou geradas por GERAR-NARRACAO.bat.
  * Sem manifesto, nada acontece e o jogo usa a voz do aparelho como antes.
  */
 (function (raiz, fabrica) {
@@ -31,7 +32,8 @@
         if (ev.grupoFala && ev.grupoFala !== 'gol_abre' && ev.grupoFala !== 'gol_amplia') g.push(ev.grupoFala);
         else if (ev.grupoFala === 'gol_abre' && !tem('gol_time:' + sig)) g.push('gol_abre');
         return g;
-      case 'escanteio': return tem('escanteio_time:' + sig) ? ['escanteio_time:' + sig] : [];
+      case 'escanteio': return tem('escanteio_time:' + sig) ? ['escanteio_time:' + sig] : tem('escanteio') ? ['escanteio'] : [];
+      case 'passe': case 'arrancada': case 'lateral': case 'tiro_de_meta': return tem(ev.tipo) ? [ev.tipo] : [];
       case 'penalti': return [tem('penalti_time:' + sig) ? 'penalti_time:' + sig : 'penalti'];
       case 'fim':
         var p = ev.placar || [0, 0];

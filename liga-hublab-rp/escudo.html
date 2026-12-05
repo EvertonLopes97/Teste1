@@ -52,6 +52,17 @@
   .galeria canvas { width: 64px; height: 64px; }
   .dica { color: var(--texto2); font-size: .9em; margin: .3rem 0; }
   [hidden] { display: none !important; }
+  /* a prévia fica parada na tela enquanto você desce pelas opções */
+  #sec-previa { position: sticky; top: .5rem; z-index: 3; }
+  @media (max-width: 900px) {
+    main > div { display: contents; }
+    #sec-previa { order: -1; top: 0; padding: .4rem .6rem; box-shadow: 0 6px 14px rgba(0,0,0,.45); }
+    #sec-previa h2, #sec-previa h3, #sec-previa .previa:nth-of-type(2), #sec-previa .dica { display: none; }
+    #grande { width: 132px; height: 132px; }
+    #sec-previa .previa { justify-content: center; }
+    #sec-previa figcaption { display: none; }
+    #sec-galeria { margin-top: 0 !important; }
+  }
 </style>
 </head>
 <body>
@@ -142,7 +153,7 @@
   </div>
 
   <div>
-    <section aria-labelledby="t-previa">
+    <section aria-labelledby="t-previa" id="sec-previa">
       <h2 id="t-previa">Como fica</h2>
       <div class="previa">
         <figure><canvas id="grande" width="256" height="256" class="xadrez" role="img" aria-label="Prévia do escudo."></canvas><figcaption>Tamanho cheio</figcaption></figure>
@@ -156,7 +167,7 @@
       <p class="dica" id="desc-escudo" aria-live="polite"></p>
     </section>
 
-    <section aria-labelledby="t-galeria" style="margin-top:1rem">
+    <section aria-labelledby="t-galeria" id="sec-galeria" style="margin-top:1rem">
       <h2 id="t-galeria">Escudos da liga</h2>
       <p class="dica">Toque num time pra editar o escudo dele.</p>
       <div class="galeria" id="galeria"></div>

@@ -196,4 +196,34 @@ teste('jogador RP treina sozinho (livre ou no time) e regra de time fora da liga
   assert.ok(!G.checarRegraTime(LG, { dono: 'Bia', jogadores: semAutorizacao }).ok);
 });
 
+teste('entrada no time: treinador aprova, sem treinador entra na hora, limite de 30 e rescisão', () => {
+  const l = L.criarLiga({}), [A, B] = l.ordem, cA = l.clubes[A], cB = l.clubes[B];
+  cA.dono = 'Treinador';
+  // time com treinador: vira pedido
+  let r = L.criarMeuJogador(l, { dono: 'Ana', nome: 'Ana Gol', pos: 'ATA', consentimento: true, clube: A });
+  assert.ok(r.entrada.esperando);
+  assert.strictEqual(L.pendenciasDe(l, 'Treinador', [A]).entradas.length, 1);
+  // elenco cheio: o treinador tem que escolher quem sai
+  while (cA.elenco.length < L.LIMITE_ELENCO) cA.elenco.push(Object.assign({}, cA.elenco[0], { id: 'extra' + cA.elenco.length, numero: 0 }));
+  const ped = r.entrada.pedido;
+  assert.strictEqual(L.responderEntrada(l, A, ped.id, true).ok, false);
+  const sai = cA.elenco[5];
+  r = L.responderEntrada(l, A, ped.id, true, sai.id);
+  assert.ok(r.entrou); assert.strictEqual(cA.elenco.length, L.LIMITE_ELENCO);
+  assert.ok(l.livres.some(j => j.id === sai.id), 'quem saiu fica sem clube');
+  // sem treinador e cheio: entra no lugar do gerado mais fraco da posição
+  while (cB.elenco.length < L.LIMITE_ELENCO) cB.elenco.push(Object.assign({}, cB.elenco[0], { id: 'extraB' + cB.elenco.length, numero: 0 }));
+  r = L.criarMeuJogador(l, { dono: 'Bia', nome: 'Bia Zaga', pos: 'ZAG', consentimento: true, clube: B });
+  assert.ok(r.entrada.entrou); assert.ok(r.entrada.saiu); assert.strictEqual(cB.elenco.length, L.LIMITE_ELENCO);
+  // no lugar de um gerado escolhido: herda o lugar de titular
+  const C = l.ordem[2], cC = l.clubes[C];
+  const alvo = cC.elenco.find(j => !j.criado && j.pos === 'MEI');
+  r = L.criarMeuJogador(l, { dono: 'Caio', nome: 'Caio Meia', pos: 'MEI', consentimento: true, clube: C, noLugarDe: alvo.id });
+  assert.ok(r.entrada.entrou); assert.ok(!cC.elenco.some(j => j.id === alvo.id));
+  // rescisão: vai pra livres; não deixa o elenco com menos de 16
+  const x = cC.elenco[2]; assert.ok(L.rescindir(l, C, x.id).ok); assert.ok(l.livres.some(j => j.id === x.id));
+  while (cC.elenco.length > 16) L.rescindir(l, C, cC.elenco[0].id);
+  assert.strictEqual(L.rescindir(l, C, cC.elenco[0].id).ok, false);
+});
+
 console.log('\n' + ok + ' testes passaram.');

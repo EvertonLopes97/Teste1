@@ -331,3 +331,21 @@ Pelo terminal é a mesma coisa: `node servidor/contas.js nova "Everton" --admin`
 **Onde fica:** `servidor/dados-servidor/liga.json` (a liga) e `contas.json` (nome e código embaralhado; o código em si não fica salvo). A pasta não vai pro Git e o site não mostra ela.
 
 **Abrir pros amigos pela internet** é outro passo (HOST=0.0.0.0 atrás de https, no servidor do bot) e só acontece quando o Everton liberar.
+
+## Painel enxuto, ao vivo e estúdio de narração (05/12, tarde)
+- **Entrada passo a passo:** 1) nome e @; 2) seguir o @detto.galo (e a página da liga, se tiver) pelos links e marcar "Já sigo"; 3) escolher como entra: só meu jogador, tenho time ou só assistir. Conferir se a pessoa segue de verdade precisa da API da Meta, que não está ligada; por isso é o "Já sigo".
+- **Painel por perfil:** quem entra só com o jogador vê Início, Meu jogador e Jogos; quem tem time vê Escalação, Treino, Mercado, Clube, Estádio e Dono; quem só assiste vê Início e Jogos. **Gestão da liga** aparece só pra quem organiza (o primeiro nome que entra na liga deste aparelho, ou o admin no servidor). Simular jogo e rodada ficou só na Gestão.
+- **Início estilo UFC:** notícias correndo no topo, o próximo confronto grande com os escudos, pendências só quando tem, e botões grandes pras outras partes. Partes compridas viram blocos que abrem e fecham, pra caber na tela.
+- **Escalação:** campo com botões redondos (futebol de botão), arrasta um em cima do outro pra trocar (ou toca em um e depois no outro), banco de reservas do lado. Tabela completa do elenco num bloco que abre.
+- **Número da camisa:** jogador gerado troca na hora; jogador de uma pessoa real vira conversa: o dono propõe (com ajuste de salário, se quiser), o jogador topa, recusa ou pede outro salário. Se o número é de outro jogador real, ele também precisa topar.
+- **Treino:** o técnico treina o time todo, ou passa uma **ficha de treino** pra um jogador. Se o jogador cumpre a ficha, ganha confiança com o técnico. O painel sugere capitão, batedor de falta e de pênalti pelos mais assíduos.
+- **Criar jogador:** o avatar aparece do lado e muda na hora (rosto, cabelo, corpo, uniforme, acessórios). Escolhe o time: sem treinador de outra pessoa, entra na hora; com treinador, ele recebe o pedido e aprova. Pode entrar no lugar de um gerado da posição (ele fica sem clube). O elenco vai até **30**: cheio, alguém sai (rescisão). O dono do time também pode **rescindir** pela ficha do jogador.
+- **Escudo:** a prévia fica parada na tela enquanto você mexe nas opções.
+- **Ao vivo no site:** `http://SEU-SERVIDOR:8080/assistir` abre a transmissão sem login, mostra quantas pessoas estão assistindo e o chat do lado. Comentar só quem entrou com código; o admin apaga comentário. Nada vai pra internet sem você abrir o servidor.
+- **Estúdio de narração** (`gravar-narracao.html`, link na Gestão): mostra as falas uma a uma (lances, gols, nomes dos times da liga salva), você grava pelo microfone na sequência (espaço grava e para). Clique em "Salvar na pasta do projeto" e escolha a pasta `liga-hublab-rp` (Chrome ou Edge): cada fala vira arquivo em `audio/narracao` com o `manifesto.js`, e o jogo passa a narrar com a sua voz. Dá pra acrescentar falas suas. Isso substitui a narração do VoiceStudio; o GERAR-NARRACAO.bat continua lá se quiser.
+
+### Fica pra depois
+- Editor de estádio (cores, cadeiras, texto na arquibancada, grama, formato oval ou quadrado, setor sem arquibancada).
+- Arte melhor de uniforme e escudo, numa tela só, e editor de jogador estilo avatar de game (girar, foto ou anime aplicado). Os prompts pra outra IA de imagem estão em `PROMPTS-ARTE.md`.
+- Layout especial de jogos e tabela, e foto do jogador em todas as telas (hoje aparece no botão da escalação e na ficha).
+- Central de notícias, coletivas com perguntas da IA e resposta em texto ou áudio, e o corte em vídeo. Postar em rede só com o seu ok e nas contas que você liberar.

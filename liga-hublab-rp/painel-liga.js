@@ -13,18 +13,18 @@
   var NOME_ATR = { vel: 'Velocidade', passe: 'Passe', chute: 'Chute', drible: 'Drible', defesa: 'Marcação', goleiro: 'Goleiro' };
   var NOME_POS = { GOL: 'Goleiro', ZAG: 'Zagueiro', LAT: 'Lateral', VOL: 'Volante', MEI: 'Meia', ATA: 'Atacante' };
   var NOME_ENC = { natural: 'posição dele', aprendida: 'aprendeu no treino', parecida: 'posição parecida', fora: 'fora de posição', gol: 'fora de posição (gol)' };
-  var ABAS = [
-    ['inicio', 'Início'], ['elenco', 'Elenco e escalação'], ['treino', 'Treino'], ['mercado', 'Mercado'], ['jogos', 'Jogos e tabela'],
-    ['estadio', 'Estádio'], ['clube', 'Clube e uniforme'], ['jogador', 'Meu jogador'], ['treinador', 'Treinador e dono'], ['ajuda', 'Passo a passo']
-  ];
+  // cada perfil vê só os botões dele; a gestão da liga é só de quem organiza
+  var NOMES_ABAS = { inicio: 'Início', elenco: 'Escalação', treino: 'Treino', mercado: 'Mercado', jogos: 'Jogos', estadio: 'Estádio',
+                     clube: 'Clube', jogador: 'Meu jogador', treinador: 'Dono e caixa', gestao: 'Gestão da liga', ajuda: 'Ajuda' };
+  var ABAS = [];
   var liga, pref, abaAtual = 'inicio', lugarEscolhido = -1;
-  var CHAVE_CODIGO = 'ligaHubLab.codigo', servidor = null, precisaCodigo = false; // servidor: { pessoa, admin } quando a liga mora no servidor do bot
+  var CHAVE_CODIGO = 'ligaHubLab.codigo', servidor = null, precisaCodigo = false, temAoVivo = false; // servidor: { pessoa, admin } quando a liga mora no servidor do bot
 
   // ---------- liga no servidor: cada ação vai pro servidor, que confere quem pode e guarda ----------
 
   function embrulharG(base) {
     // as mesmas ações que o servidor aceita (servidor/liga-servidor.js)
-    var ACOES_SERVIDOR = ['escalar', 'mudarTatica', 'treinar', 'treinarJogador', 'treinarPosicao', 'peneira', 'promoverBase', 'dispensarBase',
+    var ACOES_SERVIDOR = ['escalar', 'mudarTatica', 'treinar', 'passarFicha', 'definirFuncao', 'mudarNumero', 'cancelarNumero', 'rescindir', 'responderNumero', 'configurarLiga', 'peneira', 'promoverBase', 'dispensarBase',
         'darVitamina', 'comprarLivre', 'venderParaLiga', 'anunciar', 'comprarAnunciado', 'fazerProposta', 'melhorarProposta',
         'cancelarProposta', 'responderProposta', 'renovarContrato', 'responderEntrada', 'melhorarEstadio', 'personalizarEstadio',
         'editarClube', 'editarIdentidade', 'editarTreinador', 'editarJogador', 'responderComoJogador', 'pedirEntrada', 'treinarMeuJogador',
@@ -184,18 +184,34 @@
   }
 
   // ---------- cabeçalho ----------
+  function souAdmin() { if (servidor) return !!servidor.admin; return !liga.organizador || liga.organizador === pessoa(); }
+  function abasDoPerfil() {
+    var l = pref.modo === 'sozinho' ? ['inicio', 'jogador', 'jogos']
+      : pref.modo === 'assistir' ? ['inicio', 'jogos']
+      : ['inicio', 'elenco', 'treino', 'mercado', 'jogos', 'clube', 'estadio', 'treinador'];
+    if (souAdmin()) l.push('gestao');
+    return l;
+  }
+  function clubesDoSeletor() {
+    if (souAdmin()) return liga.ordem.slice();
+    var m = meusClubes(); return m.length ? m : [];
+  }
   function montarTopo() {
+    ABAS = abasDoPerfil().map(function (k) { return [k, NOMES_ABAS[k]]; });
     var sel = $('sel-clube'); sel.textContent = '';
-    liga.ordem.forEach(function (s) {
+    var lista = clubesDoSeletor();
+    if (lista.length && lista.indexOf(pref.sigla) < 0) { pref.sigla = lista[0]; salvarPref(); }
+    lista.forEach(function (s) {
       var c = liga.clubes[s];
-      sel.appendChild(h('option', { value: s, selected: s === pref.sigla }, c.nome + ' (' + s + ')' + (c.dono ? ' • ' + c.dono : '')));
+      sel.appendChild(h('option', { value: s, selected: s === pref.sigla }, c.nome + (souAdmin() && c.dono ? ' • ' + c.dono : '')));
     });
+    $('caixa-clube').hidden = !(pref.entrou && pref.modo === 'time' && lista.length > 1);
     var cv = $('escudo-topo'), ctx = cv.getContext('2d'), c = clube();
     ctx.clearRect(0, 0, cv.width, cv.height);
     if (!(ESC && ESC.desenharDoTime(ctx, cv.width, c.sigla)) && V) V.desenharEscudo(ctx, cv.width, c.cores, c.sigla);
     $('link-escudo').href = 'escudo.html?time=' + encodeURIComponent(c.sigla);
     $('in-pessoa').value = pessoa();
-    var nav = $('abas'); nav.textContent = '';
+    var nav = $('abas'); nav.textContent = ''; nav.hidden = !pref.entrou;
     ABAS.forEach(function (a) {
       var b = h('button', { type: 'button', role: 'tab', id: 'aba-' + a[0], 'aria-selected': a[0] === abaAtual ? 'true' : 'false', 'aria-controls': 'conteudo',
                            tabindex: a[0] === abaAtual ? '0' : '-1', onclick: function () { irPara(a[0]); } }, a[1]);
@@ -203,67 +219,172 @@
     });
   }
   function irPara(aba, focar) {
-    abaAtual = aba; lugarEscolhido = -1;
+    abaAtual = aba; lugarEscolhido = -1; selEsc = null;
     try { if (location.hash !== '#' + aba) history.replaceState(null, '', '#' + aba); } catch (e) { /* arquivo aberto direto: sem endereço da aba */ }
     render();
     if (focar !== false) $('conteudo').focus();
   }
 
+  var abertos = {}; // quais partes dobradas estão abertas (some ao recarregar a página)
   function render() {
     if (precisaCodigo && !servidor) return telaCodigo('');
+    var main = $('conteudo');
+    if (!pref.entrou) { main.textContent = ''; $('abas').hidden = true; $('caixa-clube').hidden = true; return telaEntrada(main); }
     montarTopo();
-    var main = $('conteudo'); main.textContent = '';
-    main.setAttribute('aria-labelledby', 'aba-' + abaAtual);
+    if (abaAtual !== 'ajuda' && !ABAS.some(function (a) { return a[0] === abaAtual; })) abaAtual = 'inicio';
+    main.textContent = '';
+    main.setAttribute('aria-labelledby', abaAtual === 'ajuda' ? '' : 'aba-' + abaAtual);
     var f = TELAS[abaAtual] || TELAS.inicio;
     f(main);
+    if (abaAtual !== 'inicio' && abaAtual !== 'elenco') dobrar(main);
+  }
+  // deixa aberta só a primeira parte de cada aba; o resto vira botão que abre (pra caber na tela sem rolar)
+  function dobrar(main) {
+    var cartoes = [].filter.call(main.children, function (x) { return x.tagName === 'SECTION' && x.classList.contains('cartao') && x.firstChild && x.firstChild.tagName === 'H3'; });
+    cartoes.forEach(function (c, i) {
+      if (i === 0) return;
+      var titulo = c.firstChild.textContent, chave = abaAtual + '|' + titulo;
+      var d = h('details', { class: 'cartao dobra', open: !!abertos[chave] }, h('summary', {}, titulo));
+      var corpo = h('div', { class: 'dobra-corpo' });
+      c.removeChild(c.firstChild);
+      while (c.firstChild) corpo.appendChild(c.firstChild);
+      d.appendChild(corpo);
+      d.addEventListener('toggle', function () { abertos[chave] = d.open; });
+      c.parentNode.replaceChild(d, c);
+    });
   }
 
-  // =================== INÍCIO ===================
-  function telaInicio(m) {
-    var c = clube(), r = resumo();
-    m.appendChild(h('h2', {}, 'Início: ' + c.nome));
-    if (!pessoa()) {
-      var inp = entrada('text', '', { maxlength: 40, autocomplete: 'nickname', id: 'in-nome-inicio' });
-      m.appendChild(cartao('Primeiro, como você se chama?',
-        h('p', { class: 'ajuda' }, 'É o nome que fica como dono dos times e do seu jogador. Na primeira vez, os 8 times ficam no seu nome, e depois você passa cada um pra quem quiser.'),
-        h('div', { class: 'campos' }, campo('Seu nome ou @', inp), botao('Salvar', function () { definirPessoa(inp.value); }, 'principal'))));
+  // =================== ENTRADA PASSO A PASSO ===================
+  function telaEntrada(m) {
+    var passo = pref.passoEntrada || 1, caixa = h('div', { class: 'entrada' });
+    m.appendChild(caixa);
+    var bol = h('div', { class: 'bolinhas', 'aria-hidden': 'true' }); for (var i = 1; i <= 3; i++) bol.appendChild(h('span', { class: i <= passo ? 'feita' : '' }));
+    caixa.appendChild(bol);
+    caixa.appendChild(h('p', { class: 'passo-n' }, 'Passo ' + passo + ' de 3'));
+    function ir(n) { pref.passoEntrada = n; salvarPref(); render(); var f = m.querySelector('input, button'); if (f) f.focus(); }
+    if (passo === 1) {
+      caixa.appendChild(h('h2', {}, 'Quem é você?'));
+      var nome = entrada('text', servidor ? servidor.pessoa : pessoa(), { maxlength: 40, autocomplete: 'nickname', id: 'in-nome-inicio', disabled: !!servidor });
+      var insta = entrada('text', pref.insta ? '@' + pref.insta : '', { maxlength: 31, autocomplete: 'off', id: 'in-insta-entrada', placeholder: '@seuperfil', spellcheck: 'false' });
+      caixa.appendChild(campo(servidor ? 'Seu nome na liga (vem do seu código)' : 'Seu nome', nome));
+      caixa.appendChild(campo('Seu @ do Instagram', insta));
+      caixa.appendChild(botao('Continuar', function () {
+        var a = String(insta.value || '').trim().replace(/^@/, '').replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/\/.*$/, '');
+        if (!/^[A-Za-z0-9._]{1,30}$/.test(a)) return aviso('Põe o seu @ do Instagram (só letras, números, ponto e _).', true);
+        if (!servidor && !definirPessoa(nome.value, true)) return;
+        pref.insta = a; ir(2);
+      }, 'principal grande'));
+      return;
     }
-    m.appendChild(cartaoModos());
-    if (pref.modo === 'time') m.appendChild(cartaoCriarTime());
-    var grade = h('div', { class: 'grade' });
-    m.appendChild(grade);
-    // próximo jogo
+    if (passo === 2) {
+      var perfis = [liga.config.instaOrganizador || 'detto.galo', liga.config.instaLiga].filter(Boolean);
+      caixa.appendChild(h('h2', {}, perfis.length > 1 ? 'Siga as duas páginas' : 'Siga a página'));
+      caixa.appendChild(h('p', {}, 'As novidades, os jogos ao vivo e os resultados saem lá.'));
+      perfis.forEach(function (u) {
+        caixa.appendChild(h('a', { class: 'botao grande', href: 'https://www.instagram.com/' + encodeURIComponent(u) + '/', target: '_blank', rel: 'noopener noreferrer' }, 'Seguir @' + u));
+      });
+      var ck = h('input', { type: 'checkbox', id: 'ck-sigo' }), seg;
+      caixa.appendChild(h('label', { class: 'linha', for: 'ck-sigo' }, ck, perfis.length > 1 ? 'Já sigo as duas' : 'Já sigo'));
+      caixa.appendChild(seg = botao('Continuar', function () { if (ck.checked) ir(3); }, 'principal grande', { disabled: true }));
+      ck.addEventListener('change', function () { seg.disabled = !ck.checked; });
+      caixa.appendChild(botao('Voltar', function () { ir(1); }));
+      return;
+    }
+    caixa.appendChild(h('h2', {}, 'Como você quer entrar?'));
+    var box = h('div', { class: 'escolha-modo' });
+    [['sozinho', 'Como jogador', 'Crie o seu jogador (pode ser o seu RP) e treine ele. Fica livre no mercado ou pede pra entrar num time.'],
+     ['time', 'Com um time', 'Você vira o dono: escalação, treino, mercado, estádio e uniforme.'],
+     ['assistir', 'Só assistindo', 'Jogos ao vivo e tabela, sem precisar criar nada.']].forEach(function (x) {
+      box.appendChild(h('button', { type: 'button', class: pref.modo === x[0] ? 'principal' : '', id: 'modo-' + x[0], onclick: function () {
+        pref.modo = x[0]; pref.entrou = true; pref.passoEntrada = 1; salvarPref();
+        irPara(x[0] === 'sozinho' ? 'jogador' : 'inicio');
+      } }, h('strong', {}, x[1]), h('span', {}, x[2])));
+    });
+    caixa.appendChild(box);
+    caixa.appendChild(botao('Voltar', function () { ir(2); }));
+  }
+  function trocarPerfil() { pref.entrou = false; pref.passoEntrada = 3; salvarPref(); $('menu').open = false; render(); }
+
+  // =================== INÍCIO (limpo, estilo telão) ===================
+  var ICONES = { elenco: '⚽', treino: '🏋', mercado: '💰', jogos: '📅', clube: '🛡', estadio: '🏟', treinador: '💼', jogador: '👤', gestao: '⚙' };
+  function escudoCanvas(sigla, tam) {
+    var c = liga.clubes[sigla], cv = h('canvas', { width: tam || 96, height: tam || 96, 'aria-hidden': 'true' }), ctx = cv.getContext('2d');
+    if (!(ESC && ESC.desenharDoTime(ctx, cv.width, sigla)) && V && c) V.desenharEscudo(ctx, cv.width, c.cores, sigla);
+    return cv;
+  }
+  function confronto(j) {
+    var casa = liga.clubes[j.casa], fora = liga.clubes[j.fora];
+    return h('div', { class: 'confronto', role: 'group', 'aria-label': casa.nome + ' contra ' + fora.nome },
+      h('div', {}, escudoCanvas(j.casa), h('div', { class: 'time' }, casa.sigla), h('div', { class: 'ajuda' }, casa.nome)),
+      h('div', { class: 'x', 'aria-hidden': 'true' }, j.placar ? j.placar[0] + ' x ' + j.placar[1] : 'x'),
+      h('div', {}, escudoCanvas(j.fora), h('div', { class: 'time' }, fora.sigla), h('div', { class: 'ajuda' }, fora.nome)));
+  }
+  function botaoAssistir(j, cls) { return h('a', { class: 'botao ' + (cls || ''), href: 'index.html?ligaJogo=' + encodeURIComponent(j.id) }, 'Assistir em 3D'); }
+  function telaInicio(m) {
+    var modo = pref.modo || 'time';
+    var nots = (liga.noticias || []).slice(-10).reverse();
+    if (nots.length) {
+      var rolo = h('div', { class: 'rolo', 'aria-hidden': 'true' });
+      nots.forEach(function (n) { rolo.appendChild(h('span', {}, n.texto)); });
+      m.appendChild(h('div', { class: 'ticker', role: 'region', 'aria-label': 'Notícias da liga' }, rolo, h('span', { class: 'sr-only' }, 'Últimas notícias: ' + nots.map(function (n) { return n.texto; }).join('. '))));
+    }
+    m.appendChild(h('h2', { class: 'sr-only' }, 'Início'));
+    var pilha = h('div', { class: 'pilha' }); m.appendChild(pilha);
+    if (modo === 'sozinho') heroJogador(pilha); else if (modo === 'assistir') heroAssistir(pilha); else heroTime(pilha);
+    var pend = blocoPendencias(true); if (pend) pilha.appendChild(pend);
+    var lad = h('div', { class: 'ladrilhos' });
+    if (temAoVivo) lad.appendChild(h('a', { class: 'botao principal', href: 'assistir', style: 'min-height:4.6rem;flex-direction:column;justify-content:center;font-weight:700' }, h('span', { class: 'ic', 'aria-hidden': 'true' }, '🔴'), 'Ao vivo agora'));
+    ABAS.slice(1).forEach(function (x) {
+      lad.appendChild(h('button', { type: 'button', onclick: function () { irPara(x[0]); } }, h('span', { class: 'ic', 'aria-hidden': 'true' }, ICONES[x[0]] || '•'), x[1]));
+    });
+    m.appendChild(lad);
+  }
+  function heroTime(pilha) {
+    if (!souAdmin() && !meusClubes().length) { pilha.appendChild(cartaoCriarTime()); return; }
+    var c = clube(), r = resumo();
     var prox = G.proximaRodada(liga).filter(function (j) { return j.casa === c.sigla || j.fora === c.sigla; })[0];
-    if (prox) {
-      var casa = liga.clubes[prox.casa], fora = liga.clubes[prox.fora];
-      grade.appendChild(cartao('Próximo jogo',
-        h('p', { class: 'grande' }, casa.sigla + ' x ' + fora.sigla),
-        h('p', {}, casa.nome + ' x ' + fora.nome + ', rodada ' + prox.rodada + ', ' + G.horaLocal(prox.inicio, liga.config.fuso) + '.'),
-        h('div', { class: 'botoes' },
-          h('a', { class: 'botao principal', href: 'index.html?ligaJogo=' + encodeURIComponent(prox.id) }, 'Assistir em 3D'),
-          botao('Simular agora', function () { simular(prox.id); }))));
-    } else grade.appendChild(cartao('Próximo jogo', h('p', {}, 'A temporada acabou. Veja a tabela em Jogos.')));
-    // posição e caixa
     var tab = G.tabela(liga), pos = 0; tab.forEach(function (t, i) { if (t.sigla === c.sigla) pos = i + 1; });
-    grade.appendChild(cartao('Situação',
-      h('p', {}, h('strong', {}, pos + 'º lugar'), ' com ' + tab[pos - 1].pts + ' pontos.'),
-      h('p', {}, 'Caixa: ', h('strong', {}, dinheiro(c.caixa)), '. Folha: ' + dinheiro(r.folha) + ' por rodada.'),
-      h('p', {}, 'Treinos que sobram nesta rodada: ', h('strong', {}, String(G.pontosTreino(liga, c)))),
-      h('p', {}, 'Dono: ' + (c.dono || 'sem dono (a liga cuida)'))));
-    // metas
+    var hero = h('section', { class: 'hero', 'aria-labelledby': 't-hero' }, h('p', { class: 'rotulo', id: 't-hero' }, prox ? 'Próximo jogo do ' + c.nome + ' • rodada ' + prox.rodada : c.nome + ': temporada encerrada'));
+    if (prox) {
+      hero.appendChild(confronto(prox));
+      hero.appendChild(h('p', { style: 'text-align:center;margin:0' }, G.horaLocal(prox.inicio, liga.config.fuso)));
+      hero.appendChild(h('div', { class: 'botoes', style: 'justify-content:center' }, botaoAssistir(prox, 'principal'),
+        souAdmin() ? botao('Simular agora', function () { simular(prox.id); }) : null));
+    }
+    hero.appendChild(h('div', { class: 'chips' },
+      h('span', { class: 'chip' }, h('b', {}, pos + 'º'), ' lugar'), h('span', { class: 'chip' }, h('b', {}, String(tab[pos - 1].pts)), ' pontos'),
+      h('span', { class: 'chip' }, 'Caixa ', h('b', {}, dinheiro(c.caixa))), h('span', { class: 'chip' }, h('b', {}, String(G.pontosTreino(liga, c))), ' treinos sobrando')));
     var ul = h('ul', {});
     G.metas(liga, c.sigla).forEach(function (mt) { ul.appendChild(h('li', {}, h('span', { class: 'pill ' + (mt.ok ? 'ok' : 'ruim') }, mt.ok ? 'em dia' : 'atrasada'), ' ' + mt.texto + ': ' + mt.atual)); });
-    grade.appendChild(cartao('Metas da diretoria', ul));
-    // pendências
-    m.appendChild(blocoPendencias());
-    // atalhos
-    var at = h('div', { class: 'botoes' });
-    ABAS.slice(1).forEach(function (a) { at.appendChild(botao(a[1], function () { irPara(a[0]); })); });
-    m.appendChild(cartao('Ir direto pra', at));
-    // notícias
-    var nl = h('ul', {});
-    (liga.noticias || []).slice(-8).reverse().forEach(function (n) { nl.appendChild(h('li', {}, 'Rodada ' + n.rodada + ': ' + n.texto)); });
-    m.appendChild(cartao('Notícias da liga', nl.children.length ? nl : h('p', {}, 'Nada ainda. As notícias aparecem conforme os times jogam e negociam.')));
+    hero.appendChild(h('details', {}, h('summary', {}, 'Metas da diretoria e folha (' + dinheiro(r.folha) + ' por rodada)'), ul));
+    pilha.appendChild(hero);
+  }
+  function heroJogador(pilha) {
+    var p = pessoa(), mj = p && G.meuJogador(liga, p);
+    var hero = h('section', { class: 'hero', 'aria-labelledby': 't-hero' }, h('p', { class: 'rotulo', id: 't-hero' }, 'Seu jogador'));
+    if (!mj) {
+      hero.appendChild(h('p', {}, 'Você ainda não criou o seu jogador. Leva um minuto: nome, posição e o visual.'));
+      hero.appendChild(botao('Criar meu jogador', function () { irPara('jogador'); }, 'principal grande'));
+      pilha.appendChild(hero); return;
+    }
+    var j = mj.j, c = mj.c, cv = h('canvas', { width: 128, height: 128, class: 'rosto', role: 'img', 'aria-label': 'Rosto do seu jogador' });
+    desenharRostoEm(cv, j, c ? c.cores.primaria : '#334155');
+    hero.appendChild(h('div', { class: 'ficha' }, cv, h('div', {},
+      h('p', { class: 'grande', style: 'margin:0' }, j.nome), h('p', { style: 'margin:.2rem 0' }, 'Overall ', ovrBadge(G.geral(j), 'natural'), ' • nº ' + j.numero),
+      h('p', { style: 'margin:0' }, c ? 'Joga no ' + c.nome + '.' : 'Sem time: livre no mercado.'))));
+    var prox = c && G.proximaRodada(liga).filter(function (x) { return x.casa === c.sigla || x.fora === c.sigla; })[0];
+    if (prox) { hero.appendChild(confronto(prox)); hero.appendChild(h('div', { class: 'botoes', style: 'justify-content:center' }, botaoAssistir(prox))); }
+    hero.appendChild(botao('Treinar meu jogador', function () { irPara('jogador'); }, 'principal grande'));
+    pilha.appendChild(hero);
+  }
+  function heroAssistir(pilha) {
+    var prox = G.proximaRodada(liga);
+    var hero = h('section', { class: 'hero', 'aria-labelledby': 't-hero' }, h('p', { class: 'rotulo', id: 't-hero' }, prox.length ? 'Rodada ' + prox[0].rodada : 'Temporada encerrada'));
+    if (temAoVivo) hero.appendChild(h('a', { class: 'botao principal grande', href: 'assistir' }, '🔴 Ver o jogo ao vivo'));
+    prox.slice(0, 4).forEach(function (j) { hero.appendChild(confronto(j)); hero.appendChild(h('div', { class: 'botoes', style: 'justify-content:center' }, h('span', { class: 'ajuda' }, G.horaLocal(j.inicio, liga.config.fuso)), j.placar ? null : botaoAssistir(j))); });
+    var tab = G.tabela(liga).slice(0, 3);
+    hero.appendChild(h('div', { class: 'chips' }, tab.map(function (t, i) { return h('span', { class: 'chip' }, h('b', {}, (i + 1) + 'º'), ' ' + t.nome + ', ' + t.pts + ' pts'); })));
+    pilha.appendChild(hero);
   }
   // os três jeitos de entrar na liga
   function cartaoModos() {
@@ -318,26 +439,65 @@
           if (acao(r, function () { return 'Time inscrito! Você é o gestor.'; })) { pref.sigla = vaga.value; salvarPref(); render(); }
         }, 'principal')));
   }
-  function definirPessoa(nome) {
-    if (servidor) { $('in-pessoa').value = servidor.pessoa; return aviso('No servidor, você é quem o seu código diz: ' + servidor.pessoa + '.', true); }
+  function definirPessoa(nome, semRender) {
+    if (servidor) { $('in-pessoa').value = servidor.pessoa; aviso('No servidor, você é quem o seu código diz: ' + servidor.pessoa + '.', true); return false; }
     nome = String(nome || '').replace(/[<>]/g, '').trim().slice(0, 40);
-    if (nome.length < 2) return aviso('Põe pelo menos 2 letras.', true);
+    if (nome.length < 2) { aviso('Põe pelo menos 2 letras no nome.', true); return false; }
     var antes = pessoa(); pref.dono = nome; salvarPref();
     if (!antes && liga.ordem.every(function (s) { return !liga.clubes[s].dono; })) {
       liga.ordem.forEach(function (s) { liga.clubes[s].dono = nome; });
-      delete liga.novaNoPainel; salvar();
-      aviso('Pronto, ' + nome + '. Os 8 times estão no seu nome.');
-    } else aviso('Agora você é ' + nome + '.');
-    render();
+      liga.organizador = nome; delete liga.novaNoPainel; salvar();
+      aviso('Pronto, ' + nome + '. Você organiza esta liga e os 8 times estão no seu nome.');
+    } else {
+      if (!liga.organizador && antes && liga.ordem.some(function (s) { return liga.clubes[s].dono === antes; })) { liga.organizador = nome; }
+      liga.ordem.forEach(function (s) { if (antes && liga.clubes[s].dono === antes) liga.clubes[s].dono = nome; });
+      if (antes) liga.ordem.map(function (s) { return liga.clubes[s].elenco; }).concat([liga.livres]).forEach(function (l) { l.forEach(function (j) { if (j.pessoa && j.dono === antes) j.dono = nome; }); });
+      if (liga.organizador === antes) liga.organizador = nome;
+      salvar(); aviso('Agora você é ' + nome + '.');
+    }
+    if (!semRender) render();
+    return true;
   }
-  function blocoPendencias() {
+  function blocoPendencias(soSeTiver) {
     var p = pessoa(), box = cartao('Esperando sua resposta'), algo = false;
-    if (!p) { box.appendChild(h('p', {}, 'Diga seu nome no início pra ver o que espera por você.')); return box; }
+    if (!p) { if (soSeTiver) return null; box.appendChild(h('p', {}, 'Diga seu nome no menu pra ver o que espera por você.')); return box; }
     var pend = G.pendenciasDe(liga, p);
+    (pend.fichas || []).forEach(function (x) {
+      algo = true;
+      box.appendChild(h('div', { class: 'botoes' }, h('span', {}, 'O treinador do ' + liga.clubes[x.clube].nome + ' passou uma ficha pra ' + x.nome + ': ' + (x.ficha.atr ? 'treinar ' + NOME_ATR[x.ficha.atr] : 'aprender a jogar de ' + NOME_POS[x.ficha.pos]) + '. Cumprindo, você ganha confiança com ele.'),
+        abaAtual === 'jogador' ? null : botao('Treinar agora', function () { irPara('jogador'); }, 'principal')));
+    });
+    (pend.numeros || []).forEach(function (x) {
+      algo = true;
+      var c = liga.clubes[x.clube], extra = function (v) { return v ? (v > 0 ? ' e ' + dinheiro(v) + ' a mais' : ' e ' + dinheiro(-v) + ' a menos') + ' de salário por rodada' : ''; };
+      if (x.contraSalario !== null && x.donoJogador !== p) {
+        box.appendChild(h('div', { class: 'botoes' }, h('span', {}, x.nome + ' topa vestir a ' + x.numero + ' no ' + c.nome + ' se o salário mudar' + (extra(x.contraSalario) || ' (sem mudança)') + '.'),
+          botao('Fechar', function () { acao(G.responderNumero(liga, p, x.id, true), function (r) { return r.feito ? 'Fechado: ' + x.nome + ' com a ' + x.numero + '.' : 'Falta o outro jogador topar.'; }); }, 'principal'),
+          botao('Não', function () { acao(G.responderNumero(liga, p, x.id, false), 'Conversa encerrada.'); })));
+        return;
+      }
+      var meu = x.donoJogador === p, contra = entrada('number', '', { step: 500, 'aria-label': 'Salário a mais que você pede, por rodada', style: 'width:9rem', placeholder: 'ex.: 2000' });
+      box.appendChild(h('div', { class: 'botoes' }, h('span', {}, meu
+          ? 'O ' + c.nome + ' quer que ' + x.nome + ' vista a ' + x.numero + extra(x.salarioExtra) + (x.outroNome ? ' (a ' + x.numero + ' hoje é de ' + x.outroNome + ', que também precisa topar)' : '') + '. Topa?'
+          : 'O ' + c.nome + ' quer dar a sua ' + x.numero + ' pra ' + x.nome + '. Você fica com a ' + x.de + '. Topa?'),
+        botao('Topo', function () { acao(G.responderNumero(liga, p, x.id, true), function (r) { return r.feito ? 'Fechado! Número trocado.' : 'Você topou. Falta a outra parte.'; }); }, 'principal'),
+        meu ? campo('Pedir outro salário', contra) : null,
+        meu ? botao('Pedir esse salário', function () { if (contra.value === '') return aviso('Escreva quanto a mais (ou a menos) por rodada.', true); acao(G.responderNumero(liga, p, x.id, false, +contra.value), 'Pedido enviado pro dono do time.'); }) : null,
+        botao('Não topo', function () { acao(G.responderNumero(liga, p, x.id, false), 'Você recusou.'); })));
+    });
     pend.entradas.forEach(function (x) {
       algo = true;
-      box.appendChild(h('div', { class: 'botoes' }, h('span', {}, x.nome + ' (de ' + x.dono + ') quer entrar no ' + liga.clubes[x.clube].nome + '.'),
-        botao('Deixar entrar', function () { acao(G.responderEntrada(liga, x.clube, x.id, true), x.nome + ' entrou no time.'); }, 'principal'),
+      var cx = liga.clubes[x.clube], lugar = x.noLugarDe ? cx.elenco.filter(function (y) { return y.id === x.noLugarDe; })[0] : null;
+      var cheio = cx.elenco.length >= G.LIMITE_ELENCO, sai = null;
+      if (!lugar && cheio) sai = selecao([['', 'Quem sai pra abrir a vaga?']].concat(cx.elenco.filter(function (y) { return !y.pessoa || y.dono === cx.dono; })
+        .map(function (y) { return [y.id, y.nome + ' (' + y.pos + ', ' + G.geral(y) + ')']; })), '');
+      box.appendChild(h('div', { class: 'botoes' }, h('span', {}, x.nome + ' (' + (x.pos || '') + ', de ' + x.dono + ') quer entrar no ' + cx.nome +
+          (lugar ? ', no lugar de ' + lugar.nome + ' (ele fica sem clube).' : cheio ? '. O elenco está com ' + G.LIMITE_ELENCO + ': alguém tem que sair.' : '.')),
+        sai ? campo('Rescindir com', sai) : null,
+        botao('Deixar entrar', function () {
+          if (sai && !sai.value) return aviso('Escolha quem sai pra abrir a vaga.', true);
+          acao(G.responderEntrada(liga, x.clube, x.id, true, sai ? sai.value : undefined), function (r) { return x.nome + ' entrou no time.' + (r.saiu ? ' ' + r.saiu + ' ficou sem clube.' : ''); });
+        }, 'principal'),
         botao('Não deixar', function () { acao(G.responderEntrada(liga, x.clube, x.id, false), 'Pedido recusado.'); })));
     });
     pend.propostasPeloMeuJogador.forEach(function (x) {
@@ -353,7 +513,7 @@
         botao('Aceitar', function () { acao(G.responderProposta(liga, x.para, x.id, true), 'Proposta aceita.'); }, 'principal'),
         botao('Recusar', function () { acao(G.responderProposta(liga, x.para, x.id, false), 'Proposta recusada.'); })));
     });
-    if (!algo) box.appendChild(h('p', {}, 'Nada esperando por você agora.'));
+    if (!algo) { if (soSeTiver) return null; box.appendChild(h('p', {}, 'Nada esperando por você agora.')); }
     return box;
   }
   function soAdmin() {
@@ -369,63 +529,113 @@
   }
 
   // =================== ELENCO E ESCALAÇÃO ===================
+  // escalação estilo futebol de botão: arraste o botão (ou toque num e depois no outro) pra trocar; banco do lado
+  var selEsc = null; // { tipo: 'lugar'|'reserva', i|id }
+  function corTexto(hex) { var n = parseInt(String(hex || '#000').slice(1), 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 150 ? '#111' : '#fff'; }
+  function disco(j, c, tam) {
+    var d = h('span', { class: 'disco', 'aria-hidden': 'true', style: 'background:' + c.cores.primaria + ';border-color:' + c.cores.secundaria + ';color:' + corTexto(c.cores.primaria) }, String(j.numero || ''));
+    if (j.img) { d.style.backgroundImage = 'url(' + j.img + ')'; d.style.backgroundSize = 'cover'; d.style.backgroundPosition = 'center'; d.textContent = ''; }
+    return d;
+  }
   function telaElenco(m) {
-    var c = clube(), r = resumo(), n = liga.config.jogadoresPorTime, pode = podeMexer();
-    m.appendChild(h('h2', {}, 'Elenco e escalação'));
+    var c = clube(), r = resumo(), n = liga.config.jogadoresPorTime, pode = podeMexer(), fun = c.funcoes || {};
+    m.appendChild(h('h2', { class: 'sr-only' }, 'Escalação'));
     aviseSemPermissao(m);
     var forms = Object.keys(Sim.FORMACOES).filter(function (f) { return Sim.FORMACOES[f].length === n; });
     var esc = G.escalacaoAtual(liga, c.sigla) || [], ids = esc.map(function (x) { return x.id; });
-    var selF = selecao(forms, c.formacao, { disabled: !pode });
-    selF.addEventListener('change', function () { acao(G.escalar(liga, c.sigla, ids, selF.value, true), 'Formação ' + selF.value + '. Veja o overall de cada um na posição nova.'); });
-    var dois = h('div', { class: 'dois' });
-    m.appendChild(dois);
-    // campinho
-    var lado = h('div', {});
-    lado.appendChild(h('div', { class: 'campos' }, campo('Formação', selF),
-      pode ? botao('Escalar automático', function () { acao(G.escalar(liga, c.sigla, [], c.formacao, false), 'Escalei os melhores de cada posição.'); }) : null));
-    lado.appendChild(h('p', { class: 'ajuda' }, 'Toque numa posição do campo e depois no jogador que vai jogar ali. O número é o overall dele naquela posição: verde é a posição dele, amarelo é parecida ou aprendida, vermelho é fora de posição.'));
-    var campinho = h('div', { class: 'campinho', role: 'group', 'aria-label': 'Campo com a escalação. O ataque é pra cima.' });
+    var porId = {}; r.elenco.forEach(function (j) { porId[j.id] = j; });
+    var selF = selecao(forms, c.formacao, { disabled: !pode, 'aria-label': 'Formação' });
+    selF.addEventListener('change', function () { acao(G.escalar(liga, c.sigla, ids, selF.value, true), 'Formação ' + selF.value + '.'); });
+    var sel = selEsc, barraAcao = h('div', { class: 'barra-acao', role: 'status' });
+    m.appendChild(h('div', { class: 'botoes' }, selF,
+      pode ? botao('Escalar automático', function () { acao(G.escalar(liga, c.sigla, [], c.formacao, false), 'Escalei os melhores de cada posição.'); }) : null,
+      h('span', { class: 'ajuda' }, pode ? 'Arraste um botão pro outro pra trocar, ou toque num e depois no outro.' : '')));
+    var grade = h('div', { class: 'escalacao' }); m.appendChild(grade);
+    var campo2 = h('div', { class: 'campo-botao', role: 'group', 'aria-label': 'Campo. O ataque é pra cima.' });
+    function marca(j) { return (fun.capitao === j.id ? ' (C)' : ''); }
     esc.forEach(function (x, s) {
-      var slot = Sim.FORMACOES[c.formacao][s], top = 94 - (slot[1] / 0.72) * 86, left = 8 + slot[2] * 84;
-      var b = h('button', { type: 'button', class: 'lugar', style: 'top:' + top + '%;left:' + left + '%', 'aria-pressed': lugarEscolhido === s ? 'true' : 'false',
-                            'aria-label': NOME_POS[x.posLugar] + ': ' + x.nome + ', overall ' + x.ovr + ' ali (' + NOME_ENC[x.encaixe] + ')', disabled: !pode,
-                            onclick: function () { lugarEscolhido = lugarEscolhido === s ? -1 : s; render(); } },
-        h('span', {}, x.posLugar + ' ', ovrBadge(x.ovr, x.encaixe)), h('span', { class: 'nome' }, x.nome));
-      campinho.appendChild(b);
+      var slot = Sim.FORMACOES[c.formacao][s], top = 90 - (slot[1] / 0.72) * 78, left = 10 + slot[2] * 80, j = porId[x.id] || x;
+      var b = h('button', { type: 'button', class: 'botao-jog', 'data-lugar': s, style: 'top:' + top + '%;left:' + left + '%', 'aria-pressed': sel && sel.tipo === 'lugar' && sel.i === s ? 'true' : 'false',
+                            'aria-label': NOME_POS[x.posLugar] + ': ' + x.nome + ', camisa ' + (j.numero || '') + ', overall ' + x.ovr + ' ali (' + NOME_ENC[x.encaixe] + ')' + (fun.capitao === x.id ? ', capitão' : ''), disabled: !pode },
+        disco(j, c), ovrBadge(x.ovr, x.encaixe), h('span', { class: 'nome' }, x.nome.split(' ')[0] + marca(x)));
+      campo2.appendChild(b);
     });
-    lado.appendChild(campinho);
-    dois.appendChild(lado);
-    // lista do elenco
-    var dir = h('div', {});
-    if (lugarEscolhido >= 0 && esc[lugarEscolhido]) {
-      var L = esc[lugarEscolhido];
-      dir.appendChild(h('p', { role: 'status' }, h('strong', {}, 'Escolha quem joga de ' + NOME_POS[L.posLugar] + ' (lugar de ' + L.nome + '):')));
+    grade.appendChild(h('div', {}, campo2, barraAcao));
+    var banco = h('div', { class: 'banco', role: 'group', 'aria-label': 'Reservas' }, h('h3', {}, 'Reservas'));
+    var reservas = r.elenco.filter(function (j) { return ids.indexOf(j.id) < 0; }).sort(function (a, b) { return b.geral - a.geral; });
+    if (sel && sel.tipo === 'lugar' && esc[sel.i]) { var pl = esc[sel.i].posLugar; reservas.sort(function (a, b) { return b.ovrPos[pl].ovr - a.ovrPos[pl].ovr; }); }
+    reservas.forEach(function (j) {
+      var o = sel && sel.tipo === 'lugar' && esc[sel.i] ? j.ovrPos[esc[sel.i].posLugar] : { ovr: j.geral, encaixe: 'natural' };
+      banco.appendChild(h('button', { type: 'button', class: 'reserva', 'data-reserva': j.id, disabled: !pode || j.lesao > 0, 'aria-pressed': sel && sel.tipo === 'reserva' && sel.id === j.id ? 'true' : 'false',
+                                      'aria-label': j.nome + ', ' + j.pos + ', ' + j.idade + ' anos, overall ' + o.ovr + (j.lesao > 0 ? ', machucado' : '') },
+        disco(j, c), h('span', { class: 'info' }, j.nome, h('small', {}, j.pos + ' • ' + j.idade + ' anos' + (j.lesao > 0 ? ' • machucado' : '') + (j.pessoa ? ' • de ' + j.dono : ''))), ovrBadge(o.ovr, o.encaixe)));
+    });
+    grade.appendChild(banco);
+    // o que está escolhido
+    if (sel) {
+      var jj = sel.tipo === 'lugar' ? (esc[sel.i] && porId[esc[sel.i].id]) : porId[sel.id];
+      if (jj) barraAcao.appendChild(h('span', {}, h('strong', {}, jj.nome), ' escolhido. Toque em quem vai trocar com ele.'));
+      if (jj) barraAcao.appendChild(botao('Ficha de ' + jj.nome.split(' ')[0], function () { abrirFicha(jj.id); }));
+      barraAcao.appendChild(botao('Cancelar', function () { selEsc = null; render(); }));
     }
-    var tb = h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Nº'), h('th', {}, 'Jogador'), h('th', {}, 'Pos'), h('th', { class: 'num' }, lugarEscolhido >= 0 ? 'Ali' : 'Geral'), h('th', {}, 'Energia'), h('th', {}, ''))));
-    var corpo = h('tbody', {});
-    var lista = r.elenco.slice().sort(function (a, b) { return b.geral - a.geral; });
-    if (lugarEscolhido >= 0) { var pl = esc[lugarEscolhido].posLugar; lista.sort(function (a, b) { return b.ovrPos[pl].ovr - a.ovrPos[pl].ovr; }); }
-    lista.forEach(function (j) {
-      var titular = ids.indexOf(j.id) >= 0, info;
-      if (lugarEscolhido >= 0) { var o = j.ovrPos[esc[lugarEscolhido].posLugar]; info = ovrBadge(o.ovr, o.encaixe); } else info = ovrBadge(j.geral, 'natural');
-      var acoes = h('td', {});
-      if (lugarEscolhido >= 0 && pode) acoes.appendChild(botao(j.lesao > 0 ? 'Machucado' : 'Pôr aqui', function () { porNoLugar(ids, lugarEscolhido, j.id); }, 'principal', { disabled: j.lesao > 0 }));
-      acoes.appendChild(botao('Ficha', function () { abrirFicha(j.id); }));
-      corpo.appendChild(h('tr', { class: titular ? 'meu' : '' }, h('td', {}, String(j.numero)), h('td', {}, j.nome + (titular ? ' (titular)' : '') + (j.pessoa ? ' • jogador de ' + j.dono : '') + (j.lesao > 0 ? ' • machucado' : '')),
-        h('td', {}, j.pos), h('td', { class: 'num' }, info), h('td', {}, barra(j.energia)), acoes));
+    function trocar(a, b) { // a e b: { tipo, i | id }
+      selEsc = null;
+      var novos = ids.slice();
+      if (a.tipo === 'lugar' && b.tipo === 'lugar') { var t = novos[a.i]; novos[a.i] = novos[b.i]; novos[b.i] = t; }
+      else if (a.tipo === 'lugar' || b.tipo === 'lugar') { var L = a.tipo === 'lugar' ? a : b, R = a.tipo === 'lugar' ? b : a; novos[L.i] = R.id; }
+      else { render(); return; }
+      acao(G.escalar(liga, c.sigla, novos, c.formacao, true), 'Escalação salva.');
+    }
+    function alvoDe(el) {
+      var x = el && el.closest && el.closest('[data-lugar],[data-reserva]'); if (!x || x.disabled) return null;
+      return x.hasAttribute('data-lugar') ? { tipo: 'lugar', i: +x.getAttribute('data-lugar'), el: x } : { tipo: 'reserva', id: x.getAttribute('data-reserva'), el: x };
+    }
+    function tocar(alvo) {
+      if (!pode || !alvo) return;
+      if (!selEsc) { selEsc = { tipo: alvo.tipo, i: alvo.i, id: alvo.id }; render(); var f = document.querySelector(alvo.tipo === 'lugar' ? '[data-lugar="' + alvo.i + '"]' : '[data-reserva="' + alvo.id + '"]'); if (f) f.focus(); return; }
+      if (selEsc.tipo === alvo.tipo && (alvo.tipo === 'lugar' ? selEsc.i === alvo.i : selEsc.id === alvo.id)) { selEsc = null; render(); return; }
+      trocar(selEsc, alvo);
+    }
+    // arrastar com o dedo ou o mouse (pointer events), e clique/teclado pelo mesmo caminho
+    var drag = null;
+    grade.addEventListener('pointerdown', function (e) {
+      var a = alvoDe(e.target); if (!a || !pode || e.button > 0) return;
+      drag = { a: a, x: e.clientX, y: e.clientY, mov: false, fant: null, sobre: null };
+      try { a.el.setPointerCapture(e.pointerId); } catch (er) { /* ok */ }
     });
-    tb.appendChild(corpo);
-    dir.appendChild(h('div', { class: 'tabela-rolagem' }, tb));
-    dois.appendChild(dir);
-    // tática
-    m.appendChild(blocoTatica(c, pode));
-  }
-  function porNoLugar(ids, s, id) {
-    var c = clube(), novos = ids.slice(), outro = novos.indexOf(id);
-    if (outro >= 0) novos[outro] = novos[s];   // troca de lugar com quem estava ali
-    novos[s] = id;
-    lugarEscolhido = -1;
-    acao(G.escalar(liga, c.sigla, novos, c.formacao, true), 'Escalação salva.');
+    grade.addEventListener('pointermove', function (e) {
+      if (!drag) return;
+      if (!drag.mov && Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) < 8) return;
+      if (!drag.mov) { drag.mov = true; drag.a.el.classList.add('arrastando'); var d = drag.a.el.querySelector('.disco'); drag.fant = d.cloneNode(true); drag.fant.classList.add('fantasma'); document.body.appendChild(drag.fant); }
+      drag.fant.style.left = e.clientX + 'px'; drag.fant.style.top = e.clientY + 'px';
+      var sob = alvoDe(document.elementFromPoint(e.clientX, e.clientY));
+      if (drag.sobre && (!sob || sob.el !== drag.sobre)) drag.sobre.classList.remove('alvo');
+      drag.sobre = sob && sob.el !== drag.a.el ? sob.el : null; if (drag.sobre) drag.sobre.classList.add('alvo');
+      e.preventDefault();
+    });
+    function soltar(e, cancelou) {
+      if (!drag) return; var d = drag; drag = null;
+      if (d.fant) d.fant.remove(); d.a.el.classList.remove('arrastando'); if (d.sobre) d.sobre.classList.remove('alvo');
+      if (cancelou) return;
+      if (!d.mov) return; // foi toque: o click cuida
+      var b = alvoDe(document.elementFromPoint(e.clientX, e.clientY));
+      if (b && b.el !== d.a.el) trocar(d.a, b);
+      grade.dataset.semClique = '1'; setTimeout(function () { delete grade.dataset.semClique; }, 0);
+    }
+    grade.addEventListener('pointerup', function (e) { soltar(e, false); });
+    grade.addEventListener('pointercancel', function (e) { soltar(e, true); });
+    grade.addEventListener('click', function (e) { if (grade.dataset.semClique) return; var a = alvoDe(e.target); if (a) tocar(a); });
+    // elenco completo (tabela) e tática, fechados pra caber na tela
+    var tb = h('tbody', {});
+    r.elenco.slice().sort(function (a, b) { return b.geral - a.geral; }).forEach(function (j) {
+      var titular = ids.indexOf(j.id) >= 0;
+      tb.appendChild(h('tr', { class: titular ? 'meu' : '' }, h('td', {}, disco(j, c)), h('td', {}, String(j.numero)), h('td', {}, j.nome + (titular ? ' (titular)' : '') + (j.pessoa ? ' • de ' + j.dono : '') + (j.lesao > 0 ? ' • machucado' : '')),
+        h('td', {}, j.pos), h('td', { class: 'num' }, String(j.idade)), h('td', { class: 'num' }, ovrBadge(j.geral, 'natural')), h('td', {}, barra(j.energia)), h('td', {}, botao('Ficha', function () { abrirFicha(j.id); }))));
+    });
+    m.appendChild(h('details', { class: 'cartao dobra' }, h('summary', {}, 'Elenco completo (' + r.elenco.length + ')'), h('div', { class: 'dobra-corpo tabela-rolagem elenco-tab' },
+      h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Nº'), h('th', {}, 'Jogador'), h('th', {}, 'Pos'), h('th', { class: 'num' }, 'Idade'), h('th', { class: 'num' }, 'Geral'), h('th', {}, 'Energia'), h('th', {}, ''))), tb))));
+    var tat = blocoTatica(c, pode), t3 = tat.firstChild.textContent; tat.removeChild(tat.firstChild);
+    m.appendChild(h('details', { class: 'cartao dobra' }, h('summary', {}, t3), h('div', { class: 'dobra-corpo' }, [].slice.call(tat.childNodes))));
   }
   function blocoTatica(c, pode) {
     var t = c.tatica, dis = { disabled: !pode };
@@ -486,8 +696,17 @@
       var sp = selecao(Sim.POSICOES.filter(function (p) { return p !== 'GOL' && p !== Sim.normalizarPos(j.pos); }).map(function (p) { return [p, NOME_POS[p]]; }), j.aprendendo ? j.aprendendo.pos : 'LAT');
       var anos = selecao([1, 2, 3, 4], 2), preco = entrada('number', G.valor(j), { min: 10000, step: 10000 });
       acoes.appendChild(h('h3', {}, 'O que fazer com ele'));
-      acoes.appendChild(h('div', { class: 'campos' }, campo('Treinar atributo', sa), botao('Treinar (1 treino)', function () { fechar(); acao(G.treinarJogador(liga, c.sigla, j.id, sa.value), function (r) { return r.subiu ? NOME_ATR[sa.value] + ' subiu pra ' + r.valor + '.' : 'Treinou, mas não subiu dessa vez.'; }); abrirFicha(j.id); })));
-      if (Sim.normalizarPos(j.pos) !== 'GOL') acoes.appendChild(h('div', { class: 'campos' }, campo('Ensinar posição', sp), botao('Treinar posição (1 treino)', function () { fechar(); acao(G.treinarPosicao(liga, c.sigla, j.id, sp.value), function (r) { return r.pronto ? 'Aprendeu! Agora joga de ' + NOME_POS[sp.value] + ' quase sem perder overall.' : 'Faltam ' + r.falta + ' treinos pra aprender.'; }); abrirFicha(j.id); })));
+      acoes.appendChild(h('div', { class: 'campos' }, campo('Ficha: treinar atributo', sa), botao('Passar ficha (1 treino)', function () { fechar(); acao(G.passarFicha(liga, c.sigla, j.id, { atr: sa.value }), function (r) { return r.real ? 'Ficha enviada pra ' + r.dono + '.' : 'Ficha passada. No fim da rodada ele faz (ou não).'; }); })));
+      if (Sim.normalizarPos(j.pos) !== 'GOL') acoes.appendChild(h('div', { class: 'campos' }, campo('Ficha: aprender posição', sp), botao('Passar ficha (1 treino)', function () { fechar(); acao(G.passarFicha(liga, c.sigla, j.id, { pos: sp.value }), function (r) { return r.real ? 'Ficha enviada pra ' + r.dono + '.' : 'Ficha passada.'; }); })));
+      var real = j.pessoa && j.dono && j.dono !== c.dono, num = entrada('number', j.numero || '', { min: 1, max: 99, style: 'width:6rem' }), sal = entrada('number', 0, { step: 500, style: 'width:9rem' });
+      acoes.appendChild(h('h3', {}, 'Número da camisa'));
+      if (real) acoes.appendChild(h('p', { class: 'ajuda' }, 'Ele é jogador de ' + j.dono + ': o número é combinado. Você propõe (e pode mexer no salário), ele topa, recusa ou pede outro salário. Se o número já for de outro jogador de uma pessoa, ela também precisa topar.'));
+      acoes.appendChild(h('div', { class: 'campos' }, campo('Número novo', num), real ? campo('Salário a mais por rodada (pode ser 0 ou negativo)', sal) : null,
+        botao(real ? 'Propor número' : 'Trocar número', function () {
+          fechar(); acao(G.mudarNumero(liga, c.sigla, j.id, +num.value, real ? +sal.value : 0), function (r) { return r.esperando ? 'Proposta enviada. Agora é com o jogador.' : 'Agora ele veste a ' + num.value + (r.troca ? ' (' + r.troca + ' ficou com a dele)' : '') + '.'; });
+        })));
+      var fun = (c.funcoes || {}), sf = selecao([['', 'Nenhuma']].concat(Object.keys(G.FUNCOES).map(function (k) { return [k, G.FUNCOES[k]]; })), Object.keys(G.FUNCOES).filter(function (k) { return fun[k] === j.id; })[0] || '');
+      acoes.appendChild(h('div', { class: 'campos' }, campo('Função no time', sf), botao('Salvar função', function () { if (!sf.value) return aviso('Escolha uma função.', true); fechar(); acao(G.definirFuncao(liga, c.sigla, sf.value, j.id), j.nome + ' agora é ' + G.FUNCOES[sf.value] + '.'); })));
       acoes.appendChild(h('div', { class: 'botoes' },
         botao('Vitamina (+30 energia, ' + dinheiro(15000) + ')', function () { fechar(); acao(G.darVitamina(liga, c.sigla, j.id), 'Energia lá em cima.'); })));
       acoes.appendChild(h('div', { class: 'campos' }, campo('Renovar por', anos), botao('Renovar contrato', function () { fechar(); acao(G.renovarContrato(liga, c.sigla, j.id, +anos.value), 'Contrato renovado.'); })));
@@ -495,6 +714,10 @@
       if (!j.pessoa) acoes.appendChild(h('div', { class: 'botoes' }, botao('Vender pra liga agora (' + dinheiro(Math.round(G.valor(j) * 0.7)) + ')', function () {
         if (!confirmar('Vender ' + j.nome + ' agora por 70% do valor?')) return;
         fechar(); acao(G.venderParaLiga(liga, c.sigla, j.id), 'Vendido.');
+      }, 'perigo')));
+      acoes.appendChild(h('div', { class: 'botoes' }, botao('Rescindir contrato', function () {
+        if (!confirmar('Rescindir com ' + j.nome + '? Ele sai do ' + c.nome + ' e fica sem clube.')) return;
+        fechar(); acao(G.rescindir(liga, c.sigla, j.id), j.nome + ' saiu e está sem clube.');
       }, 'perigo')));
     } else if (c && podeMexer() && c.sigla !== pref.sigla) {
       var minhaC = clube(), ofer = entrada('number', G.precoPedido(c, j), { min: 10000, step: 10000 });
@@ -526,25 +749,36 @@
     m.appendChild(h('h2', {}, 'Treino'));
     if (aviseSemPermissao(m)) return;
     m.appendChild(h('p', { role: 'status' }, 'Treinos que sobram nesta rodada: ', h('strong', {}, String(pts)), '. Depois de cada jogo volta pra ' + (liga.config.treinoPontos || 3) + '.'));
-    var g = h('div', { class: 'grade' });
+    var g = h('div', { class: 'ladrilhos' });
     Object.keys(G.FOCOS).forEach(function (k) {
       var F = G.FOCOS[k];
-      g.appendChild(cartao(F.nome, h('p', { class: 'ajuda' }, F.desc), botao('Treinar ' + F.nome.toLowerCase(), function () {
+      g.appendChild(h('button', { type: 'button', title: F.desc, disabled: pts <= 0 || !pode, onclick: function () {
         acao(G.treinar(liga, c.sigla, k), function (x) { return x.melhoraram.length ? 'Melhoraram: ' + x.melhoraram.join(', ') + '.' : 'Treino feito. Ninguém subiu atributo dessa vez, mas a forma melhorou.'; });
-      }, 'principal', { disabled: pts <= 0 || !pode })));
+      } }, F.nome, h('small', { class: 'ajuda' }, F.desc)));
     });
     m.appendChild(cartao('Treino do time todo', g));
-    // treino individual e de posição
-    var sj = selecao(r.elenco.map(function (j) { return [j.id, j.nome + ' (' + j.pos + ', ' + j.geral + ')']; }), r.elenco[0] && r.elenco[0].id);
-    var sa = selecao(ATR.map(function (k) { return [k, NOME_ATR[k]]; }), 'vel');
-    var sp = selecao(Sim.POSICOES.filter(function (p) { return p !== 'GOL'; }).map(function (p) { return [p, NOME_POS[p]]; }), 'LAT');
-    m.appendChild(cartao('Treino individual',
-      h('p', { class: 'ajuda' }, 'Um treino inteiro pra um jogador só. Dá pra treinar atributo de outra posição, por exemplo um atacante treinando velocidade, cruzamento (passe) e marcação pra virar lateral.'),
-      h('div', { class: 'campos' }, campo('Jogador', sj), campo('Atributo', sa),
-        botao('Treinar atributo', function () { acao(G.treinarJogador(liga, c.sigla, sj.value, sa.value), function (x) { return x.subiu ? 'Subiu pra ' + x.valor + '.' : 'Treinou, mas não subiu dessa vez.'; }); }, '', { disabled: pts <= 0 })),
-      h('div', { class: 'campos' }, campo('Ensinar a posição', sp),
-        botao('Treinar posição', function () { acao(G.treinarPosicao(liga, c.sigla, sj.value, sp.value), function (x) { return x.pronto ? 'Aprendeu a posição nova!' : 'Faltam ' + x.falta + ' treinos.'; }); }, '', { disabled: pts <= 0 })),
-      h('p', { class: 'ajuda' }, 'Fora de posição o overall cai de 7% a 16%. Depois de ' + G.SESSOES_POSICAO + ' treinos de posição ele aprende e cai só 2%. Cada jogador aprende até 3 posições a mais.')));
+    // ficha de treino: pra um jogador só, o treinador passa a ficha e o jogador cumpre (ou não)
+    var sj = selecao(r.elenco.map(function (j) { return [j.id, j.nome + ' (' + j.pos + ', ' + j.geral + ')' + (j.pessoa && j.dono !== c.dono ? ' • de ' + j.dono : '')]; }), r.elenco[0] && r.elenco[0].id);
+    var sa = selecao(ATR.map(function (k) { return [k, NOME_ATR[k]]; }).concat(Sim.POSICOES.filter(function (p) { return p !== 'GOL'; }).map(function (p) { return ['pos:' + p, 'Aprender a jogar de ' + NOME_POS[p]]; })), 'vel');
+    m.appendChild(cartao('Ficha de treino pra um jogador',
+      h('p', { class: 'ajuda' }, 'Você treina o time todo junto. Pra um jogador só, passe uma ficha (gasta 1 treino): se for jogador de uma pessoa, ela recebe e cumpre treinando no Meu jogador; os outros cumprem ou não no fim da rodada. Quem cumpre ganha confiança com você.'),
+      h('div', { class: 'campos' }, campo('Jogador', sj), campo('O que treinar', sa),
+        botao('Passar ficha', function () {
+          var v = sa.value, d = v.indexOf('pos:') === 0 ? { pos: v.slice(4) } : { atr: v };
+          acao(G.passarFicha(liga, c.sigla, sj.value, d), function (x) { return x.real ? 'Ficha enviada pra ' + x.dono + '. Quando ele treinar, conta pra você.' : 'Ficha passada. No fim da rodada ele faz (ou não).'; });
+        }, 'principal', { disabled: pts <= 0 || !pode }))));
+    var sug = G.sugestoes(liga, c.sigla);
+    if (sug.length && pode) {
+      var su = h('ul', {});
+      sug.forEach(function (x) { su.appendChild(h('li', { class: 'botoes' }, h('span', {}, x.nome + ' ' + x.motivo + '. Que tal ' + G.FUNCOES[x.funcao] + '?'),
+        botao('Fazer ' + G.FUNCOES[x.funcao], function () { acao(G.definirFuncao(liga, c.sigla, x.funcao, x.id), x.nome + ' agora é ' + G.FUNCOES[x.funcao] + '.'); }, 'principal'))); });
+      m.appendChild(cartao('Sugestões pro time', su));
+    }
+    var fichas = r.elenco.filter(function (j) { return j.ficha; });
+    if (fichas.length) {
+      var fl = h('ul', {}); fichas.forEach(function (j) { fl.appendChild(h('li', {}, j.nome + ': ' + (j.ficha.atr ? NOME_ATR[j.ficha.atr] : 'aprender ' + NOME_POS[j.ficha.pos]) + (j.pessoa && j.dono !== c.dono ? ' (esperando ' + j.dono + ' treinar)' : ' (faz no fim da rodada)'))); });
+      m.appendChild(cartao('Fichas passadas', fl));
+    }
     var aprend = r.elenco.filter(function (j) { return j.aprendendo; });
     if (aprend.length) {
       var ul = h('ul', {}); aprend.forEach(function (j) { ul.appendChild(h('li', {}, j.nome + ' aprendendo ' + NOME_POS[j.aprendendo.pos] + ': ', barra(j.aprendendo.pts, G.SESSOES_POSICAO), ' ' + j.aprendendo.pts + '/' + G.SESSOES_POSICAO)); });
@@ -639,6 +873,7 @@
   function telaJogos(m) {
     var c = clube();
     m.appendChild(h('h2', {}, 'Jogos e tabela'));
+    if (pref.modo !== 'time') c = { sigla: '', nome: '' };
     var tb = h('tbody', {});
     G.tabela(liga).forEach(function (t, i) {
       tb.appendChild(h('tr', { class: t.sigla === c.sigla ? 'meu' : '' }, h('td', { class: 'num' }, (i + 1) + 'º'), h('td', {}, t.nome),
@@ -652,14 +887,9 @@
       var ul = h('ul', {});
       prox.forEach(function (j) {
         ul.appendChild(h('li', { class: 'botoes' }, h('span', {}, j.casa + ' x ' + j.fora + ', ' + G.horaLocal(j.inicio, liga.config.fuso)),
-          j.placar ? h('strong', {}, j.placar[0] + ' x ' + j.placar[1]) : h('a', { class: 'botao', href: 'index.html?ligaJogo=' + encodeURIComponent(j.id) }, 'Assistir em 3D'),
-          j.placar ? null : botao('Simular', function () { simular(j.id); })));
+          j.placar ? h('strong', {}, j.placar[0] + ' x ' + j.placar[1]) : h('a', { class: 'botao', href: 'index.html?ligaJogo=' + encodeURIComponent(j.id) }, 'Assistir em 3D')));
       });
-      m.appendChild(cartao('Rodada ' + prox[0].rodada, ul, botao('Simular a rodada toda', function () {
-        if (soAdmin()) return;
-        var n = 0; G.proximaRodada(liga).forEach(function (j) { if (!j.placar && G.simularJogo(liga, j.id).ok) n++; });
-        salvar(); render(); aviso(n + ' jogos simulados. Veja a tabela.');
-      }, 'principal')));
+      m.appendChild(cartao('Rodada ' + prox[0].rodada, temAoVivo ? h('p', {}, h('a', { class: 'botao principal', href: 'assistir' }, '🔴 Ao vivo agora')) : null, ul));
     }
     // calendário do meu time
     var cal = h('tbody', {});
@@ -667,7 +897,7 @@
       cal.appendChild(h('tr', {}, h('td', { class: 'num' }, String(j.rodada)), h('td', {}, G.horaLocal(j.inicio, liga.config.fuso)),
         h('td', {}, j.casa + ' x ' + j.fora), h('td', {}, j.placar ? j.placar[0] + ' x ' + j.placar[1] : '-')));
     });
-    m.appendChild(cartao('Calendário do ' + c.nome, h('div', { class: 'tabela-rolagem' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', { class: 'num' }, 'Rod.'), h('th', {}, 'Quando'), h('th', {}, 'Jogo'), h('th', {}, 'Placar'))), cal))));
+    if (c.sigla) m.appendChild(cartao('Calendário do ' + c.nome, h('div', { class: 'tabela-rolagem' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', { class: 'num' }, 'Rod.'), h('th', {}, 'Quando'), h('th', {}, 'Jogo'), h('th', {}, 'Placar'))), cal))));
   }
 
   // =================== ESTÁDIO ===================
@@ -755,7 +985,7 @@
   function telaJogador(m) {
     var p = pessoa();
     m.appendChild(h('h2', {}, 'Meu jogador'));
-    if (!p) { m.appendChild(cartao('Antes', h('p', {}, 'Diga seu nome no Início (ou no campo "Você é", lá em cima).'), botao('Ir pro Início', function () { irPara('inicio'); }, 'principal'))); return; }
+    if (!p) { m.appendChild(cartao('Antes', h('p', {}, 'Diga seu nome no Menu, lá em cima.'), botao('Ir pro Início', function () { irPara('inicio'); }, 'principal'))); return; }
     var mj = G.meuJogador(liga, p);
     if (!mj) return formCriarJogador(m, p);
     var j = mj.j, c = mj.c, cv = h('canvas', { width: 128, height: 128, class: 'rosto', role: 'img', 'aria-label': j.img ? 'Sua foto' : 'Rosto desenhado do seu jogador' });
@@ -859,39 +1089,87 @@
     previa();
     return sec;
   }
-  function camposVisual(v) {
-    var box = h('div', { class: 'campos' }), sels = {};
+  // todas as características que o desenho já sabe fazer; quando vierem itens gerados por IA, entram aqui também
+  var GRUPOS_VISUAL = [
+    ['Rosto', ['pele', 'formato', 'olhos', 'nariz', 'barba']],
+    ['Cabelo', ['cabelo', 'corCabelo', 'faixa']],
+    ['Corpo', ['porte', 'altura', 'tatuagem']],
+    ['Uniforme', ['manga', 'meiao', 'chuteira', 'cano', 'luva', 'munhequeira', 'oculos']],
+    ['Acessórios (loja, grátis no teste)', ['brinco', 'corBrinco', 'corrente']]
+  ];
+  var NOMES_FORMA = { formato: ['Oval', 'Largo', 'Comprido', 'Quadrado'], olhos: ['Abertos', 'Puxados', 'Sobrancelha baixa'], nariz: ['Fino', 'Médio', 'Largo'] };
+  function camposVisual(v, aoMudar) {
+    var box = h('div', { class: 'visual-grupos' }), sels = {};
     if (!V) return { el: box, valor: function () { return {}; } };
-    ['pele', 'cabelo', 'corCabelo', 'barba', 'porte', 'chuteira', 'manga', 'faixa', 'oculos'].forEach(function (k) {
-      sels[k] = selecao(V.OPCOES[k], v[k]); box.appendChild(campo(V.NOMES[k] || k, sels[k]));
+    GRUPOS_VISUAL.forEach(function (g) {
+      var linha = h('div', { class: 'campos' });
+      g[1].forEach(function (k) {
+        var el;
+        if (k === 'altura') el = entrada('number', v.altura || 178, { min: 150, max: 210 });
+        else if (NOMES_FORMA[k]) el = selecao(NOMES_FORMA[k].map(function (t, i) { return [i, t]; }), v[k] || 0);
+        else if (V.OPCOES[k]) el = selecao(V.OPCOES[k], v[k] || V.OPCOES[k][0]);
+        if (!el) return;
+        sels[k] = el; el.addEventListener('input', function () { if (aoMudar) aoMudar(); }); el.addEventListener('change', function () { if (aoMudar) aoMudar(); });
+        linha.appendChild(campo(k === 'formato' ? 'formato do rosto' : k === 'olhos' ? 'olhos' : k === 'nariz' ? 'nariz' : (V.NOMES[k] || k), el));
+      });
+      if (linha.children.length) box.appendChild(h('details', { class: 'grupo-visual', open: g[0] === 'Rosto' }, h('summary', {}, g[0]), linha));
     });
-    var loja = h('div', { class: 'campos' });
-    ['brinco', 'corBrinco', 'corrente', 'munhequeira', 'tatuagem'].forEach(function (k) {
-      if (!V.OPCOES[k]) return;
-      sels[k] = selecao(V.OPCOES[k], v[k] || V.OPCOES[k][0]); loja.appendChild(campo(V.NOMES[k] || k, sels[k]));
-    });
-    if (loja.children.length) box = h('div', {}, box, h('h3', {}, 'Acessórios (loja, grátis no teste)'), loja);
     return { el: box, valor: function () { var o = {}; Object.keys(sels).forEach(function (k) { o[k] = sels[k].value; }); return Object.assign({}, v, o); } };
   }
   function formCriarJogador(m, p) {
-    var nome = entrada('text', '', { maxlength: 30, autocomplete: 'off' }), pos = selecao(Sim.POSICOES.map(function (q) { return [q, NOME_POS[q]]; }), 'ATA');
+    var nome = entrada('text', '', { maxlength: 30, autocomplete: 'off', placeholder: 'Nome do jogador' }), pos = selecao(Sim.POSICOES.map(function (q) { return [q, NOME_POS[q]]; }), 'ATA');
     var num = entrada('number', 10, { min: 1, max: 99 }), idade = entrada('number', 22, { min: 16, max: 45 }), insta = entrada('text', '', { maxlength: 31, placeholder: '@seuinsta (opcional)' });
     var foto = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp' }), cons = h('input', { type: 'checkbox' });
     var sc = selecao([['', 'Escolho depois']].concat(liga.ordem.map(function (s) { return [s, liga.clubes[s].nome]; })), '');
-    var vis = camposVisual(V ? V.gerarVisual(p, 'ATA') : {});
-    m.appendChild(cartao('Criar meu jogador',
-      h('p', { class: 'ajuda' }, 'Cada pessoa tem um jogador só. Ele começa com overall médio e potencial alto, e sobe treinando. Pra outro time te contratar, o seu time aceita a oferta e você também precisa topar.'),
-      h('div', { class: 'campos' }, campo('Nome do jogador', nome), campo('Posição', pos), campo('Número', num), campo('Idade', idade), campo('Instagram', insta), campo('Time', sc)),
-      h('h3', {}, 'Rosto desenhado'), vis.el,
-      h('h3', {}, 'Ou foto de verdade'), h('div', { class: 'campos' }, campo('Foto (fica só neste aparelho)', foto)),
+    var lugar = selecao([['', 'Só entrar no elenco']], ''), infoTime = h('p', { class: 'ajuda', 'aria-live': 'polite' });
+    var cv = h('canvas', { width: 220, height: 220, class: 'avatar-previa', role: 'img', 'aria-label': 'Prévia do seu jogador' });
+    var legenda = h('p', { class: 'avatar-nome' }), desc = h('p', { class: 'ajuda avatar-desc', 'aria-live': 'polite' });
+    var fotoImg = '';
+    var vis = camposVisual(V ? V.gerarVisual(p, 'ATA') : {}, previa);
+    function corTime() { var c = sc.value && liga.clubes[sc.value]; return c ? c.cores : { primaria: '#1d4ed8', secundaria: '#ffffff' }; }
+    function previa() {
+      var ctx = cv.getContext && cv.getContext('2d'); if (!ctx) return;
+      var cor = corTime();
+      if (fotoImg) desenharRostoEm(cv, { img: fotoImg });
+      else if (V) { ctx.clearRect(0, 0, cv.width, cv.height); V.desenharRosto(ctx, cv.width, V.normalizarVisual(vis.valor(), nome.value || p, pos.value), cor.primaria, cor.secundaria || '#ffffff'); }
+      legenda.textContent = (nome.value.trim() || 'Seu jogador') + ' • ' + (+num.value || '') + ' • ' + NOME_POS[pos.value] + ' • ' + (+idade.value || 22) + ' anos';
+      desc.textContent = V && V.descrever ? V.descrever(V.normalizarVisual(vis.valor(), nome.value || p, pos.value)) : '';
+    }
+    function atualizarTime() {
+      lugar.textContent = ''; lugar.appendChild(h('option', { value: '' }, 'Só entrar no elenco'));
+      var c = sc.value && liga.clubes[sc.value];
+      if (!c) { infoTime.textContent = 'Sem time agora: ele fica livre no mercado.'; lugar.disabled = true; previa(); return; }
+      lugar.disabled = false;
+      c.elenco.filter(function (j) { return !j.pessoa && !j.criado && Sim.normalizarPos(j.pos) === Sim.normalizarPos(pos.value); })
+        .sort(function (a, b) { return G.geral(a) - G.geral(b); })
+        .forEach(function (j) { lugar.appendChild(h('option', { value: j.id }, 'No lugar de ' + j.nome + ' (' + G.geral(j) + ')')); });
+      var cheio = c.elenco.length >= G.LIMITE_ELENCO;
+      infoTime.textContent = 'O ' + c.nome + ' tem ' + c.elenco.length + ' de ' + G.LIMITE_ELENCO + ' jogadores. ' +
+        (!c.dono || c.dono === p ? 'Sem treinador de outra pessoa: entra na hora' + (cheio ? ', no lugar do gerado mais fraco da posição.' : '.')
+                                 : 'Tem treinador (' + c.dono + '): ele recebe o pedido e aprova' + (cheio ? ', escolhendo quem sai.' : '.')) +
+        ' Quem sai pra você entrar fica sem clube.';
+      previa();
+    }
+    [nome, num, idade].forEach(function (el) { el.addEventListener('input', previa); });
+    pos.addEventListener('change', atualizarTime); sc.addEventListener('change', atualizarTime);
+    foto.addEventListener('change', function () { lerFoto(foto.files[0], function (img) { fotoImg = img || ''; previa(); }); });
+    var lado = h('div', { class: 'avatar-lado' }, cv, legenda, desc,
+      h('p', { class: 'ajuda' }, 'Mais roupas, cabelos e itens feitos com IA entram aqui depois.'));
+    var form = h('div', { class: 'avatar-form' },
+      h('div', { class: 'campos' }, campo('Nome', nome), campo('Posição', pos), campo('Número', num), campo('Idade', idade), campo('Instagram', insta)),
+      h('div', { class: 'campos' }, campo('Time', sc), campo('Como entra', lugar)), infoTime,
+      vis.el,
+      h('details', { class: 'grupo-visual' }, h('summary', {}, 'Ou foto de verdade'), h('div', { class: 'campos' }, campo('Foto (fica só neste aparelho)', foto))),
       h('label', { class: 'linha' }, cons, 'Autorizo usar esse nome no jogo e, se mandei foto, ela é minha ou tenho autorização.'),
       botao('Criar jogador', function () {
-        lerFoto(foto.files[0], function (img) {
-          if (img === null) return;
-          acao(G.criarMeuJogador(liga, { dono: p, nome: nome.value, pos: pos.value, numero: +num.value, idade: +idade.value, insta: insta.value, img: img || '', visual: vis.valor(), consentimento: cons.checked, clube: sc.value || undefined }),
-            function (r) { return r.entrada && r.entrada.entrou ? 'Jogador criado e já no time!' : r.entrada && r.entrada.esperando ? 'Jogador criado. O pedido pro time está esperando o dono.' : 'Jogador criado.'; });
-        });
-      }, 'principal')));
+        acao(G.criarMeuJogador(liga, { dono: p, nome: nome.value, pos: pos.value, numero: +num.value, idade: +idade.value, insta: insta.value, img: fotoImg || '', visual: vis.valor(),
+                                       consentimento: cons.checked, clube: sc.value || undefined, noLugarDe: lugar.value || undefined }),
+          function (r) { return r.entrada && r.entrada.entrou ? 'Jogador criado e já no time!' + (r.entrada.saiu ? ' ' + r.entrada.saiu + ' ficou sem clube.' : '')
+                         : r.entrada && r.entrada.esperando ? 'Jogador criado. O pedido foi pro treinador do time aprovar.'
+                         : r.entrada && r.entrada.erro ? 'Jogador criado, mas não entrou no time: ' + r.entrada.erro : 'Jogador criado.'; });
+      }, 'principal'));
+    m.appendChild(cartao('Criar meu jogador', h('div', { class: 'criar-jogador' }, lado, form)));
+    atualizarTime();
   }
 
   // =================== TREINADOR E DONO ===================
@@ -930,12 +1208,12 @@
   function telaAjuda(m) {
     m.appendChild(h('h2', {}, 'Passo a passo'));
     var passos = [
-      ['Diga quem você é', 'No Início (ou em "Você é", lá em cima), escreva seu nome. Na primeira vez os 8 times ficam no seu nome.'],
-      ['Escolha o time', 'Em "Time que estou gerindo", lá em cima, troque entre os seus times.'],
+      ['Entre passo a passo', 'Nome e @, seguir as páginas e escolher como entra: como jogador, com um time ou só assistindo. Dá pra trocar depois no Menu.'],
+      ['Escolha o time', 'Se você tem mais de um time, troque lá em cima, do lado do escudo.'],
       ['Deixe o time com a sua cara', 'Em Clube e uniforme: nome, cores, @ do Instagram, escudo, uniforme (camisa, calção, meião, goleiro, patrocínio e reserva), bandeira e camisa da torcida. Cada arte tem "Baixar imagem".'],
-      ['Monte a escalação', 'Em Elenco: escolha a formação, toque numa posição do campo e depois no jogador. O número mostra o overall dele naquela posição. Atacante no meio-campo cai; na posição dele fica no máximo.'],
+      ['Monte a escalação', 'Em Escalação: arraste um botão pro outro (ou toque num e depois no outro). O banco fica do lado. O número verde, amarelo ou vermelho é o overall dele naquela posição.'],
       ['Ensine posição nova', 'Em Treino ou na ficha do jogador: "Treinar posição". Em ' + G.SESSOES_POSICAO + ' treinos ele aprende e quase não perde overall ali. Dá pra subir atributos de outra posição também (ex.: velocidade, passe e marcação pra virar lateral).'],
-      ['Treine o time', 'Cada rodada tem ' + (liga.config.treinoPontos || 3) + ' treinos: coletivo, finalização, drible, passe, marcação, goleiros ou físico.'],
+      ['Treine o time', 'Cada rodada tem ' + (liga.config.treinoPontos || 3) + ' treinos pro time todo. Pra um jogador só, passe uma ficha: ele cumpre (ou não) e ganha confiança com você.'],
       ['Ajuste como o time joga', 'Em Elenco, "Como o time joga": postura, pressão, passe curto/misto/longo e linha de defesa. Passe curto faz o time tocar a bola; longo faz lançar.'],
       ['Contrate e venda', 'No Mercado: livres, anúncios dos outros, proposta por jogador de outro time (ou empréstimo) e as propostas que chegam pra você.'],
       ['Crie o seu jogador', 'Em Meu jogador: nome, posição, número, rosto desenhado ou foto (com autorização). Ele entra direto em time seu ou sem dono; em time de outra pessoa, o dono precisa deixar.'],
@@ -948,14 +1226,58 @@
     m.appendChild(cartao('Do zero até o primeiro jogo', ol));
     m.appendChild(cartao('Bom saber',
       servidor ? h('p', {}, 'A liga está no servidor: cada um entra com o próprio código e mexe só no que é seu. ', botao('Sair (esquecer meu código neste navegador)', sairDoServidor))
-        : h('p', {}, 'Por enquanto a liga fica salva neste aparelho e neste navegador. Pra cada amigo mexer no próprio time de outro celular, a liga precisa rodar no servidor (pasta servidor), e isso só vai ao ar quando você liberar.'),
-      h('p', {}, 'Nada aqui publica nem posta em rede social. O @ do Instagram é só o nome que aparece no jogo.'),
+        : h('p', {}, 'Por enquanto a liga fica salva neste aparelho e neste navegador.'),
+      h('p', {}, 'Nada aqui publica nem posta em rede social. O @ do Instagram é só o nome que aparece no jogo.')));
+  }
+
+  // =================== GESTÃO DA LIGA (só quem organiza) ===================
+  function telaGestao(m) {
+    m.appendChild(h('h2', {}, 'Gestão da liga'));
+    if (!souAdmin()) { m.appendChild(h('p', {}, 'Só quem organiza a liga vê essa parte.')); return; }
+    var prox = G.proximaRodada(liga);
+    if (prox.length) {
+      var ul = h('ul', {});
+      prox.forEach(function (j) {
+        ul.appendChild(h('li', { class: 'botoes' }, h('span', {}, j.casa + ' x ' + j.fora + ', ' + G.horaLocal(j.inicio, liga.config.fuso)),
+          j.placar ? h('strong', {}, j.placar[0] + ' x ' + j.placar[1]) : botao('Simular', function () { simular(j.id); })));
+      });
+      m.appendChild(cartao('Rodada ' + prox[0].rodada, ul, botao('Simular a rodada toda', function () {
+        var n = 0; G.proximaRodada(liga).forEach(function (j) { if (!j.placar && G.simularJogo(liga, j.id).ok) n++; });
+        salvar(); render(); aviso(n + ' jogos simulados. Veja a tabela.');
+      }, 'principal'), servidor ? h('p', { class: 'ajuda' }, 'No servidor, os jogos também são simulados sozinhos meia hora depois do horário.') : null));
+    } else m.appendChild(cartao('Rodada', h('p', {}, 'A temporada acabou.')));
+    // passar times
+    var st = selecao(liga.ordem.map(function (x) { return [x, liga.clubes[x].nome + ' (dono: ' + (liga.clubes[x].dono || 'ninguém') + ')']; }), pref.sigla);
+    var novo = entrada('text', '', { maxlength: 40 });
+    m.appendChild(cartao('Passar times pros amigos',
+      h('p', { class: 'ajuda' }, servidor ? 'Escreva o nome igual ao da conta da pessoa (o mesmo do código dela).' : 'Escreva o nome igual a pessoa vai usar no menu, em "Seu nome".'),
+      h('div', { class: 'campos' }, campo('Time', st), campo('Novo dono', novo), botao('Passar o time', function () {
+        var v = String(novo.value || '').replace(/[<>]/g, '').trim().slice(0, 40), c = liga.clubes[st.value];
+        if (v === (c.dono || '')) return aviso('Esse já é o dono.', true);
+        if (!confirmar(v ? 'Passar o ' + c.nome + ' pra ' + v + '?' : 'Deixar o ' + c.nome + ' sem dono?')) return;
+        acao(G.passarTime(liga, c.sigla, v), v ? 'O ' + c.nome + ' agora é de ' + v + '.' : 'O time ficou sem dono.');
+      }, 'principal'))));
+    // instagram
+    var il = entrada('text', liga.config.instaLiga ? '@' + liga.config.instaLiga : '', { maxlength: 31, placeholder: '@paginadaliga' });
+    var io = entrada('text', '@' + (liga.config.instaOrganizador || 'detto.galo'), { maxlength: 31 });
+    m.appendChild(cartao('Páginas pra seguir na entrada',
+      h('p', { class: 'ajuda' }, 'Quem entra vê o botão de seguir essas páginas. O Instagram não deixa o site conferir sozinho se a pessoa segue, então ela marca "Já sigo".'),
+      h('div', { class: 'campos' }, campo('Seu perfil', io), campo('Página da liga', il), botao('Salvar', function () { acao(G.configurarLiga(liga, { instaOrganizador: io.value, instaLiga: il.value }), 'Páginas salvas.'); }, 'principal'))));
+    // códigos
+    m.appendChild(cartao('Códigos de acesso', servidor
+      ? h('p', {}, 'Cada pessoa entra com um código. Pra criar: no PC do servidor, LIGA-NO-SERVIDOR.bat, opção de novo código. O código aparece uma vez só: mande no privado.')
+      : h('p', {}, 'A liga está só neste aparelho. Pra cada amigo entrar com o próprio código, rode a liga no servidor (LIGA-NO-SERVIDOR.bat).')));
+    // cópia
+    m.appendChild(cartao('Narração com a sua voz',
+      h('p', { class: 'ajuda' }, 'Grave as falas do narrador uma a uma (lances e nomes dos times). O jogo monta a narração com elas; quem assiste liga ou desliga a narração.'),
+      h('div', { class: 'botoes' }, h('a', { class: 'botao principal', href: 'gravar-narracao.html', target: '_blank', rel: 'noopener' }, '🎙️ Abrir o estúdio de narração'))));
+    m.appendChild(cartao('Cópia da liga',
       h('div', { class: 'botoes' },
         botao('Baixar cópia da liga (arquivo)', function () {
           var a = document.createElement('a'); a.download = 'liga-hublab-rp.json';
           a.href = URL.createObjectURL(new Blob([JSON.stringify(liga)], { type: 'application/json' })); document.body.appendChild(a); a.click(); a.remove();
         }),
-        (function () {
+        servidor ? null : (function () {
           var f = h('input', { type: 'file', accept: 'application/json', class: 'sr-only', id: 'in-carregar-liga' });
           f.addEventListener('change', function () {
             var arq = f.files[0]; if (!arq) return;
@@ -970,13 +1292,13 @@
         })(),
         servidor ? null : botao('Começar a liga do zero', function () {
           if (!confirmar('Apagar a liga deste aparelho e começar de novo? Baixe uma cópia antes se quiser guardar.')) return;
-          liga = G.criarLiga({}); if (pessoa()) liga.ordem.forEach(function (s) { liga.clubes[s].dono = pessoa(); });
+          liga = G.criarLiga({}); if (pessoa()) { liga.ordem.forEach(function (s) { liga.clubes[s].dono = pessoa(); }); liga.organizador = pessoa(); }
           salvar(); irPara('inicio'); aviso('Liga nova criada.');
         }, 'perigo'))));
   }
 
   var TELAS = { inicio: telaInicio, elenco: telaElenco, treino: telaTreino, mercado: telaMercado, jogos: telaJogos, estadio: telaEstadio,
-                clube: telaClube, jogador: telaJogador, treinador: telaTreinador, ajuda: telaAjuda };
+                clube: telaClube, jogador: telaJogador, treinador: telaTreinador, ajuda: telaAjuda, gestao: telaGestao };
 
   // ---------- ligar a página ----------
   function iniciar() {
@@ -991,6 +1313,9 @@
     $('in-pessoa').addEventListener('change', function () { definirPessoa(this.value); });
     $('btn-contraste').addEventListener('click', function () { var on = document.body.classList.toggle('alto-contraste'); pref.contraste = on; salvarPref(); this.setAttribute('aria-pressed', on ? 'true' : 'false'); });
     $('btn-texto').addEventListener('click', function () { var on = document.body.classList.toggle('texto-grande'); pref.textoGrande = on; salvarPref(); this.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    $('btn-perfil').addEventListener('click', trocarPerfil);
+    $('btn-ajuda').addEventListener('click', function () { $('menu').open = false; irPara('ajuda'); });
+    document.addEventListener('click', function (e) { var mn = $('menu'); if (mn.open && !mn.contains(e.target)) mn.open = false; });
     $('abas').addEventListener('keydown', function (e) {
       var i = ABAS.map(function (a) { return a[0]; }).indexOf(abaAtual), n = ABAS.length;
       if (e.key === 'ArrowRight') i = (i + 1) % n; else if (e.key === 'ArrowLeft') i = (i - 1 + n) % n; else if (e.key === 'Home') i = 0; else if (e.key === 'End') i = n - 1; else return;
@@ -1001,6 +1326,7 @@
     // aberto pelo servidor do bot? então a liga é a de lá, com código de acesso
     if (/^https?:$/.test(location.protocol) && window.fetch) {
       fetch('liga/info', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (info) {
+        temAoVivo = !!info;
         if (!info || info.modo !== 'servidor') { try { localStorage.removeItem('ligaHubLab.servidor'); } catch (e) { /* ok */ } render(); return; }
         var cod = ''; try { cod = localStorage.getItem(CHAVE_CODIGO) || ''; } catch (e) { /* ok */ }
         $('in-pessoa').disabled = true; precisaCodigo = true;
