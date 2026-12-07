@@ -232,8 +232,48 @@
     });
     if (!faltam && cb) cb();
   }
+  // ---------- imagens que o dono do time subiu na liga oficial (escudo, patrocínio, uniforme, bandeira, camisa da torcida) ----------
+  // A liga guarda em clube.identidade.imagens[tipo] = 'imagem/<nome>'; o arquivo mora no servidor da liga (liga/imagem/<nome>).
+  var TIPOS_IMAGEM = ['escudo', 'patrocinio', 'uniforme', 'bandeira', 'torcida'];
+  var oficiais = {}, cacheOf = {}, ouvintes = [];
+  function baseOficial() {
+    var u = raiz && raiz.LIGA_OFICIAL_URL;
+    if (!u) { try { u = raiz.localStorage.getItem('ligaHubLab.base'); } catch (e) { u = ''; } }
+    u = String(u || '').replace(/\/+$/, '');
+    return /^https:\/\/[^\s"'<>]+$/.test(u) ? u + '/' : '';
+  }
+  function usarDaLiga(liga) {
+    oficiais = {};
+    var b = baseOficial(); if (!liga || !liga.clubes || !b) return;
+    Object.keys(liga.clubes).forEach(function (s) {
+      var im = ((liga.clubes[s] || {}).identidade || {}).imagens || {}, o = {}, tem = false;
+      TIPOS_IMAGEM.forEach(function (k) { if (/^imagem\/[\w-]+\.(png|jpg|webp)$/.test(im[k] || '')) { o[k] = b + 'liga/' + im[k]; tem = true; } });
+      if (tem) oficiais[s] = o;
+    });
+    if (!raiz || !raiz.Image) return;
+    Object.keys(oficiais).forEach(function (s) {
+      Object.keys(oficiais[s]).forEach(function (k) {
+        var u = oficiais[s][k]; if (cacheOf[u]) return;
+        var im = new raiz.Image(); im.crossOrigin = 'anonymous'; cacheOf[u] = im;
+        im.onload = function () { ouvintes.forEach(function (f) { try { f(s, k); } catch (e) { /* ok */ } }); };
+        im.src = u;
+      });
+    });
+  }
+  function imagemDoTime(sigla, tipo) {
+    var o = oficiais[String(sigla || '').toUpperCase()], u = o && o[tipo], im = u && cacheOf[u];
+    return im && im.complete && im.naturalWidth ? im : null;
+  }
+  function enderecoDoTime(sigla, tipo) { var o = oficiais[String(sigla || '').toUpperCase()]; return (o && o[tipo]) || ''; }
+  function aoCarregar(fn) { if (typeof fn === 'function') ouvintes.push(fn); }
+  // desenha a imagem inteira dentro do retângulo, sem cortar nem esticar
+  function caber(ctx, im, x, y, w, hh) {
+    var esc = Math.min(w / im.naturalWidth, hh / im.naturalHeight), lw = im.naturalWidth * esc, lh = im.naturalHeight * esc;
+    ctx.drawImage(im, x + (w - lw) / 2, y + (hh - lh) / 2, lw, lh);
+  }
   // desenha o escudo salvo do time (gerado ou enviado). Devolve false se o time não tem escudo salvo.
   function desenharDoTime(ctx, tam, sigla) {
+    var of = imagemDoTime(sigla, 'escudo'); if (of) { caber(ctx, of, 0, 0, tam, tam); return true; }
     var e = doTime(sigla); if (!e) return false;
     if (e.tipo === 'gerado') { desenhar(ctx, tam, e.spec); return true; }
     var im = cacheImg[String(sigla).toUpperCase()];
@@ -299,9 +339,14 @@
     };
     V._escudoLigado = true;
   }
-  if (raiz && raiz.document) { ligarNoJogo(); preparar(); }
+  if (raiz && raiz.document) {
+    ligarNoJogo(); preparar();
+    // a partida 3D lê a cópia da liga oficial que o painel deixou neste navegador
+    try { if (raiz.localStorage.getItem('ligaHubLab.servidor') === '1') usarDaLiga(JSON.parse(raiz.localStorage.getItem('ligaHubLab.liga') || 'null')); } catch (e) { /* sem cópia */ }
+  }
 
   return { FORMAS: FORMAS, PADROES: PADROES, SIMBOLOS: SIMBOLOS, FONTES: NOMES_FONTES, POSICOES: POSICOES, TAM: TAM_PADRAO,
            normalizar: normalizar, desenhar: desenhar, aleatorio: aleatorio, padronizar: padronizar, conferirArquivo: conferirArquivo,
-           lerTodos: lerTodos, salvar: salvar, doTime: doTime, preparar: preparar, desenharDoTime: desenharDoTime, ligarNoJogo: ligarNoJogo };
+           lerTodos: lerTodos, salvar: salvar, doTime: doTime, preparar: preparar, desenharDoTime: desenharDoTime, ligarNoJogo: ligarNoJogo,
+           TIPOS_IMAGEM: TIPOS_IMAGEM, usarDaLiga: usarDaLiga, imagemDoTime: imagemDoTime, enderecoDoTime: enderecoDoTime, aoCarregar: aoCarregar, caber: caber };
 });

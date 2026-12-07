@@ -510,6 +510,64 @@ function ligaAudioGet(res, nome) {
     res.end(buf);
   });
 }
+// imagens do time que o dono sobe (escudo, patrocínio, uniforme, bandeira, camisa da torcida): dados-servidor/imagens, nome sorteado
+const PASTA_IMAGENS = path.join(CFG.pastaDados, 'imagens');
+const EXT_IMAGEM = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
+// confere pelo começo do arquivo que é mesmo PNG, JPG ou WEBP (não confia só no tipo que o navegador diz)
+function tipoReal(buf) {
+  if (buf.length > 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'png';
+  if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'jpg';
+  if (buf.length > 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return 'webp';
+  return '';
+}
+function apagarImagem(ref) {
+  const nome = String(ref || '').replace(/^imagem\//, '');
+  if (!/^[\w-]+\.(png|jpg|webp)$/.test(nome)) return;
+  try { fs.unlinkSync(path.join(PASTA_IMAGENS, nome)); } catch (e) { /* já não estava */ }
+  try { NUVEM.apagar && NUVEM.apagar(path.join(PASTA_IMAGENS, nome)); } catch (e) { /* ok */ }
+}
+async function ligaImagem(req, res, ip) {
+  if (!podeIP(ip, 20, 60000)) return responder(res, 429, { erro: 'muitas imagens seguidas, espera um pouquinho' });
+  const quem = quemDoPedido(req);
+  if (!quem) return responder(res, 401, { erro: 'Código de acesso inválido.' });
+  let corpo;
+  try { corpo = await lerCorpo(req, 1400 * 1024); } catch (e) { return responder(res, 400, { erro: e.message }); }
+  const sigla = String(corpo.sigla || '').toUpperCase(), tipo = String(corpo.tipo || '');
+  if (corpo.remover === true) {
+    const r = LIGA.definirImagem(quem, sigla, tipo, '');
+    if (r.ok) apagarImagem(r.antiga);
+    return responder(res, r.ok ? 200 : (r.status || 422), r);
+  }
+  let buf;
+  try { buf = Buffer.from(String(corpo.dados || ''), 'base64'); } catch (e) { return responder(res, 400, { erro: 'Imagem inválida.' }); }
+  if (!buf.length) return responder(res, 400, { erro: 'Imagem vazia.' });
+  if (buf.length > 900 * 1024) return responder(res, 413, { erro: 'Imagem grande demais (máximo 900 KB).' });
+  const ext = tipoReal(buf);
+  if (!ext || EXT_IMAGEM[String(corpo.mime || '')] !== ext) return responder(res, 415, { erro: 'Mande PNG, JPG ou WEBP.' });
+  if (LIGA.TIPOS_IMAGEM.indexOf(tipo) < 0) return responder(res, 400, { erro: 'Tipo de imagem inválido.' });
+  const nome = sigla.replace(/[^A-Z]/g, '') + '-' + tipo + '-' + crypto.randomBytes(9).toString('hex') + '.' + ext;
+  try { fs.mkdirSync(PASTA_IMAGENS, { recursive: true }); fs.writeFileSync(path.join(PASTA_IMAGENS, nome), buf); }
+  catch (e) { log('Não gravei a imagem:', e.message); return responder(res, 500, { erro: 'Não consegui guardar a imagem.' }); }
+  const r = LIGA.definirImagem(quem, sigla, tipo, 'imagem/' + nome);
+  if (!r.ok) { try { fs.unlinkSync(path.join(PASTA_IMAGENS, nome)); } catch (e) { /* ok */ } return responder(res, r.status || 422, r); }
+  NUVEM.espelhar(path.join(PASTA_IMAGENS, nome));
+  apagarImagem(r.antiga);
+  responder(res, 201, { ok: true, ref: r.ref, versao: LIGA.versao() });
+}
+function ligaImagemGet(res, nome) {
+  if (!/^[\w-]+\.(png|jpg|webp)$/.test(nome)) return responder(res, 404, { erro: 'não encontrado' }, CORS);
+  const arq = path.join(PASTA_IMAGENS, nome);
+  const mandar = (buf) => {
+    res.writeHead(200, Object.assign({ 'Content-Type': TIPOS[path.extname(nome)], 'Cache-Control': 'public, max-age=604800, immutable', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'" }, CORS));
+    res.end(buf);
+  };
+  fs.readFile(arq, (err, buf) => {
+    if (!err) return mandar(buf);
+    // o servidor foi trocado e a pasta veio vazia: tenta pegar a cópia da nuvem uma vez
+    Promise.resolve(NUVEM.restaurarArquivo ? NUVEM.restaurarArquivo(arq) : false).catch(() => false)
+      .then(() => fs.readFile(arq, (e2, b2) => e2 ? responder(res, 404, { erro: 'não encontrado' }, CORS) : mandar(b2)));
+  });
+}
 if (LIGA_AUTO) setInterval(() => { try { LIGA.simularVencidos(); } catch (e) { log('Liga automática:', e.message); } }, 60000).unref();
 
 function historico(res, nome) {
@@ -554,6 +612,8 @@ const servidor = http.createServer((req, res) => {
   if (req.method === 'POST' && p === '/liga/entrar') return ligaEntrar(req, res, ip).catch(e => responder(res, 500, { erro: 'falhou' }));
   if (req.method === 'POST' && p === '/liga/vincular') return ligaVincular(req, res, ip).catch(e => responder(res, 500, { erro: 'falhou' }));
   if (req.method === 'POST' && p === '/liga/convite') return ligaConvite(req, res, ip).catch(e => responder(res, 500, { erro: 'falhou' }));
+  if (req.method === 'POST' && p === '/liga/imagem') return ligaImagem(req, res, ip).catch(e => responder(res, 500, { erro: 'falhou' }));
+  if (req.method === 'GET' && p.startsWith('/liga/imagem/')) return ligaImagemGet(res, p.slice('/liga/imagem/'.length));
   if (req.method === 'POST' && p === '/liga/audio') return ligaAudio(req, res, ip).catch(e => responder(res, 500, { erro: 'falhou' }));
   if (req.method === 'GET' && p.startsWith('/liga/audio/')) return ligaAudioGet(res, p.slice('/liga/audio/'.length));
   if (req.method === 'GET' && (p === '/historico' || p === '/historico/')) return historico(res, '');

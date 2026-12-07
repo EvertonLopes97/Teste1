@@ -8,6 +8,10 @@
   'use strict';
   var U = (typeof module === 'object' && module.exports) ? require('./uniformes.js') : raiz.LigaUniformes;
   var COR = /^#[0-9a-fA-F]{6}$/;
+  // imagem que o dono subiu na liga oficial (via LigaEscudo); sem ela, segue o desenho
+  function imgTime(sigla, tipo) { var E = raiz && raiz.LigaEscudo; return sigla && E && E.imagemDoTime ? E.imagemDoTime(sigla, tipo) : null; }
+  function caberImg(ctx, im, x, y, w, h) { var e = Math.min(w / im.naturalWidth, h / im.naturalHeight), lw = im.naturalWidth * e, lh = im.naturalHeight * e; ctx.drawImage(im, x + (w - lw) / 2, y + (h - lh) / 2, lw, lh); }
+  function cobrirImg(ctx, im, w, h) { var e = Math.max(w / im.naturalWidth, h / im.naturalHeight), lw = im.naturalWidth * e, lh = im.naturalHeight * e; ctx.drawImage(im, (w - lw) / 2, (h - lh) / 2, lw, lh); }
   function cor(c, padrao) { return COR.test(c || '') ? c : padrao; }
   function claro(hex) {
     hex = cor(hex, '#000000');
@@ -57,7 +61,10 @@
       ctx.fillStyle = contraste(det); ctx.font = '700 ' + Math.round(l * 0.04) + 'px system-ui, Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(String(op.sigla).slice(0, 3), x + l * 0.62, y + a * 0.225);
     }
-    if (op.patrocinio) {
+    var pimg = imgTime(op.sigla, 'patrocinio');
+    if (pimg) { // arte do patrocínio no peito
+      caberImg(ctx, pimg, x + l * 0.27, y + a * 0.42, l * 0.46, a * 0.16);
+    } else if (op.patrocinio) {
       var py = y + a * 0.5, ph = a * 0.12;
       ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.fillRect(x + l * 0.27, py - ph / 2, l * 0.46, ph);
       ctx.fillStyle = '#111'; ctx.font = '800 ' + Math.round(ph * 0.55) + 'px system-ui, Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -91,6 +98,8 @@
   function desenharUniforme(ctx, w, h, op) {
     op = op || {};
     ctx.clearRect(0, 0, w, h);
+    var uimg = imgTime(op.sigla, 'uniforme');
+    if (uimg && !op.semImagem) { caberImg(ctx, uimg, 0, 0, w, h); return; }
     var c1 = cor(op.primaria, '#1d4ed8'), c2 = cor(op.secundaria, '#ffffff');
     var l = w * 0.46, a = h * 0.5;
     camisa(ctx, w * 0.03, h * 0.04, l, a, { primaria: c1, secundaria: c2, modelo: op.modelo, detalhe: op.detalhe, patrocinio: op.patrocinio, sigla: op.sigla, numero: op.numero || 10, escudo: op.escudo,
@@ -110,6 +119,8 @@
   // bandeira do clube (2:3), com desenho, cores e frase
   function desenharBandeira(ctx, w, h, b, sigla, cores, escudoFn) {
     b = b || {}; cores = cores || {};
+    var bimg = imgTime(sigla, 'bandeira');
+    if (bimg) { ctx.save(); ctx.clearRect(0, 0, w, h); cobrirImg(ctx, bimg, w, h); ctx.restore(); return; }
     var c1 = cor(b.cor1, cor(cores.primaria, '#1d4ed8')), c2 = cor(b.cor2, cor(cores.secundaria, '#ffffff')), c3 = cor(b.cor3, '#111111');
     ctx.save(); ctx.clearRect(0, 0, w, h);
     ctx.fillStyle = c1; ctx.fillRect(0, 0, w, h);
@@ -174,6 +185,8 @@
   // camisa da torcida: frente (frase) e costas (número 12 e nome), em quatro estilos
   function desenharCamisaTorcida(ctx, w, h, t, sigla, nomeClube, cores, escudoFn) {
     t = t || {}; cores = cores || {};
+    var timg = imgTime(sigla, 'torcida');
+    if (timg) { ctx.clearRect(0, 0, w, h); caberImg(ctx, timg, 0, 0, w, h); return; }
     var c1 = cor(t.cor1, cor(cores.primaria, '#1d4ed8')), c2 = cor(t.cor2, cor(cores.secundaria, '#ffffff'));
     var est = t.estilo || 'classica';
     var modelo = est === 'listrada' ? 'listras' : est === 'retro' ? 'gola' : est === 'treino' ? 'faixa' : est === 'classica' ? 'lisa' : (U.existe(est) ? est : 'lisa');

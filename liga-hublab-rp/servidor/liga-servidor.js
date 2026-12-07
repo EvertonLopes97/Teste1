@@ -362,6 +362,22 @@ function LigaServidor(op) {
     return convites().filter(x => x.tipo === 'time' && podeNoTime(quem, x.sigla)).map(x => ({ sigla: x.sigla, criado: x.criado, usos: x.usos | 0 }));
   }
 
+  // ---------- imagens do time (escudo, patrocínio, uniforme, bandeira, camisa da torcida) ----------
+  // o arquivo fica no disco do servidor; a liga guarda só o endereço curto. Devolve o endereço antigo pra apagar.
+  const TIPOS_IMAGEM = ['escudo', 'patrocinio', 'uniforme', 'bandeira', 'torcida'];
+  function definirImagem(quem, sigla, tipo, ref) {
+    sigla = String(sigla || '').toUpperCase();
+    if (!liga.clubes[sigla]) return { ok: false, erro: 'Time não encontrado.', status: 404 };
+    if (!podeNoTime(quem, sigla)) return { ok: false, erro: 'Só o dono do time (ou quem organiza a liga) muda as imagens.', status: 403 };
+    if (TIPOS_IMAGEM.indexOf(tipo) < 0) return { ok: false, erro: 'Tipo de imagem inválido.', status: 400 };
+    if (ref && !/^imagem\/[\w-]+\.(png|jpg|webp)$/.test(ref)) return { ok: false, erro: 'Imagem inválida.', status: 400 };
+    const c = liga.clubes[sigla]; c.identidade = c.identidade || {}; c.identidade.imagens = c.identidade.imagens || {};
+    const antiga = c.identidade.imagens[tipo] || '';
+    if (ref) c.identidade.imagens[tipo] = ref; else delete c.identidade.imagens[tipo];
+    salvar();
+    log('Liga:', quem.pessoa, ref ? 'subiu' : 'tirou', 'a imagem de', tipo, 'do', sigla);
+    return { ok: true, antiga, ref: ref || '' };
+  }
   // o que cada pessoa vê da liga: pedidos de time só os dela (quem organiza vê todos)
   function ligaPara(quem) {
     if (quem && quem.admin) return liga;
@@ -430,7 +446,7 @@ function LigaServidor(op) {
   return {
     contas,
     contaVazia, antesDoLoginSite, depoisDoLoginSite, ajustarOrganizador, aplicarReservas,
-    criarConviteDono, desligarConviteDono, verConviteDono, usarConviteDono, convitesDono,
+    criarConviteDono, desligarConviteDono, verConviteDono, usarConviteDono, convitesDono, definirImagem, TIPOS_IMAGEM,
     liga: () => liga,
     ligaPara,
     criarConvidado, refazerConvite, usarConvite,

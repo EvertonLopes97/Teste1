@@ -79,7 +79,8 @@
       guardarTreino();
       liga = r.liga; servidor = { pessoa: r.pessoa, admin: !!r.admin, site: !!r.site, logins: r.logins || 0, convites: r.convites || [], convitesTime: r.convitesTime || [], convitesDono: r.convitesDono || [] }; oficialFora = false;
       pref.dono = r.pessoa; if (!pref.sigla || !liga.clubes[pref.sigla]) pref.sigla = liga.ordem[0]; salvarPref();
-      try { localStorage.setItem(CHAVE, JSON.stringify(liga)); localStorage.setItem('ligaHubLab.servidor', '1'); } catch (e) { /* cópia só pro 3D */ }
+      try { localStorage.setItem(CHAVE, JSON.stringify(liga)); localStorage.setItem('ligaHubLab.servidor', '1'); if (BASE_OFICIAL) localStorage.setItem('ligaHubLab.base', BASE_OFICIAL); } catch (e) { /* cópia só pro 3D */ }
+      if (ESC && ESC.usarDaLiga) ESC.usarDaLiga(liga);
       render(); processarConvites(); return true;
     });
   }
@@ -1602,9 +1603,81 @@
       h('div', { class: 'campos' }, campo('Cor 1', t1), campo('Cor 2', t2), campo('Frase', tf), campo('Número nas costas', tn), h('label', { class: 'linha' }, tes, 'Escudo no peito')),
       h('div', { class: 'botoes' }, botao('Salvar camisa', function () { acao(G.editarIdentidade(liga, c.sigla, { torcida: opT() }), 'Camisa da torcida salva.'); }, 'principal'),
         botao('Baixar imagem', function () { A.baixarPNG(cvT, 'camisa-torcida-' + c.sigla); }))), h('div', { class: 'previa-fixa' }, cvT))));
+    m.appendChild(cartaoArtes(c, pode));
     previaU(); previaB(); previaT();
     if (ESC && ESC.preparar) ESC.preparar(function () { previaU(); previaB(); previaT(); }); // escudo enviado como imagem chega um pouco depois
     if (!pode) m.querySelectorAll('button, input, select').forEach(function (x) { x.disabled = true; });
+  }
+
+  // ---------- artes que o dono sobe: escudo, patrocínio, uniforme, bandeira e camisa da torcida ----------
+  var ARTES = [
+    { tipo: 'escudo', nome: 'Escudo', dica: 'PNG com fundo transparente fica melhor. Vai quadrado, 512 por 512.', max: 512, quadrado: true, png: true },
+    { tipo: 'patrocinio', nome: 'Arte do patrocínio', dica: 'A logo do patrocinador. Aparece no peito da camisa, no painel e no jogo 3D.', max: 600, png: true },
+    { tipo: 'uniforme', nome: 'Uniforme pronto', dica: 'Imagem do uniforme inteiro. Aparece no lugar do desenho do uniforme.', max: 1200, png: true },
+    { tipo: 'bandeira', nome: 'Bandeira', dica: 'Fica melhor deitada (mais larga que alta). Aparece no lugar do desenho da bandeira.', max: 1200 },
+    { tipo: 'torcida', nome: 'Camisa da torcida', dica: 'Foto ou arte da camisa da torcida. Aparece no lugar do desenho.', max: 1200, png: true }
+  ];
+  // diminui a imagem no navegador antes de mandar (o servidor aceita até 900 KB)
+  function prepararArte(arq, cfg) {
+    return new Promise(function (ok, falha) {
+      if (!/^image\/(png|jpeg|webp)$/.test(arq.type || '')) return falha(new Error('Mande PNG, JPG ou WEBP.'));
+      if (arq.size > 15 * 1024 * 1024) return falha(new Error('Arquivo grande demais (até 15 MB).'));
+      var url = URL.createObjectURL(arq), im = new Image();
+      im.onerror = function () { URL.revokeObjectURL(url); falha(new Error('Não consegui abrir essa imagem.')); };
+      im.onload = function () {
+        URL.revokeObjectURL(url);
+        var lado = cfg.max, tentativa = 0;
+        (function gerar() {
+          var esc = Math.min(1, lado / Math.max(im.naturalWidth, im.naturalHeight)), w = Math.max(1, Math.round(im.naturalWidth * esc)), hh = Math.max(1, Math.round(im.naturalHeight * esc));
+          var cv = document.createElement('canvas'); cv.width = cfg.quadrado ? lado : w; cv.height = cfg.quadrado ? lado : hh;
+          var ctx = cv.getContext('2d');
+          if (!cfg.png) { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, cv.width, cv.height); }
+          ctx.drawImage(im, (cv.width - w) / 2, (cv.height - hh) / 2, w, hh);
+          var mime = cfg.png ? 'image/png' : 'image/jpeg', dados = cv.toDataURL(mime, 0.88).split(',')[1] || '';
+          if (dados.length * 0.75 > 880 * 1024 && tentativa < 5) { tentativa++; lado = Math.round(lado * 0.75); return gerar(); }
+          if (dados.length * 0.75 > 880 * 1024) return falha(new Error('Mesmo diminuindo, a imagem ficou pesada demais. Tenta uma mais simples.'));
+          ok({ mime: mime, dados: dados, url: 'data:' + mime + ';base64,' + dados });
+        })();
+      };
+      im.src = url;
+    });
+  }
+  // quando chega uma imagem que o dono subiu, redesenha a tela uma vez (escudos, camisas, bandeiras)
+  var redesenhoArte = 0;
+  if (ESC && ESC.aoCarregar) ESC.aoCarregar(function () { clearTimeout(redesenhoArte); redesenhoArte = setTimeout(function () { if (liga) render(); }, 250); });
+  function cartaoArtes(c, pode) {
+    var sec = cartao('Artes do time (subir imagem)',
+      h('p', { class: 'ajuda' }, 'Aqui você sobe as artes prontas do time. A imagem que você subir aparece no lugar do desenho feito aqui no painel, e vale no painel, no estádio e no jogo 3D. Pra voltar pro desenho, é só remover.'));
+    if (!servidor || !BASE_OFICIAL) { sec.appendChild(h('p', { class: 'ajuda' }, 'Subir imagem só funciona na liga oficial, entrando com a sua conta.')); return sec; }
+    var lista = h('div', { class: 'artes' }); sec.appendChild(lista);
+    ARTES.forEach(function (cfg) {
+      var tem = ((c.identidade || {}).imagens || {})[cfg.tipo], end = ESC && ESC.enderecoDoTime ? ESC.enderecoDoTime(c.sigla, cfg.tipo) : '';
+      var previa = h('img', { class: 'arte-previa', alt: tem ? cfg.nome + ' que você subiu' : 'Sem imagem ainda', src: end || 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', crossorigin: 'anonymous' });
+      var arq = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', 'aria-label': 'Escolher imagem: ' + cfg.nome });
+      var estado = h('p', { class: 'ajuda', 'aria-live': 'polite' }, tem ? 'Usando a imagem que você subiu.' : 'Usando o desenho do painel.');
+      var subir = botao('Subir', function () {
+        var f = arq.files && arq.files[0]; if (!f) { aviso('Escolha a imagem primeiro.', true); return; }
+        subir.disabled = true; estado.textContent = 'Preparando a imagem...';
+        prepararArte(f, cfg).then(function (x) {
+          previa.src = x.url; estado.textContent = 'Mandando...';
+          return pedir('POST', urlOficial('liga/imagem'), { sigla: c.sigla, tipo: cfg.tipo, mime: x.mime, dados: x.dados });
+        }).then(function (r) {
+          if (!r.ok) throw new Error(r.erro || 'O servidor não aceitou a imagem.');
+          aviso(cfg.nome + ' salvo.'); return baixarDoServidor();
+        }).catch(function (e) { subir.disabled = false; estado.textContent = e.message || 'Não deu certo.'; aviso(e.message || 'Não deu certo.', true); });
+      }, 'principal');
+      var tirar = botao('Remover', function () {
+        if (!confirm('Tirar a imagem de ' + cfg.nome.toLowerCase() + ' e voltar pro desenho?')) return;
+        pedir('POST', urlOficial('liga/imagem'), { sigla: c.sigla, tipo: cfg.tipo, remover: true }).then(function (r) {
+          if (!r.ok) throw new Error(r.erro || 'Não deu certo.');
+          aviso('Voltou pro desenho.'); return baixarDoServidor();
+        }).catch(function (e) { aviso(e.message || 'Não deu certo.', true); });
+      });
+      if (!tem) tirar.disabled = true;
+      if (!pode) { arq.disabled = true; subir.disabled = true; tirar.disabled = true; }
+      lista.appendChild(h('div', { class: 'arte' }, h('h4', {}, cfg.nome), previa, h('p', { class: 'ajuda' }, cfg.dica), arq, h('div', { class: 'botoes' }, subir, tirar), estado));
+    });
+    return sec;
   }
 
   // =================== MEU JOGADOR ===================

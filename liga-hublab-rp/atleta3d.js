@@ -144,7 +144,11 @@
     }
     texto(num, 256 + 92, 50, 40, contorno);
     var patro = goleiro ? (u.patrocinio || '') : (u.patrocinio || '');
-    if (patro) {
+    var pimg = E && E.imagemDoTime && Tm.sigla ? E.imagemDoTime(Tm.sigla, 'patrocinio') : null;
+    if (pimg) { // arte do patrocínio que o dono subiu, no meio do peito
+      var pe = Math.min(220 / pimg.naturalWidth, 78 / pimg.naturalHeight), pw = pimg.naturalWidth * pe, ph = pimg.naturalHeight * pe;
+      try { x.drawImage(pimg, 256 + 128 - pw / 2, 150 - ph / 2, pw, ph); } catch (e) { /* imagem ainda carregando */ }
+    } else if (patro) {
       x.save(); x.font = '900 36px "Arial Black", Impact, system-ui, sans-serif';
       var w = x.measureText(patro.toUpperCase()).width, esc = Math.min(1, 220 / Math.max(1, w));
       x.translate(256 + 128, 150); x.scale(esc, 1);

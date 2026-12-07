@@ -50,4 +50,17 @@ assert.ok(disco.jogos[0].placar);
 // reabrindo, a liga continua
 const L2 = LigaServidor({ G, arqLiga: path.join(pasta, 'liga.json'), arqContas: path.join(pasta, 'contas.json') });
 assert.strictEqual(L2.liga().clubes[s1].dono, 'Nathan');
-console.log('ok - servidor da liga: contas, permissões, ações, automático (' + n + ' jogos)');
+// imagens do time: só o dono (ou quem organiza) troca; endereço tem que ser da pasta de imagens; remover devolve a antiga pra apagar
+let ri = L2.definirImagem(L2.quem(cNa), s1, 'patrocinio', 'imagem/X-patrocinio-ab12.png'); assert.ok(ri.ok, JSON.stringify(ri));
+assert.strictEqual(L2.liga().clubes[s1].identidade.imagens.patrocinio, 'imagem/X-patrocinio-ab12.png');
+assert.strictEqual(L2.definirImagem(L2.quem(cFa), s1, 'escudo', 'imagem/a.png').status, 403);
+assert.strictEqual(L2.definirImagem(L2.quem(cNa), s1, 'escudo', 'https://mal.com/a.png').ok, false);
+assert.strictEqual(L2.definirImagem(L2.quem(cNa), s1, 'escudo', 'imagem/../../a.png').ok, false);
+assert.strictEqual(L2.definirImagem(L2.quem(cNa), s1, 'fundo', 'imagem/a.png').ok, false);
+assert.ok(L2.definirImagem(L2.quem(cEv), s1, 'bandeira', 'imagem/b.jpg').ok, 'quem organiza também troca');
+ri = L2.definirImagem(L2.quem(cNa), s1, 'patrocinio', ''); assert.ok(ri.ok); assert.strictEqual(ri.antiga, 'imagem/X-patrocinio-ab12.png');
+assert.ok(!('patrocinio' in L2.liga().clubes[s1].identidade.imagens));
+// editar a bandeira pelo painel não apaga a imagem que subiu
+assert.ok(L2.acao(L2.quem(cNa), 'editarIdentidade', [s1, { bandeira: { desenho: 'listras' } }]).ok);
+assert.strictEqual(L2.liga().clubes[s1].identidade.imagens.bandeira, 'imagem/b.jpg');
+console.log('ok - servidor da liga: contas, permissões, ações, automático, imagens (' + n + ' jogos)');
