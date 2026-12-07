@@ -140,7 +140,7 @@ const TIME = ['trocarSigla', 'escalar', 'mudarTatica', 'treinar', 'passarFicha',
   'editarClube', 'editarIdentidade', 'editarTreinador', 'mudarNumero', 'cancelarNumero', 'rescindir',
   'editarAgenda', 'abrirColetiva', 'responderColetiva', 'publicarColetiva', 'proporAmistoso'];
 const PESSOA = ['editarJogador', 'responderComoJogador', 'pedirEntrada', 'treinarMeuJogador', 'responderNumero', 'pedirTime'];
-const ESPECIAIS = ['criarMeuJogador', 'substituirTime', 'passarTime', 'simularJogo', 'configurarLiga', 'responderAmistoso', 'responderPedidoTime'];
+const ESPECIAIS = ['criarTorneio', 'cancelarTorneio', 'refazerCalendario', 'criarMeuJogador', 'substituirTime', 'passarTime', 'simularJogo', 'configurarLiga', 'responderAmistoso', 'responderPedidoTime'];
 const ACOES = TIME.concat(PESSOA, ESPECIAIS);
 
 function LigaServidor(op) {
@@ -188,6 +188,7 @@ function LigaServidor(op) {
     }
     if (fn === 'simularJogo') { args.length = Math.min(args.length, 1); return quem.admin ? null : 'Só quem organiza a liga simula jogo.'; } // o relógio é sempre o do servidor
     if (fn === 'configurarLiga') return quem.admin ? null : 'Só quem organiza a liga mexe nos ajustes dela.';
+    if (fn === 'criarTorneio' || fn === 'cancelarTorneio' || fn === 'refazerCalendario') return quem.admin ? null : 'Só quem organiza a liga mexe nos campeonatos.';
     if (fn === 'responderAmistoso') { // (id, sigla do convidado, aceita): só o dono do time convidado (ou quem organiza) responde
       const c = liga.clubes[String(args[1] || '')];
       if (!c) return 'Time não encontrado.';
@@ -506,7 +507,7 @@ function LigaServidor(op) {
 // devolve só o que o painel usa pra mensagem (sem referência circular nem a liga inteira)
 function resumoResultado(r) {
   const o = {};
-  ['de', 'para', 'subiu', 'valor', 'pontos', 'pronto', 'falta', 'cartasNovas', 'esperando', 'entrou', 'placar', 'dono', 'clube', 'faltam'].forEach(k => { if (r[k] !== undefined) o[k] = r[k]; });
+  ['de', 'para', 'jogos', 'subiu', 'valor', 'pontos', 'pronto', 'falta', 'cartasNovas', 'esperando', 'entrou', 'placar', 'dono', 'clube', 'faltam'].forEach(k => { if (r[k] !== undefined) o[k] = r[k]; });
   if (r.entrada) o.entrada = { entrou: !!r.entrada.entrou, esperando: !!r.entrada.esperando };
   if (r.jogador && r.jogador.nome) o.jogador = { nome: r.jogador.nome };
   if (r.coletiva && r.coletiva.id) o.coletiva = { id: r.coletiva.id, status: r.coletiva.status };

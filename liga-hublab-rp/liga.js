@@ -193,7 +193,8 @@
   function dataHora(data, hora, fuso) { return new Date(data + 'T' + hora + ':00' + fuso); }
   function minutosJogo(cfg) { return (cfg.duracaoSeg + cfg.intervaloTempoSeg) / 60; }
   function montarCalendario(liga) {
-    var cfg = liga.config, rods = paresRodadas(liga.ordem);
+    var cfg = liga.config, rods = paresRodadas(liga.ordem.filter(function (x) { return !liga.clubes[x].acesso; }));
+    if (cfg.turnos === 1) rods = rods.slice(0, rods.length / 2);
     var d = dataHora(cfg.inicio, cfg.hora, cfg.fuso), dias = cfg.dias && cfg.dias.length ? cfg.dias : [6];
     var offsetMin = -parseFuso(cfg.fuso);
     var pular = cfg.pularDatas || [];
@@ -268,6 +269,7 @@
   // resumo = Sim.resumo(); escalados = [ids casa titulares+entraram, ids fora] (opcional; sem isso, os 11 mais descansados)
   function registrarResultado(liga, jogoId, resumo, escalados) {
     var jogo = liga.jogos.filter(function (j) { return j.id === jogoId; })[0]
+            || jogosTorneios(liga).filter(function (j) { return j.id === jogoId; })[0]
             || liga.amistosos.filter(function (j) { return j.id === jogoId; })[0];
     if (!jogo || jogo.placar) return null;
     var cfg = liga.config, casa = liga.clubes[jogo.casa], fora = liga.clubes[jogo.fora];
@@ -275,7 +277,7 @@
     var oficial = jogo.oficial !== false;
     var rel = { jogo: jogo.id, placar: jogo.placar, lesoes: [], publico: 0 };
     if (oficial) {
-      liga.rodadaAtual = Math.max(liga.rodadaAtual, jogo.rodada);
+      if (!jogo.torneio) liga.rodadaAtual = Math.max(liga.rodadaAtual, jogo.rodada);
       var publico = publicoEsperado(liga, casa, fora); rel.publico = publico;
       casa.publico = casa.publico || { total: 0, jogos: 0, lotacao: 0 };
       casa.publico.total += publico; casa.publico.jogos++; casa.publico.lotacao += publico / Math.max(1, capacidade(casa.estadio));
@@ -324,7 +326,13 @@
         }
       });
     });
-    noticia(liga, casa.nome + ' ' + jogo.placar[0] + ' x ' + jogo.placar[1] + ' ' + fora.nome + (oficial ? '' : ' (amistoso, vale pro ranking)'));
+    var tor = jogo.torneio ? torneioDe(liga, jogo.torneio) : null;
+    if (tor && (tor.formato === 'tiro' || tor.etapa === 'mata') && jogo.confronto) {
+      var irmaos = tor.jogos.filter(function (x) { return x.confronto === jogo.confronto; });
+      if (irmaos[irmaos.length - 1] === jogo) vencedorConfronto(tor, jogo.confronto); // empate no fim vai pros pênaltis
+    }
+    noticia(liga, casa.nome + ' ' + jogo.placar[0] + ' x ' + jogo.placar[1] + ' ' + fora.nome + (jogo.penaltis ? ' (pênaltis ' + jogo.penaltis[0] + ' x ' + jogo.penaltis[1] + ')' : '') + (tor ? ' (' + tor.nome + ')' : oficial ? '' : ' (amistoso, vale pro ranking)'));
+    if (tor) { avancarTorneio(liga, tor); return rel; }
     if (oficial && liga.jogos.filter(function (j) { return j.rodada === jogo.rodada && !j.placar; }).length === 0) fecharRodada(liga);
     return rel;
   }
@@ -368,7 +376,7 @@
   function ranking(liga) {
     var t = {};
     liga.ordem.forEach(function (s) { t[s] = { sigla: s, nome: liga.clubes[s].nome, j: 0, v: 0, e: 0, d: 0, gp: 0, gc: 0, sg: 0, pts: 0, amistosos: 0 }; });
-    var jogos = liga.jogos.filter(function (j) { return j.placar; })
+    var jogos = liga.jogos.concat(jogosTorneios(liga)).filter(function (j) { return j.placar; })
       .concat((liga.amistosos || []).filter(function (a) { return a.placar && a.status === 'aceito'; }));
     jogos.forEach(function (j) {
       var a = t[j.casa], b = t[j.fora]; if (!a || !b) return;
@@ -1326,6 +1334,7 @@
   // (bola rolando + intervalo + uma folga pro acréscimo). Antes disso ninguém simula, nem quem organiza.
   function acharJogo(liga, id) {
     return liga.jogos.filter(function (j) { return j.id === id; })[0]
+        || jogosTorneios(liga).filter(function (j) { return j.id === id; })[0]
         || (liga.amistosos || []).filter(function (j) { return j.id === id && j.status === 'aceito'; })[0] || null;
   }
   function fimPrevisto(liga, jogo) {
@@ -1344,7 +1353,15 @@
   // fecha sozinho todo jogo marcado cujo horário já passou (mesma semente do 3D, então o placar bate com o que passou na tela)
   function fecharVencidos(liga, agoraMs) {
     var t = agoraMs || Date.now(), n = 0;
-    liga.jogos.concat((liga.amistosos || []).filter(function (a) { return a.status === 'aceito'; })).forEach(function (j) {
+    var lista = liga.jogos.concat((liga.amistosos || []).filter(function (a) { return a.status === 'aceito'; }));
+    // jogos de campeonato: um de cada vez na ordem do horário, porque fechar uma fase marca a próxima
+    for (var volta = 0; volta < 20; volta++) {
+      var vencido = jogosTorneios(liga).filter(function (j) { return !j.placar && j.inicio && fimPrevisto(liga, j) <= t; })
+        .sort(function (a, b) { return Date.parse(a.inicio) - Date.parse(b.inicio); });
+      if (!vencido.length) break;
+      vencido.forEach(function (j) { if (!j.placar && simularJogo(liga, j.id, t).ok) n++; });
+    }
+    lista.forEach(function (j) {
       if (!j.placar && j.inicio && fimPrevisto(liga, j) <= t && simularJogo(liga, j.id, t).ok) n++;
     });
     return n;
@@ -1360,6 +1377,192 @@
     return { ok: true, jogo: jogo, placar: r.placar, gols: r.gols, relatorio: rel };
   }
 
+  // ===================== campeonatos extras (copa, Série A/B, regional, liga de acesso) =====================
+  // Cada um tem formato próprio e os jogos dele ficam em liga.torneios[i].jogos (a liga principal continua em liga.jogos).
+  // Os jogos acontecem no horário, igual os da liga: o servidor fecha sozinho e o próximo mata-mata é sorteado na hora.
+  var FORMATOS = { pontos: 'Pontos corridos', mata: 'Mata-mata (ida e volta)', tiro: 'Tiro curto (jogo único, quem perde sai)', grupos: 'Grupos + mata-mata' };
+  var TIPOS_TORNEIO = { serieA: 'Série A', serieB: 'Série B', regional: 'Regional', copa: 'Copa', acesso: 'Liga de acesso', outro: 'Outro' };
+  function jogosTorneios(liga) { var r = []; (liga.torneios || []).forEach(function (t) { r.push.apply(r, t.jogos || []); }); return r; }
+  function torneioDe(liga, id) { return (liga.torneios || []).filter(function (t) { return t.id === id; })[0] || null; }
+  // todos os jogos com horário (liga, campeonatos e amistosos aceitos), pra não marcar dois jogos do mesmo time no mesmo dia
+  function todosComHorario(liga) {
+    return liga.jogos.concat(jogosTorneios(liga), (liga.amistosos || []).filter(function (a) { return a.status === 'aceito' || a.status === 'proposto'; }))
+      .filter(function (j) { return j.inicio; });
+  }
+  function proximoDiaLivre(liga, t, siglas, aPartirMs) {
+    var cfg = liga.config, off = -parseFuso(cfg.fuso), pular = cfg.pularDatas || [], dias = t.cfg.dias;
+    function dataLocal(ms) { return new Date(ms - off * 60000).toISOString().slice(0, 10); }
+    function diaSemana(ms) { return new Date(ms - off * 60000).getUTCDay(); }
+    var ocupados = {};
+    todosComHorario(liga).forEach(function (j) { if (siglas.indexOf(j.casa) >= 0 || siglas.indexOf(j.fora) >= 0) ocupados[dataLocal(Date.parse(j.inicio))] = true; });
+    var d = Date.parse(dataLocal(aPartirMs) + 'T' + t.cfg.hora + ':00' + cfg.fuso);
+    if (d < aPartirMs) d += 86400000;
+    for (var i = 0; i < 400; i++, d += 86400000) {
+      var dl = dataLocal(d);
+      if (dias.indexOf(diaSemana(d)) >= 0 && pular.indexOf(dl) < 0 && !ocupados[dl]) return d;
+    }
+    return d;
+  }
+  // marca uma leva de jogos (uma rodada, uma fase) no próximo dia livre de todos os times dela
+  function marcarLeva(liga, t, pares, extra) {
+    var cfg = liga.config, siglas = [];
+    pares.forEach(function (p) { siglas.push(p[0], p[1]); });
+    var d = proximoDiaLivre(liga, t, siglas, Math.max(t.cursor || 0, Date.parse(t.cfg.inicio + 'T00:00:00' + cfg.fuso), t.leva ? Date.now() : 0));
+    t.leva = (t.leva | 0) + 1;
+    pares.forEach(function (p, k) {
+      var desloc = cfg.modoRodada === 'simultaneo' ? 0 : k * (minutosJogo(cfg) + cfg.intervaloJogosSeg / 60);
+      var j = { id: t.id + '-L' + t.leva + '-J' + (k + 1), torneio: t.id, leva: t.leva, rodada: t.leva, casa: p[0], fora: p[1],
+                inicio: new Date(d + desloc * 60000).toISOString(), semente: 1 + Math.floor(rng(liga) * 999999998), placar: null, oficial: true, react: false };
+      Object.keys(extra || {}).forEach(function (x) { j[x] = extra[x]; });
+      if (p[2]) Object.keys(p[2]).forEach(function (x) { j[x] = p[2][x]; });
+      t.jogos.push(j);
+    });
+    t.cursor = d + 86400000;
+  }
+  function nomeFase(n) { return n <= 2 ? 'Final' : n <= 4 ? 'Semifinal' : n <= 8 ? 'Quartas de final' : n <= 16 ? 'Oitavas de final' : 'Primeira fase'; }
+  // chaveamento: os primeiros da lista folgam se não fechar 2, 4, 8...; o resto joga o primeiro contra o último
+  function montarMata(liga, t, vivos) {
+    var P = 1; while (P < vivos.length) P *= 2;
+    var folgas = P - vivos.length, joga = vivos.slice(folgas), pares = [];
+    t.fase = (t.fase | 0) + 1; t.etapa = 'mata'; t.folgas = vivos.slice(0, folgas);
+    var nome = nomeFase(vivos.length);
+    for (var i = 0; i < joga.length / 2; i++) pares.push([joga[i], joga[joga.length - 1 - i], { confronto: t.fase + '-' + (i + 1) }]);
+    if (!pares.length) return;
+    if (t.formato === 'mata') {
+      marcarLeva(liga, t, pares, { fase: t.fase, nomeFase: nome + ' (ida)', perna: 1 });
+      marcarLeva(liga, t, pares.map(function (p) { return [p[1], p[0], p[2]]; }), { fase: t.fase, nomeFase: nome + ' (volta)', perna: 2 });
+    } else marcarLeva(liga, t, pares, { fase: t.fase, nomeFase: nome, perna: 0 });
+  }
+  function criarTorneio(liga, p) {
+    p = p || {};
+    var nome = nomeLimpo(p.nome, 40); if (nome.length < 3) return erro('Dá um nome pro campeonato (3 letras ou mais).');
+    if (!FORMATOS[p.formato]) return erro('Escolha o formato do campeonato.');
+    var tipo = TIPOS_TORNEIO[p.tipo] ? p.tipo : 'outro', vistos = {};
+    var times = (Array.isArray(p.times) ? p.times : []).map(function (s) { return String(s || '').toUpperCase(); })
+      .filter(function (s) { if (!liga.clubes[s] || vistos[s]) return false; vistos[s] = true; return true; });
+    if (times.length < 2) return erro('Escolha pelo menos 2 times.');
+    if (times.length > 32) return erro('No máximo 32 times por campeonato.');
+    var grupos = p.formato === 'grupos' ? ([2, 4].indexOf(p.grupos | 0) >= 0 ? p.grupos | 0 : 2) : 0, passam = [1, 2].indexOf(p.passam | 0) >= 0 ? p.passam | 0 : 2;
+    if (grupos && times.length < grupos * 2) return erro('Com ' + grupos + ' grupos precisa de pelo menos ' + (grupos * 2) + ' times.');
+    if (grupos && grupos * passam < 2) passam = 2;
+    var inicio = /^\d{4}-\d\d-\d\d$/.test(p.inicio || '') && !isNaN(Date.parse(p.inicio)) ? p.inicio : liga.config.inicio;
+    var hora = /^([01]\d|2[0-3]):[0-5]\d$/.test(p.hora || '') ? p.hora : liga.config.hora;
+    var dias = (Array.isArray(p.dias) ? p.dias : []).map(function (x) { return x | 0; }).filter(function (x, i, a) { return x >= 0 && x <= 6 && a.indexOf(x) === i; });
+    if (!dias.length) dias = (liga.config.dias || [6]).slice();
+    liga.torneios = liga.torneios || [];
+    var t = { id: 'C' + liga.temporada + '-' + (liga.torneios.length + 1), nome: nome, tipo: tipo, formato: p.formato, times: times, status: 'andamento',
+              criado: new Date().toISOString(), jogos: [], fase: 0, leva: 0, campeao: null,
+              cfg: { inicio: inicio, hora: hora, dias: dias, idaVolta: !!p.idaVolta, grupos: grupos, passam: passam,
+                     sobem: clamp(p.sobem | 0, 0, times.length), descem: clamp(p.descem | 0, 0, times.length) } };
+    t.cursor = Math.max(Date.now(), Date.parse(inicio + 'T00:00:00' + liga.config.fuso));
+    var ordem = times.slice(); // a ordem escolhida vale como cabeça de chave
+    if (p.formato === 'pontos') {
+      t.etapa = 'pontos'; t.fase = 1;
+      var rods = paresRodadas(ordem); if (!t.cfg.idaVolta) rods = rods.slice(0, rods.length / 2);
+      rods.forEach(function (js, r) { marcarLeva(liga, t, js, { fase: 1, nomeFase: 'Rodada ' + (r + 1) }); });
+    } else if (p.formato === 'grupos') {
+      t.etapa = 'grupos'; t.fase = 1; t.grupos = {};
+      var letras = 'ABCD';
+      ordem.forEach(function (s, i) { var g = letras[(Math.floor(i / grupos) % 2 ? grupos - 1 - i % grupos : i % grupos)]; (t.grupos[g] = t.grupos[g] || []).push(s); });
+      var porRodada = [];
+      Object.keys(t.grupos).forEach(function (g) {
+        var rods2 = paresRodadas(t.grupos[g]); rods2 = rods2.slice(0, rods2.length / 2);
+        rods2.forEach(function (js, r) { porRodada[r] = (porRodada[r] || []).concat(js.map(function (x) { return [x[0], x[1], { grupo: g }]; })); });
+      });
+      porRodada.forEach(function (js, r) { marcarLeva(liga, t, js, { fase: 1, nomeFase: 'Grupos, rodada ' + (r + 1) }); });
+    } else montarMata(liga, t, ordem);
+    liga.torneios.push(t);
+    noticia(liga, 'Começa o ' + nome + ' (' + FORMATOS[t.formato].split(' (')[0].toLowerCase() + ', ' + times.length + ' times).');
+    return { ok: true, torneio: { id: t.id, nome: t.nome, jogos: t.jogos.length } };
+  }
+  // liga principal: turno único ou ida e volta, dia e hora. Só antes do primeiro jogo (depois a tabela já valeu).
+  function refazerCalendario(liga, p) {
+    p = p || {};
+    if (liga.jogos.some(function (j) { return j.placar; })) return erro('A liga já começou. Dá pra mudar o formato só antes do primeiro jogo; crie um campeonato novo pra testar outro formato.');
+    var cfg = liga.config, novo = {};
+    if (p.turnos !== undefined) { if ([1, 2].indexOf(p.turnos | 0) < 0) return erro('Escolha turno único ou ida e volta.'); novo.turnos = p.turnos | 0; }
+    if (p.inicio !== undefined) { if (!/^\d{4}-\d\d-\d\d$/.test(p.inicio) || isNaN(Date.parse(p.inicio))) return erro('Data de início inválida.'); novo.inicio = p.inicio; }
+    if (p.hora !== undefined) { if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(p.hora)) return erro('Hora inválida.'); novo.hora = p.hora; }
+    if (p.dias !== undefined) {
+      var dias = (Array.isArray(p.dias) ? p.dias : []).map(function (x) { return x | 0; }).filter(function (x, i, a) { return x >= 0 && x <= 6 && a.indexOf(x) === i; });
+      if (!dias.length) return erro('Escolha pelo menos um dia da semana.'); novo.dias = dias;
+    }
+    Object.keys(novo).forEach(function (k) { cfg[k] = novo[k]; });
+    montarCalendario(liga);
+    noticia(liga, 'Calendário da liga refeito: ' + (cfg.turnos === 1 ? 'turno único' : 'ida e volta') + ', estreia ' + horaLocal(liga.jogos[0] ? liga.jogos[0].inicio : new Date().toISOString(), cfg.fuso) + '.');
+    return { ok: true, jogos: liga.jogos.length };
+  }
+  function cancelarTorneio(liga, id) {
+    var t = torneioDe(liga, id); if (!t) return erro('Campeonato não encontrado.');
+    if (t.status !== 'andamento') return erro('Esse campeonato já terminou.');
+    t.jogos = t.jogos.filter(function (j) { return j.placar; }); t.status = 'cancelado';
+    noticia(liga, 'O ' + t.nome + ' foi cancelado.');
+    return { ok: true };
+  }
+  // classificação de pontos corridos (ou de um grupo)
+  function tabelaTorneio(liga, t, grupo) {
+    var lista = grupo ? (t.grupos || {})[grupo] || [] : t.times, x = {};
+    lista.forEach(function (s) { var c = liga.clubes[s]; x[s] = { sigla: s, nome: c ? c.nome : s, j: 0, v: 0, e: 0, d: 0, gp: 0, gc: 0, sg: 0, pts: 0 }; });
+    t.jogos.forEach(function (j) {
+      if (!j.placar || j.fase !== 1 || !x[j.casa] || !x[j.fora] || (grupo && j.grupo !== grupo)) return;
+      var a = x[j.casa], b = x[j.fora], ga = j.placar[0], gb = j.placar[1];
+      a.j++; b.j++; a.gp += ga; a.gc += gb; b.gp += gb; b.gc += ga;
+      if (ga > gb) { a.v++; b.d++; a.pts += 3; } else if (gb > ga) { b.v++; a.d++; b.pts += 3; } else { a.e++; b.e++; a.pts++; b.pts++; }
+    });
+    return Object.keys(x).map(function (k) { x[k].sg = x[k].gp - x[k].gc; return x[k]; })
+      .sort(function (a, b) { return b.pts - a.pts || b.v - a.v || b.sg - a.sg || b.gp - a.gp || a.nome.localeCompare(b.nome); });
+  }
+  // pênaltis: decididos pela semente do jogo (sempre o mesmo resultado pro mesmo jogo)
+  function baterPenaltis(jogo) {
+    var s = (jogo.semente | 0) ^ 0x5bd1e995;
+    function r() { s = (s + 0x6D2B79F5) | 0; var t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
+    var a = 0, b = 0, i;
+    for (i = 0; i < 5; i++) { if (r() < 0.75) a++; if (r() < 0.75) b++; }
+    for (i = 0; a === b && i < 50; i++) { if (r() < 0.75) a++; if (r() < 0.75) b++; }
+    if (a === b) a++;
+    return [a, b];
+  }
+  // quem passa num confronto de mata-mata (soma da ida e volta; empate vai pros pênaltis no último jogo)
+  function vencedorConfronto(t, conf) {
+    var js = t.jogos.filter(function (j) { return j.confronto === conf; }), ult = js[js.length - 1];
+    if (!ult || js.some(function (j) { return !j.placar; })) return null;
+    var dono = ult.fora, outro = ult.casa, gd = 0, go = 0; // dono = mandante da ida
+    js.forEach(function (j) { if (j.casa === dono) { gd += j.placar[0]; go += j.placar[1]; } else { gd += j.placar[1]; go += j.placar[0]; } });
+    if (js.length === 1) { dono = ult.casa; outro = ult.fora; gd = ult.placar[0]; go = ult.placar[1]; }
+    if (gd !== go) return gd > go ? dono : outro;
+    if (!ult.penaltis) ult.penaltis = baterPenaltis(ult);
+    return ult.penaltis[0] > ult.penaltis[1] ? ult.casa : ult.fora;
+  }
+  function encerrarTorneio(liga, t, campeao) {
+    t.status = 'encerrado'; t.campeao = campeao;
+    if (t.etapa === 'pontos') {
+      var tab = tabelaTorneio(liga, t);
+      t.sobem = tab.slice(0, t.cfg.sobem).map(function (x) { return x.sigla; });
+      t.descem = t.cfg.descem ? tab.slice(-t.cfg.descem).map(function (x) { return x.sigla; }) : [];
+    }
+    var c = liga.clubes[campeao];
+    if (c) { c.titulos = (c.titulos || []).concat([{ torneio: t.id, nome: t.nome, temporada: liga.temporada }]); c.fama = clamp(c.fama + 5, 1, 100); }
+    noticia(liga, (c ? c.nome : campeao) + ' é campeão do ' + t.nome + '!' + (t.sobem && t.sobem.length ? ' Sobem: ' + t.sobem.map(function (s) { return liga.clubes[s] ? liga.clubes[s].nome : s; }).join(', ') + '.' : ''));
+  }
+  // depois de cada jogo de campeonato: fecha a fase e marca a próxima quando todos os jogos dela terminaram
+  function avancarTorneio(liga, t) {
+    if (!t || t.status !== 'andamento') return;
+    var daFase = t.jogos.filter(function (j) { return j.fase === t.fase; });
+    if (!daFase.length || daFase.some(function (j) { return !j.placar; })) return;
+    if (t.etapa === 'pontos') return encerrarTorneio(liga, t, tabelaTorneio(liga, t)[0].sigla);
+    if (t.etapa === 'grupos') {
+      var gs = Object.keys(t.grupos).sort(), pos = [];
+      gs.forEach(function (g) { tabelaTorneio(liga, t, g).slice(0, t.cfg.passam).forEach(function (x, i) { (pos[i] = pos[i] || []).push(x.sigla); }); });
+      var vivos = pos[0].concat(pos[1] || []); // 1º do A pega o 2º do último grupo (nunca dois do mesmo grupo)
+      noticia(liga, 'Fim dos grupos do ' + t.nome + '. Classificados: ' + vivos.map(function (s) { return liga.clubes[s].nome; }).join(', ') + '.');
+      t.formatoMata = 'tiro'; return montarMata(liga, t, vivos);
+    }
+    var confs = []; daFase.forEach(function (j) { if (confs.indexOf(j.confronto) < 0) confs.push(j.confronto); });
+    var vivos2 = (t.folgas || []).concat(confs.map(function (k) { return vencedorConfronto(t, k); }));
+    if (vivos2.length === 1) return encerrarTorneio(liga, t, vivos2[0]);
+    montarMata(liga, t, vivos2);
+  }
+
   // ===================== amistosos (os dois clubes precisam aceitar) =====================
   function proporAmistoso(liga, de, para, inicioIso) {
     if (!liga.clubes[de] || !liga.clubes[para] || de === para) return erro('Clubes inválidos.');
@@ -1368,7 +1571,7 @@
       if (isNaN(ms)) return erro('Dia e hora do amistoso não valem.');
       if (ms < Date.now()) return erro('Esse horário já passou.');
       var janela = ((liga.config.duracaoSeg || 0) + (liga.config.intervaloTempoSeg || 0)) * 1000 + 30 * 60000;
-      var choque = liga.jogos.concat((liga.amistosos || []).filter(function (x) { return x.status === 'aceito' || x.status === 'proposto'; })).filter(function (j) {
+      var choque = liga.jogos.concat(jogosTorneios(liga), (liga.amistosos || []).filter(function (x) { return x.status === 'aceito' || x.status === 'proposto'; })).filter(function (j) {
         return !j.placar && j.inicio && (j.casa === de || j.fora === de || j.casa === para || j.fora === para) && Math.abs(Date.parse(j.inicio) - ms) < janela;
       })[0];
       if (choque) return erro('Bate com outro jogo de ' + liga.clubes[de].nome + ' ou ' + liga.clubes[para].nome + ' nesse horário.');
@@ -1738,7 +1941,8 @@
     configurarLiga: configurarLiga, rescindir: rescindir, LIMITE_ELENCO: LIMITE_ELENCO, mudarNumero: mudarNumero, passarFicha: passarFicha, sugestoes: sugestoes, definirFuncao: definirFuncao, FUNCOES: FUNCOES, responderNumero: responderNumero, cancelarNumero: cancelarNumero,
     geral: geral, valor: valor, salario: salario, capacidade: capacidade, nivelEstadio: nivelEstadio, custoMelhoria: custoMelhoria,
     timeParaPartida: timeParaPartida, opcoesPartida: opcoesPartida, registrarResultado: registrarResultado, fecharRodada: fecharRodada,
-    trocarSigla: trocarSigla, tabela: tabela, ranking: ranking, resumoClube: resumoClube, estatisticasJogadores: estatisticasJogadores,
+    trocarSigla: trocarSigla, criarTorneio: criarTorneio, cancelarTorneio: cancelarTorneio, refazerCalendario: refazerCalendario, tabelaTorneio: tabelaTorneio, jogosTorneios: jogosTorneios,
+    torneioDe: torneioDe, vencedorConfronto: vencedorConfronto, FORMATOS: FORMATOS, TIPOS_TORNEIO: TIPOS_TORNEIO, tabela: tabela, ranking: ranking, resumoClube: resumoClube, estatisticasJogadores: estatisticasJogadores,
     fimPrevisto: fimPrevisto, estadoHorario: estadoHorario, fecharVencidos: fecharVencidos, acharJogo: acharJogo,
     melhorarEstadio: melhorarEstadio, personalizarEstadio: personalizarEstadio, comprarLivre: comprarLivre, venderParaLiga: venderParaLiga,
     anunciar: anunciar, comprarAnunciado: comprarAnunciado, darVitamina: darVitamina, escalar: escalar, mudarTatica: mudarTatica,

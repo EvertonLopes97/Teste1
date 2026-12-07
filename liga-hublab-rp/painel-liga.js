@@ -41,7 +41,7 @@
         'cancelarProposta', 'responderProposta', 'renovarContrato', 'responderEntrada', 'melhorarEstadio', 'personalizarEstadio',
         'editarClube', 'editarIdentidade', 'editarTreinador', 'editarJogador', 'responderComoJogador', 'pedirEntrada', 'treinarMeuJogador',
         'criarMeuJogador', 'substituirTime', 'passarTime', 'simularJogo', 'editarAgenda', 'abrirColetiva', 'responderColetiva', 'publicarColetiva',
-        'proporAmistoso', 'responderAmistoso', 'pedirTime', 'responderPedidoTime', 'trocarSigla'];
+        'proporAmistoso', 'responderAmistoso', 'pedirTime', 'responderPedidoTime', 'trocarSigla', 'criarTorneio', 'cancelarTorneio', 'refazerCalendario'];
     var g = Object.create(base);
     ACOES_SERVIDOR.forEach(function (fn) {
       if (typeof base[fn] !== 'function') return;
@@ -658,7 +658,7 @@
     try {
       var c = clube(), mj;
       if (k === 'jogos') {
-        var vivo = (liga.jogos || []).filter(function (j) { return G.estadoHorario && G.estadoHorario(liga, j) === 'aovivo'; })[0];
+        var vivo = (liga.jogos || []).concat(G.jogosTorneios ? G.jogosTorneios(liga) : []).filter(function (j) { return G.estadoHorario && G.estadoHorario(liga, j) === 'aovivo'; })[0];
         if (vivo) return [liga.clubes[vivo.casa].sigla + ' x ' + liga.clubes[vivo.fora].sigla + ' • ao vivo', 'vivo'];
         var p = G.proximaRodada(liga)[0];
         return p ? [liga.clubes[p.casa].sigla + ' x ' + liga.clubes[p.fora].sigla + ' • ' + G.horaLocal(p.inicio, liga.config.fuso)] : ['Temporada encerrada'];
@@ -1314,20 +1314,149 @@
       feitos.filter(function (j) { return j.rodada === ult; }).forEach(function (j) { l2.appendChild(linhaJogo(j)); });
       m.appendChild(cartao('Resultados da rodada ' + ult, l2));
     }
+    (liga.torneios || []).filter(function (t) { return t.status !== 'cancelado'; }).slice().reverse().forEach(function (t) { m.appendChild(cartaoTorneio(t, c.sigla)); });
     // calendário do meu time
     if (c.sigla) {
       var cal = h('div', { class: 'jogos-lista' });
-      liga.jogos.filter(function (j) { return j.casa === c.sigla || j.fora === c.sigla; }).forEach(function (j) { cal.appendChild(linhaJogo(j)); });
+      liga.jogos.concat(G.jogosTorneios ? G.jogosTorneios(liga) : []).filter(function (j) { return j.casa === c.sigla || j.fora === c.sigla; })
+        .sort(function (a, b) { return Date.parse(a.inicio) - Date.parse(b.inicio); }).forEach(function (j) { cal.appendChild(linhaJogo(j)); });
       m.appendChild(cartao('Calendário do ' + c.nome, cal));
     }
+  }
+  // um campeonato extra: tabela (pontos corridos ou grupos), chave do mata-mata e os jogos
+  function tabelaSimples(t, grupo, minha) {
+    var tab = G.tabelaTorneio(liga, t, grupo), tb = h('tbody', {}), n = tab.length;
+    tab.forEach(function (x, i) {
+      var zona = '';
+      if (t.etapa === 'pontos' || t.formato === 'pontos') { if (i < t.cfg.sobem) zona = 'sobe'; else if (t.cfg.descem && i >= n - t.cfg.descem) zona = 'desce'; }
+      if (grupo && i < t.cfg.passam) zona = 'sobe';
+      tb.appendChild(h('tr', { class: (x.sigla === minha ? 'meu ' : '') + (zona ? 'zona-' + zona : '') },
+        h('td', { class: 'pos' }, h('span', { class: 'pos-n' }, String(i + 1))),
+        h('th', { scope: 'row', class: 'time-col' }, h('span', { class: 'time-cel' }, escudoCanvas(x.sigla, 36), h('span', { class: 'nome-time' }, x.nome))),
+        h('td', { class: 'num pts' }, String(x.pts)), h('td', { class: 'num' }, String(x.j)), h('td', { class: 'num opc' }, String(x.v)),
+        h('td', { class: 'num opc' }, String(x.e)), h('td', { class: 'num opc' }, String(x.d)), h('td', { class: 'num' }, (x.sg > 0 ? '+' : '') + x.sg),
+        h('td', { class: 'num' }, zona === 'sobe' ? (grupo ? 'passa' : 'sobe') : zona === 'desce' ? 'desce' : '')));
+    });
+    var cab = [['Pos', 'pos'], ['Time', ''], ['Pts', 'num'], ['J', 'num'], ['V', 'num opc'], ['E', 'num opc'], ['D', 'num opc'], ['SG', 'num'], ['', 'num']];
+    return h('div', { class: 'tabela-rolagem' }, h('table', { class: 'classificacao' }, h('caption', { class: grupo ? '' : 'sr-only' }, grupo ? 'Grupo ' + grupo : 'Classificação do ' + t.nome),
+      h('thead', {}, h('tr', {}, cab.map(function (y) { return h('th', { class: y[1], scope: 'col' }, y[0]); }))), tb));
+  }
+  function cartaoTorneio(t, minha) {
+    var fmt = (G.FORMATOS || {})[t.formato] || t.formato, tipo = (G.TIPOS_TORNEIO || {})[t.tipo] || '';
+    var camp = t.campeao && liga.clubes[t.campeao];
+    var sec = cartao(t.nome + (tipo && tipo !== 'Outro' && t.nome.indexOf(tipo) < 0 ? ' (' + tipo + ')' : ''),
+      h('p', { class: 'ajuda' }, fmt + ' • ' + t.times.length + ' times' + (t.status === 'encerrado' ? ' • encerrado' : '')),
+      camp ? h('p', {}, h('strong', {}, '🏆 Campeão: ' + camp.nome)) : null,
+      t.sobem && t.sobem.length && t.formato === 'pontos' ? h('p', {}, 'Sobem: ' + t.sobem.map(function (s) { return liga.clubes[s] ? liga.clubes[s].nome : s; }).join(', ') + (t.descem && t.descem.length ? ' • Descem: ' + t.descem.map(function (s) { return liga.clubes[s] ? liga.clubes[s].nome : s; }).join(', ') : '')) : null);
+    if (t.formato === 'pontos') sec.appendChild(tabelaSimples(t, '', minha));
+    if (t.grupos) Object.keys(t.grupos).sort().forEach(function (g) { sec.appendChild(tabelaSimples(t, g, minha)); });
+    var fases = {}, ordem = [];
+    t.jogos.forEach(function (j) { var k = j.nomeFase || ('Fase ' + j.fase); if (!fases[k]) { fases[k] = []; ordem.push(k); } fases[k].push(j); });
+    var abertas = ordem.filter(function (k) { return fases[k].some(function (j) { return !j.placar; }); });
+    var dobra = h('details', {}, h('summary', {}, 'Todos os jogos (' + t.jogos.length + ')'));
+    ordem.forEach(function (k) {
+      var l = h('div', { class: 'jogos-lista' }); fases[k].forEach(function (j) { l.appendChild(linhaJogo(j)); });
+      var bloco = h('div', {}, h('h4', {}, k), l);
+      if (k === abertas[0]) sec.appendChild(bloco); else dobra.appendChild(bloco);
+    });
+    if (t.folgas && t.folgas.length && t.status === 'andamento') sec.appendChild(h('p', { class: 'ajuda' }, 'Passam direto pra próxima fase: ' + t.folgas.map(function (s) { return liga.clubes[s] ? liga.clubes[s].nome : s; }).join(', ') + '.'));
+    sec.appendChild(dobra);
+    return sec;
+  }
+  // gestão: criar campeonato (Série A/B, regional, copa, liga de acesso), cancelar, e o formato da liga principal
+  function cartaoCriarCampeonato() {
+    var DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+    var nome = entrada('text', '', { maxlength: 40, placeholder: 'Ex.: Série B 2027, Copa Regional' });
+    var tipo = selecao(Object.keys(G.TIPOS_TORNEIO).map(function (k) { return [k, G.TIPOS_TORNEIO[k]]; }), 'copa');
+    var formato = selecao(Object.keys(G.FORMATOS).map(function (k) { return [k, G.FORMATOS[k]]; }), 'pontos');
+    var ida = h('input', { type: 'checkbox' }), grupos = selecao([['2', '2 grupos'], ['4', '4 grupos']], '2'), passam = selecao([['1', 'Passa 1 por grupo'], ['2', 'Passam 2 por grupo']], '2');
+    var sobem = entrada('number', 0, { min: 0, max: 32 }), descem = entrada('number', 0, { min: 0, max: 32 });
+    var amanha = new Date(Date.now() + 86400000 * 2).toISOString().slice(0, 10);
+    var inicio = entrada('date', amanha), hora = entrada('time', liga.config.hora || '20:00');
+    var dias = (liga.config.dias || [6]).slice(), caixasDias = h('div', { class: 'botoes', role: 'group', 'aria-label': 'Dias de jogo' });
+    DIAS.forEach(function (d, i) {
+      var cx = h('input', { type: 'checkbox', checked: dias.indexOf(i) >= 0 });
+      cx.addEventListener('change', function () { dias = dias.filter(function (x) { return x !== i; }); if (cx.checked) dias.push(i); });
+      caixasDias.appendChild(h('label', { class: 'linha' }, cx, d));
+    });
+    var marcados = {}, listaTimes = h('div', { class: 'cartas' });
+    function desenharTimes() {
+      listaTimes.innerHTML = '';
+      liga.ordem.forEach(function (s) {
+        var c = liga.clubes[s], cx = h('input', { type: 'checkbox', checked: !!marcados[s] });
+        cx.addEventListener('change', function () { if (cx.checked) marcados[s] = Date.now() + Math.random(); else delete marcados[s]; });
+        listaTimes.appendChild(h('label', { class: 'linha' }, cx, c.nome + (c.acesso ? ' (acesso)' : '')));
+      });
+    }
+    desenharTimes();
+    var extras = h('div', {});
+    function mostrarExtras() {
+      extras.innerHTML = '';
+      var f = formato.value;
+      if (f === 'pontos') extras.appendChild(h('div', { class: 'campos' }, h('label', { class: 'linha' }, ida, 'Ida e volta (sem marcar: turno único)'), campo('Quantos sobem (ficam em verde)', sobem), campo('Quantos descem', descem)));
+      if (f === 'grupos') extras.appendChild(h('div', { class: 'campos' }, campo('Grupos', grupos), campo('Classificados', passam)));
+      if (f === 'mata') extras.appendChild(h('p', { class: 'ajuda' }, 'Cada confronto tem ida e volta. Empate na soma vai pros pênaltis no jogo da volta.'));
+      if (f === 'tiro') extras.appendChild(h('p', { class: 'ajuda' }, 'Jogo único: quem perde sai. Empate vai direto pros pênaltis.'));
+    }
+    formato.addEventListener('change', mostrarExtras); mostrarExtras();
+    tipo.addEventListener('change', function () { // liga de acesso já marca os times novos
+      if (tipo.value === 'acesso') { liga.ordem.forEach(function (s) { if (liga.clubes[s].acesso) marcados[s] = marcados[s] || Date.now() + Math.random(); }); desenharTimes(); }
+    });
+    var criar = botao('Criar campeonato', function () {
+      var times = Object.keys(marcados).sort(function (a, b) { return marcados[a] - marcados[b]; });
+      if (!confirm('Criar o campeonato ' + (nome.value || '') + ' com ' + times.length + ' times? Os jogos já entram no calendário com dia e hora.')) return;
+      acao(G.criarTorneio(liga, { nome: nome.value, tipo: tipo.value, formato: formato.value, times: times, idaVolta: ida.checked, grupos: +grupos.value, passam: +passam.value,
+        sobem: +sobem.value || 0, descem: +descem.value || 0, inicio: inicio.value, hora: hora.value, dias: dias }), function (r) { return 'Campeonato criado com ' + r.torneio.jogos + ' jogos marcados.'; });
+    }, 'principal');
+    return cartao('Criar campeonato',
+      h('p', { class: 'ajuda' }, 'Série A, Série B, regional, copa ou liga de acesso. A ordem em que você marca os times vale como cabeça de chave no mata-mata e pra montar os grupos. Ninguém joga dois jogos no mesmo dia.'),
+      h('div', { class: 'campos' }, campo('Nome', nome), campo('Tipo', tipo), campo('Formato', formato)), extras,
+      h('h4', {}, 'Times'), listaTimes,
+      h('div', { class: 'campos' }, campo('Começa em', inicio), campo('Hora dos jogos', hora)), h('h4', {}, 'Dias de jogo'), caixasDias,
+      h('div', { class: 'botoes' }, criar));
+  }
+  function cartaoCampeonatosGestao() {
+    var ts = (liga.torneios || []).filter(function (t) { return t.status === 'andamento'; });
+    var sec = cartao('Campeonatos em andamento');
+    if (!ts.length) sec.appendChild(h('p', {}, 'Nenhum campeonato extra em andamento. A liga principal continua do jeito que está.'));
+    ts.forEach(function (t) {
+      var falta = t.jogos.filter(function (j) { return !j.placar; }).length;
+      sec.appendChild(h('div', { class: 'pilha' }, h('p', {}, h('strong', {}, t.nome), ' • ' + G.FORMATOS[t.formato] + ' • faltam ' + falta + ' jogos'),
+        h('div', { class: 'botoes' }, botao('Cancelar campeonato', function () {
+          if (!confirm('Cancelar o ' + t.nome + '? Os jogos que ainda não aconteceram saem do calendário. Isso não volta.')) return;
+          acao(G.cancelarTorneio(liga, t.id), 'Campeonato cancelado.');
+        }))));
+    });
+    return sec;
+  }
+  function cartaoFormatoLiga() {
+    var comecou = liga.jogos.some(function (j) { return j.placar; }), cfg = liga.config, DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+    if (comecou) return cartao('Formato da liga principal', h('p', {}, 'A liga principal é de pontos corridos (' + (cfg.turnos === 1 ? 'turno único' : 'ida e volta') + ') e já começou, então o formato fica até o fim. Pra mata-mata, tiro curto ou grupos, crie um campeonato aqui embaixo.'));
+    var turnos = selecao([['2', 'Pontos corridos, ida e volta'], ['1', 'Pontos corridos, turno único']], String(cfg.turnos === 1 ? 1 : 2));
+    var inicio = entrada('date', cfg.inicio), hora = entrada('time', cfg.hora), dias = (cfg.dias || []).slice(), cx = h('div', { class: 'botoes', role: 'group', 'aria-label': 'Dias de jogo da liga' });
+    DIAS.forEach(function (d, i) {
+      var b = h('input', { type: 'checkbox', checked: dias.indexOf(i) >= 0 });
+      b.addEventListener('change', function () { dias = dias.filter(function (x) { return x !== i; }); if (b.checked) dias.push(i); });
+      cx.appendChild(h('label', { class: 'linha' }, b, d));
+    });
+    return cartao('Formato da liga principal',
+      h('p', { class: 'ajuda' }, 'Dá pra mudar só antes do primeiro jogo. O calendário inteiro é refeito.'),
+      h('div', { class: 'campos' }, campo('Formato', turnos), campo('Estreia', inicio), campo('Hora', hora)), cx,
+      h('div', { class: 'botoes' }, botao('Refazer o calendário', function () {
+        if (!confirm('Refazer o calendário da liga principal? Os horários de todos os jogos mudam.')) return;
+        acao(G.refazerCalendario(liga, { turnos: +turnos.value, inicio: inicio.value, hora: hora.value, dias: dias }), function (r) { return 'Calendário refeito: ' + r.jogos + ' jogos.'; });
+      }, 'principal')));
   }
   // um jogo numa linha: escudo, sigla, placar (ou horário), sigla, escudo e o botão
   function linhaJogo(j) {
     var casa = liga.clubes[j.casa], fora = liga.clubes[j.fora];
-    var meio = j.placar ? h('strong', { class: 'placar' }, j.placar[0] + ' x ' + j.placar[1]) : h('span', { class: 'hora' }, j.inicio ? G.horaLocal(j.inicio, liga.config.fuso) : 'sem hora');
-    var am = !j.rodada;
-    return h('div', { class: 'linha-jogo', role: 'group', 'aria-label': (am ? 'Amistoso' : 'Rodada ' + j.rodada) + ': ' + casa.nome + (j.placar ? ' ' + j.placar[0] + ' x ' + j.placar[1] + ' ' : ' contra ') + fora.nome },
-      h('span', { class: 'rod' }, am ? 'AM' : 'R' + j.rodada),
+    var pen = j.penaltis ? ' (pên. ' + j.penaltis[0] + ' x ' + j.penaltis[1] + ')' : '';
+    var meio = j.placar ? h('strong', { class: 'placar' }, j.placar[0] + ' x ' + j.placar[1], pen ? h('small', {}, pen) : null) : h('span', { class: 'hora' }, j.inicio ? G.horaLocal(j.inicio, liga.config.fuso) : 'sem hora');
+    var am = !j.rodada, tor = j.torneio && G.torneioDe ? G.torneioDe(liga, j.torneio) : null, nf = j.nomeFase || '';
+    var curto = tor ? (/^Final/.test(nf) ? 'FIN' : /^Semi/.test(nf) ? 'SF' : /^Quartas/.test(nf) ? 'QF' : /^Oitavas/.test(nf) ? 'OIT' : /^Primeira/.test(nf) ? '1F' : 'R' + (String(nf).match(/\d+/) || [j.leva])[0]) : am ? 'AM' : 'R' + j.rodada;
+    var rotulo = tor ? tor.nome + ', ' + nf : am ? 'Amistoso' : 'Rodada ' + j.rodada;
+    return h('div', { class: 'linha-jogo', role: 'group', 'aria-label': rotulo + ': ' + casa.nome + (j.placar ? ' ' + j.placar[0] + ' x ' + j.placar[1] + pen + ' ' : ' contra ') + fora.nome },
+      h('span', { class: 'rod', title: rotulo }, curto),
       h('span', { class: 'lado casa' }, h('span', { class: 'nome-time' }, casa.nome), escudoCanvas(j.casa, 48)),
       meio,
       h('span', { class: 'lado fora' }, escudoCanvas(j.fora, 48), h('span', { class: 'nome-time' }, fora.nome)),
@@ -2234,6 +2363,7 @@
       m.appendChild(cartao('Rodada ' + prox[0].rodada, ul,
         h('p', { class: 'ajuda' }, 'Jogo da liga acontece no horário marcado, ao vivo, sem acelerar e sem pular (nem pra quem organiza). O placar entra na tabela sozinho quando o jogo termina. Depois, a reprise pode acelerar.')));
     } else m.appendChild(cartao('Rodada', h('p', {}, 'A temporada acabou.')));
+    m.appendChild(cartaoFormatoLiga()); m.appendChild(cartaoCampeonatosGestao()); m.appendChild(cartaoCriarCampeonato());
     if (servidor) gestaoOficial(m);
     // passar times
     var st = selecao(liga.ordem.map(function (x) { return [x, liga.clubes[x].nome + ' (dono: ' + (liga.clubes[x].dono || 'ninguém') + ')']; }), pref.sigla);
