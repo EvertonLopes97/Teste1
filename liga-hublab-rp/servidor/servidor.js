@@ -224,6 +224,13 @@ function infoIntervalo() {
 
 // ---------------- limites contra abuso ----------------
 const batidas = new Map();
+const ATRAS_DE_PROXY = process.env.ATRAS_DE_PROXY === '1';
+function ipDoPedido(req) {
+  const direto = req.socket.remoteAddress || '?';
+  if (!ATRAS_DE_PROXY || !/^(::1|127\.|::ffff:127\.)/.test(direto)) return direto;
+  const xff = String(req.headers['x-forwarded-for'] || '').split(',').map(x => x.trim()).filter(Boolean);
+  return xff.length ? xff[xff.length - 1].slice(0, 64) : direto;
+}
 function podeIP(ip, limite, janelaMs) {
   const agora = Date.now(), lista = (batidas.get(ip) || []).filter(t => agora - t < janelaMs);
   lista.push(agora); batidas.set(ip, lista);
@@ -443,7 +450,9 @@ function historico(res, nome) {
 }
 
 const servidor = http.createServer((req, res) => {
-  const ip = req.socket.remoteAddress || '?';
+  // Atrás do Caddy (mesmo servidor do bot) todo mundo chega de 127.0.0.1; aí vale o último endereço do X-Forwarded-For,
+  // que o próprio Caddy escreve. Só confia nele com ATRAS_DE_PROXY=1 e quando o pedido vem da própria máquina.
+  const ip = ipDoPedido(req);
   let url;
   try { url = new URL(req.url, 'http://localhost'); } catch (e) { return responder(res, 400, { erro: 'endereço inválido' }); }
   const p = url.pathname;

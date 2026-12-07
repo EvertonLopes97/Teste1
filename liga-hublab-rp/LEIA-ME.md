@@ -424,3 +424,19 @@ No menu do painel, "Entrar com outra conta": cria uma conta nova (nome, @ e como
 - **Onde fica o áudio**: na liga do aparelho, no próprio navegador (IndexedDB). Na liga do servidor, na pasta `servidor/dados-servidor/audios`, com nome sorteado; só o dono do time (ou quem organiza) grava, e só enquanto a coletiva está aberta.
 - **No jogo 3D**: no intervalo, a TV mostra as últimas manchetes da liga, com as coletivas primeiro.
 - Teste: `node teste/teste-coletiva.js`.
+
+## Liga oficial 24 horas no servidor do bot (07/12)
+
+A liga oficial mora no mesmo servidor da internet que roda o bot (o do `bot.hublab.agency`), não no PC. O site `hublab.agency/liga-rp/liga` conversa com ela em `https://bot.hublab.agency/liga...`.
+
+**Pra ligar (uma vez, e de novo sempre que quiser atualizar):** no PC, dê dois cliques em `ENVIAR-LIGA-PRO-SERVIDOR.bat`, arraste o arquivo `.pem` de acesso do servidor e confirme o usuário (normalmente `ubuntu`). Ele:
+
+1. empacota esta pasta (sem os dados de teste do PC) e manda pro servidor;
+2. roda `servidor/instalar-no-servidor.sh` lá, que liga a liga no pm2 com o nome `liga-hublab` (porta 8787, só pra dentro da máquina) e salva, pra voltar sozinha se o servidor reiniciar;
+3. na primeira vez cria a sua conta de administrador e mostra o código uma vez só;
+4. no Caddy, faz `https://bot.hublab.agency/liga` apontar pra liga, guardando cópia do Caddyfile antes e voltando a cópia sozinho se o Caddy não aceitar;
+5. testa por dentro e por fora.
+
+Não mexe no bot, nos dados da liga que já estão no servidor, nem abre porta nova. Os dados ficam em `~/liga-hublab-rp/servidor/dados-servidor` no servidor.
+
+No servidor: `pm2 logs liga-hublab` mostra o que está acontecendo, `pm2 restart liga-hublab` reinicia e `node servidor/contas.js nova "Nome"` (dentro de `~/liga-hublab-rp`) cria o código de um amigo.
