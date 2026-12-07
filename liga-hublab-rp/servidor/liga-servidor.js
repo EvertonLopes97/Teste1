@@ -74,7 +74,7 @@ function Contas(arq) {
     // e devolve um código de sessão novo (só aparece agora; fica guardado embaralhado, os 10 últimos valem)
     entrarPeloSite(uid, nome) {
       uid = String(uid || '').slice(0, 80);
-      if (uid.length < 3) throw new Error('Login do site inválido.');
+      if (!uid) throw new Error('Login do site inválido.');
       const l = todas();
       let c = l.filter(x => x.siteUid === uid)[0], nova = false;
       if (!c) {
@@ -95,7 +95,7 @@ function Contas(arq) {
     // quem já tem conta (ex.: o administrador com o código) liga o login do site nela; depois entra só com o login
     vincularSite(pessoa, uid) {
       uid = String(uid || '').slice(0, 80);
-      if (uid.length < 3) throw new Error('Login do site inválido.');
+      if (!uid) throw new Error('Login do site inválido.');
       const l = todas(), c = l.filter(x => x.pessoa === pessoa)[0];
       if (!c) throw new Error('Conta não encontrada.');
       const outra = l.filter(x => x.siteUid === uid && x !== c)[0];

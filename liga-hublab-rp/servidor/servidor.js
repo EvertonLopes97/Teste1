@@ -409,7 +409,7 @@ async function conferirNoSite(bilhete) {
   // 1) o site deixa o bilhete no Supabase (vale uma vez, 5 min): não depende de chamar o site pela internet
   try {
     const d = await NUVEM.pegarBilhete(crypto.createHash('sha256').update(bilhete).digest('hex'));
-    if (d && typeof d.uid === 'string' && d.uid.length >= 3) {
+    if (d && typeof d.uid === 'string' && d.uid.length >= 1) {
       if (Number(d.exp) > Date.now()) return { uid: d.uid, nome: String(d.nome || '').slice(0, 60) };
       log('Login da liga: bilhete vencido');
       return null;
@@ -421,7 +421,8 @@ async function conferirNoSite(bilhete) {
     const r = await fetch(SITE_LIGA + '/api/usuario?tipo=liga-conferir', { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': 'LigaHubLabRP/1.0' }, body: JSON.stringify({ t: bilhete }), signal: ctl.signal });
     if (!r.ok) { log('Login da liga: o site respondeu', r.status); return null; }
     const j = await r.json();
-    return j && j.ok === true && typeof j.uid === 'string' && j.uid.length >= 3 ? { uid: j.uid, nome: String(j.nome || '') } : null;
+    if (!(j && j.ok === true && typeof j.uid === 'string' && j.uid.length >= 1)) log('Login da liga: o site não confirmou o bilhete');
+    return j && j.ok === true && typeof j.uid === 'string' && j.uid.length >= 1 ? { uid: j.uid, nome: String(j.nome || '') } : null;
   } catch (e) { log('Não consegui conferir o login no site:', e.message); return null; } finally { clearTimeout(t); }
 }
 async function ligaEntrar(req, res, ip) {
