@@ -448,7 +448,8 @@
             <option value="4">Velocidade 4x</option>
           </select>
           <select id="sel-camera" aria-label="Câmera da visão 3D">
-            <option value="tv">Câmera de TV</option>
+            <option value="tv">Câmera de TV (perto do lance)</option>
+            <option value="tvaberta">Câmera de TV aberta (de longe)</option>
             <option value="cima">Câmera de cima</option>
             <option value="bola">Câmera atrás da bola</option>
           </select>
@@ -479,11 +480,13 @@
         <label class="inline"><input type="checkbox" id="chk-texto"> Texto grande</label>
         <label class="inline"><input type="checkbox" id="chk-movimento"> Menos movimento na tela</label>
         <label class="inline"><input type="checkbox" id="chk-atalhos"> Atalhos de uma tecla (Espaço, P, L…)</label>
-        <label for="sel-cartoes">Cartão com foto em cima dos jogadores (3D)</label>
+        <label for="sel-cartoes">O que aparece em cima dos jogadores (3D)</label>
         <select id="sel-cartoes">
-          <option value="todos">Todos os jogadores</option>
-          <option value="criados">Só os criados pela torcida</option>
-          <option value="nenhum">Nenhum</option>
+          <option value="nome">Número e nome (dá pra ler de longe)</option>
+          <option value="nomefoto">Número, nome e a foto pequena</option>
+          <option value="cartao">Cartão grande com a foto</option>
+          <option value="criados">Cartão só nos criados pela torcida</option>
+          <option value="nenhum">Nada</option>
         </select>
         <div class="grupo-botoes"><button type="button" id="btn-ajuda">Ver atalhos de teclado</button></div>
       </details>
@@ -536,6 +539,7 @@
 <script src="modelos/atleta.js" onerror="this.remove()"></script>
 <script src="uniformes.js"></script>
 <script src="estadio-pecas.js"></script>
+<script src="entorno3d.js"></script>
 <script src="visao3d.js"></script>
 <script src="atleta3d.js"></script>
 <script src="app.js"></script>

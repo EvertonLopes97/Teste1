@@ -14,7 +14,7 @@
 
   // ===================== preferências =====================
   var PREF_PADRAO = { anuncios: 'importantes', voz: false, vozPatro: true, vozVel: 1.1, sons: true, bolaSonora: false, contraste: false,
-                      textoGrande: false, menosMov: reduzMov, atalhos: true, cartoes: 'todos', visao: '3d', camera: 'tv',
+                      textoGrande: false, menosMov: reduzMov, atalhos: true, cartoes: 'todos', emCima: 'nome', visao: '3d', camera: 'tv',
                       ceu: 'noite', efeitos: 'completo' };
   var pref = (function () {
     try { return Object.assign({}, PREF_PADRAO, JSON.parse(localStorage.getItem('ligaHubLab.pref') || '{}')); }
@@ -819,7 +819,7 @@
     $('chk-sons').checked = pref.sons; $('chk-bola').checked = pref.bolaSonora;
     $('chk-contraste').checked = pref.contraste; $('chk-texto').checked = pref.textoGrande;
     $('chk-movimento').checked = pref.menosMov; $('chk-atalhos').checked = pref.atalhos;
-    $('sel-anuncios').value = pref.anuncios; $('sel-cartoes').value = pref.cartoes; $('sel-camera').value = pref.camera;
+    $('sel-anuncios').value = pref.anuncios; $('sel-cartoes').value = pref.emCima; $('sel-camera').value = pref.camera;
     $('sel-ceu').value = pref.ceu; $('sel-efeitos').value = pref.efeitos;
     $('rng-vozvel').value = pref.vozVel; $('rng-vozvel').setAttribute('aria-valuetext', String(pref.vozVel).replace('.', ','));
     var tem3d = !!app.v3d, em3d = pref.visao === '3d' && tem3d;
@@ -834,7 +834,7 @@
     var estavaContraste = pref.contraste;
     pref[chave] = valor; salvarPref(); aplicarPref();
     if (chave === 'contraste' && estavaContraste !== valor && app.v3d && app.info) app.v3d.montar(app.info);
-    if (chave === 'cartoes' && app.v3d) app.v3d.atualizarArtes();
+    if ((chave === 'cartoes' || chave === 'emCima' || chave === 'textoGrande') && app.v3d) app.v3d.atualizarArtes();
     if (chave === 'ceu' && app.v3d && app.info) app.v3d.montar(app.info);
     if (chave === 'efeitos' && app.v3d) { // o brilho é montado junto com o 3D: refaz
       try { app.v3d.limpar(); app.v3d.renderer.dispose(); } catch (e) { /* segue */ }
@@ -888,7 +888,7 @@
     $('chk-texto').addEventListener('change', function () { mudarPref('textoGrande', this.checked); });
     $('chk-movimento').addEventListener('change', function () { mudarPref('menosMov', this.checked); });
     $('chk-atalhos').addEventListener('change', function () { mudarPref('atalhos', this.checked); });
-    $('sel-cartoes').addEventListener('change', function () { mudarPref('cartoes', this.value); });
+    $('sel-cartoes').addEventListener('change', function () { mudarPref('emCima', this.value); });
     $('btn-ajuda').addEventListener('click', abrirAjuda);
     document.querySelectorAll('[data-copiar]').forEach(function (b) {
       b.addEventListener('click', function () { copiar($(b.getAttribute('data-copiar')).value, 'Copiado.'); });
@@ -1094,8 +1094,8 @@
     else if (k === 'n' || k === 'N') $('btn-voz').click();
     else if (k === 'b' || k === 'B') { Som.garantir(); mudarPref('bolaSonora', !pref.bolaSonora, pref.bolaSonora ? 'Som da bola desligado.' : 'Som da bola ligado.'); }
     else if (k === 'v' || k === 'V') { if (app.v3d) $('btn-visao').click(); else anunciar('A visão 3D não carregou. Seguimos nas bolinhas.', false); }
-    else if (k === 'k' || k === 'K') { var cams = ['tv', 'cima', 'bola'], nomes = { tv: 'Câmera de TV', cima: 'Câmera de cima', bola: 'Câmera atrás da bola' };
-      var nova = cams[(cams.indexOf(pref.camera) + 1) % 3]; mudarPref('camera', nova, nomes[nova] + '.'); }
+    else if (k === 'k' || k === 'K') { var cams = ['tv', 'tvaberta', 'cima', 'bola'], nomes = { tv: 'Câmera de TV, perto do lance', tvaberta: 'Câmera de TV aberta', cima: 'Câmera de cima', bola: 'Câmera atrás da bola' };
+      var nova = cams[(cams.indexOf(pref.camera) + 1) % cams.length]; mudarPref('camera', nova, nomes[nova] + '.'); }
     else if (k === 'c' || k === 'C') mudarPref('contraste', !pref.contraste, pref.contraste ? 'Alto contraste desligado.' : 'Alto contraste ligado.');
     else if (k === '+' || k === '=') mudarVel(1);
     else if (k === '-' || k === '_') mudarVel(-1);
