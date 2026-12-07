@@ -1,0 +1,112 @@
+// testa o login do site na liga, o pedido de time, o jogador criado pra seguidor e o link de convite do time
+const path = require('path'), fs = require('fs'), os = require('os'), assert = require('assert');
+const R = process.argv[2] || path.resolve(__dirname, '..');
+const G = require(path.join(R, 'liga.js'));
+const { LigaServidor, Contas } = require(path.join(R, 'servidor/liga-servidor.js'));
+const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'liga-login-'));
+const arqC = path.join(pasta, 'contas.json');
+const C = Contas(arqC);
+const cEv = C.criar('Everton', true);
+const L = LigaServidor({ G, arqLiga: path.join(pasta, 'liga.json'), arqContas: arqC });
+const ev = L.quem(cEv), liga = L.liga();
+assert.strictEqual(liga.organizador, 'Everton');
+
+// 1) login do site: conta nova sem código, nome repetido ganha número, sessão vale, mesmo login volta pra mesma conta
+const a = L.contas.entrarPeloSite('uid-ana', 'Ana');
+assert.strictEqual(a.pessoa, 'Ana'); assert.strictEqual(a.admin, false); assert.ok(a.nova);
+assert.deepStrictEqual(L.quem(a.codigo), { pessoa: 'Ana', admin: false });
+const a2 = L.contas.entrarPeloSite('uid-ana', 'Ana Nova');
+assert.strictEqual(a2.pessoa, 'Ana'); assert.ok(!a2.nova);
+assert.ok(L.quem(a.codigo) && L.quem(a2.codigo), 'as duas sessões valem');
+const e2 = L.contas.entrarPeloSite('uid-outro', 'everton');
+assert.strictEqual(e2.pessoa, 'everton 2');
+const p3 = L.contas.entrarPeloSite('uid-p', 'Fulano (convite)');
+assert.ok(!/\(/.test(p3.pessoa));
+assert.ok(!fs.readFileSync(arqC, 'utf8').includes(a.codigo.replace(/-/g, '')), 'sessão não fica salva em claro');
+assert.throws(() => L.contas.entrarPeloSite('', 'X'));
+// várias sessões: só as 10 últimas valem
+const velho = L.contas.entrarPeloSite('uid-ana', 'Ana').codigo;
+for (let i = 0; i < 10; i++) L.contas.entrarPeloSite('uid-ana', 'Ana');
+assert.strictEqual(L.quem(velho), null);
+
+// 2) o administrador liga o login do site na conta dele; depois entra com o Google como administrador
+L.contas.vincularSite('Everton', 'uid-everton');
+const evSite = L.contas.entrarPeloSite('uid-everton', 'Everton Lopes');
+assert.deepStrictEqual(L.quem(evSite.codigo), { pessoa: 'Everton', admin: true });
+assert.throws(() => L.contas.vincularSite('Ana', 'uid-everton'));
+assert.ok(L.quem(cEv), 'o código antigo continua valendo');
+
+// 3) pedido de time: quem não organiza não pega time direto; pede e o administrador aprova
+const ana = L.quem(L.contas.entrarPeloSite('uid-ana', 'Ana').codigo);
+const [s1, s2] = liga.ordem;
+let r = L.acao(ana, 'substituirTime', [s1, { nome: 'Time da Ana', insta: '@ana' }]);
+assert.strictEqual(r.ok, false); assert.strictEqual(r.status, 403);
+r = L.acao(ana, 'pedirTime', ['Everton', s1, { nome: 'Falcões', insta: '@falcoes', cidade: 'BH', mensagem: 'tenho 5 amigos' }]);
+assert.ok(r.ok, JSON.stringify(r));
+const ped = L.liga().pedidosTime[0];
+assert.strictEqual(ped.dono, 'Ana', 'o pedido é sempre de quem está logado');
+assert.strictEqual(L.acao(ana, 'pedirTime', ['Ana', s2, { insta: '@x' }]).ok, false, 'um pedido por vez');
+assert.strictEqual(L.acao(ana, 'responderPedidoTime', [ped.id, true]).ok, false, 'só quem organiza aprova');
+// outra pessoa não vê o pedido da Ana
+const bia = L.quem(L.contas.entrarPeloSite('uid-bia', 'Bia').codigo);
+assert.strictEqual(L.ligaPara(bia).pedidosTime.length, 0);
+assert.strictEqual(L.ligaPara(ana).pedidosTime.length, 1);
+assert.strictEqual(L.ligaPara(ev).pedidosTime.length, 1);
+r = L.acao(bia, 'pedirTime', ['Bia', s1, { insta: '@bia' }]); assert.ok(r.ok, JSON.stringify(r));
+r = L.acao(ev, 'responderPedidoTime', [ped.id, true]); assert.ok(r.ok, JSON.stringify(r));
+const t1 = L.liga().clubes[s1];
+assert.strictEqual(t1.dono, 'Ana'); assert.strictEqual(t1.nome, 'Falcões'); assert.strictEqual(t1.insta, 'falcoes');
+assert.strictEqual(L.liga().pedidosTime.filter(x => x.dono === 'Bia')[0].status, 'recusado', 'o pedido da mesma vaga cai');
+assert.ok(L.acao(ana, 'treinar', [s1, Object.keys(G.FOCOS || { fisico: 1 })[0]]).status !== 403, 'agora a Ana mexe no time dela');
+assert.strictEqual(L.acao(ana, 'pedirTime', ['Ana', s2, { insta: '@y' }]).ok, false, 'quem já tem time não pede outro');
+
+// 4) jogador criado pra seguidor + link: o seguidor entra e o jogador vira dele
+assert.strictEqual(L.criarConvidado(ana, { nome: 'Zé', pos: 'ATA', insta: '@ze', consentimento: true }).ok, false, 'só quem organiza');
+assert.strictEqual(L.criarConvidado(ev, { nome: 'Zé', pos: 'ATA', insta: '@ze' }).ok, false, 'precisa da autorização');
+let cv = L.criarConvidado(ev, { nome: 'Zé Goleador', pos: 'ATA', insta: '@ze.gol', numero: 9, consentimento: true });
+assert.ok(cv.ok, JSON.stringify(cv)); assert.ok(/^[A-Z0-9]{4}(-[A-Z0-9]{4}){3}$/.test(cv.codigo));
+assert.ok(G.meuJogador(L.liga(), '@ze.gol (convite)'));
+assert.strictEqual(L.convitesAbertos().length, 1);
+assert.ok(!fs.readFileSync(path.join(pasta, 'convites.json'), 'utf8').includes(cv.codigo.replace(/-/g, '')));
+const cv2 = L.refazerConvite(ev, cv.id); assert.ok(cv2.ok);
+assert.strictEqual(L.usarConvite(bia, cv.codigo).ok, false, 'o link antigo para de valer');
+const ze = L.quem(L.contas.entrarPeloSite('uid-ze', 'José').codigo);
+r = L.usarConvite(ze, cv2.codigo); assert.ok(r.ok, JSON.stringify(r));
+assert.strictEqual(G.meuJogador(L.liga(), 'José').j.nome, 'Zé Goleador');
+assert.strictEqual(G.meuJogador(L.liga(), '@ze.gol (convite)'), null);
+assert.strictEqual(L.usarConvite(bia, cv2.codigo).ok, false, 'convite usado não vale de novo');
+assert.strictEqual(L.convitesAbertos().length, 0);
+// quem já tem jogador não assume outro
+const cv3 = L.criarConvidado(ev, { nome: 'Outro', pos: 'ZAG', insta: '@outro', consentimento: true });
+assert.strictEqual(L.usarConvite(ze, cv3.codigo).ok, false);
+
+// 5) link de convite do time: o dono faz, quem abre cria o jogador e já entra no time
+assert.strictEqual(L.criarConviteTime(bia, s1).ok, false, 'só o dono');
+let ct = L.criarConviteTime(ana, s1); assert.ok(ct.ok, JSON.stringify(ct));
+assert.deepStrictEqual(L.convitesTimeDe(ana).map(x => x.sigla), [s1]);
+assert.strictEqual(L.convitesTimeDe(bia).length, 0);
+assert.ok(L.verConviteTime(ct.codigo).ok);
+const caio = L.quem(L.contas.entrarPeloSite('uid-caio', 'Caio').codigo);
+r = L.entrarPeloConviteTime(caio, ct.codigo, { nome: 'Caio Veloz', pos: 'LAT', numero: 2, consentimento: true });
+assert.ok(r.ok, JSON.stringify(r));
+let m = G.meuJogador(L.liga(), 'Caio');
+assert.ok(m && m.c && m.c.sigla === s1, 'entrou direto no time: ' + JSON.stringify(r));
+// sem autorização não cria
+const dani = L.quem(L.contas.entrarPeloSite('uid-dani', 'Dani').codigo);
+assert.strictEqual(L.entrarPeloConviteTime(dani, ct.codigo, { nome: 'Dani', pos: 'MEI' }).ok, false);
+assert.strictEqual(G.meuJogador(L.liga(), 'Dani'), null);
+// quem já tem jogador livre entra com o mesmo link
+assert.ok(L.acao(dani, 'criarMeuJogador', [{ nome: 'Dani Dez', pos: 'MEI', consentimento: true }]).ok);
+r = L.entrarPeloConviteTime(dani, ct.codigo, {}); assert.ok(r.ok && r.entrou, JSON.stringify(r));
+// fazer outro link desliga o anterior
+const ct2 = L.criarConviteTime(ana, s1);
+assert.strictEqual(L.verConviteTime(ct.codigo).ok, false); assert.ok(L.verConviteTime(ct2.codigo).ok);
+assert.ok(L.desligarConviteTime(ana, s1).ok); assert.strictEqual(L.verConviteTime(ct2.codigo).ok, false);
+// o administrador também faz link de qualquer time
+assert.ok(L.criarConviteTime(ev, s2).ok);
+
+// tudo continua depois de reabrir
+const L2 = LigaServidor({ G, arqLiga: path.join(pasta, 'liga.json'), arqContas: arqC });
+assert.strictEqual(L2.liga().clubes[s1].dono, 'Ana');
+assert.deepStrictEqual(L2.quem(evSite.codigo), { pessoa: 'Everton', admin: true });
+console.log('ok - login do site, pedido de time, jogador pra seguidor e link de convite do time');

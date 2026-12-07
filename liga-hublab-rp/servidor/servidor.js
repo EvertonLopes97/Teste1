@@ -23,10 +23,12 @@
  *   TOKEN_ADMIN=...         código pra cadastrar jogador da torcida por POST /jogador
  *   PASTA_DADOS=...         onde guardar estado, histórico e jogadores (padrão: servidor/dados-servidor)
  *   LIGA_AUTO=1             simula sozinho os jogos da liga quando passa o horário (0 desliga)
+ *   LIGA_SITE_URL           site que confere o login (Google ou Discord) de quem entra na liga (padrão https://hublab.agency)
  *
  * A liga do painel (liga.html) também mora aqui quando o painel é aberto por este servidor:
  *   - cada pessoa entra com o código dela (node servidor/contas.js nova "Nome"), e o servidor confere quem mexe em quê
  *   - GET /liga/info (aberto), GET /liga e POST /liga/acao (precisam do código)
+ *   - POST /liga/entrar (login do site vira código de sessão), /liga/vincular e /liga/convite (jogador criado pra seguidor)
  *
  * Códigos por time: copie treinadores.exemplo.json pra dados-servidor/treinadores.json e troque os códigos.
  * Jogadores da torcida: copie jogadores-extra.exemplo.json pra dados-servidor/jogadores-extra.json.
@@ -393,7 +395,58 @@ function ligaGet(req, res, ip) {
   if (!podeIP(ip, 60, 60000)) return responder(res, 429, { erro: 'muitos pedidos, espera um pouquinho' });
   const quem = quemDoPedido(req);
   if (!quem) return responder(res, 401, { erro: 'Código de acesso inválido.' });
-  responder(res, 200, { pessoa: quem.pessoa, admin: quem.admin, versao: LIGA.versao(), liga: LIGA.liga() });
+  const extra = { convitesTime: LIGA.convitesTimeDe(quem) };
+  if (quem.admin) extra.convites = LIGA.convitesAbertos();
+  responder(res, 200, Object.assign({ pessoa: quem.pessoa, admin: quem.admin, site: LIGA.contas.temSite(quem.pessoa), versao: LIGA.versao(), liga: LIGA.ligaPara(quem) }, extra));
+}
+// ---------- entrar com o login do site (Google ou Discord), sem código ----------
+// O painel no hublab.agency pede ao site um bilhete curto (5 min, só serve pra liga) e manda pra cá.
+// Aqui o servidor pergunta ao próprio site se o bilhete vale (servidor com servidor) e devolve um código de sessão.
+const SITE_LIGA = (function () { const u = String(process.env.LIGA_SITE_URL || 'https://hublab.agency').replace(/\/+$/, ''); return /^https:\/\/[a-z0-9.-]+$/i.test(u) || /^http:\/\/127\.0\.0\.1:\d+$/.test(u) ? u : 'https://hublab.agency'; })();
+async function conferirNoSite(bilhete) {
+  bilhete = String(bilhete || '');
+  if (bilhete.length < 20 || bilhete.length > 2000) return null;
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 8000);
+  try {
+    const r = await fetch(SITE_LIGA + '/api/usuario?tipo=liga-conferir', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t: bilhete }), signal: ctl.signal });
+    if (!r.ok) return null;
+    const j = await r.json();
+    return j && j.ok === true && typeof j.uid === 'string' && j.uid.length >= 3 ? { uid: j.uid, nome: String(j.nome || '') } : null;
+  } catch (e) { log('Não consegui conferir o login no site:', e.message); return null; } finally { clearTimeout(t); }
+}
+async function ligaEntrar(req, res, ip) {
+  if (!podeIP(ip, 10, 60000)) return responder(res, 429, { erro: 'muitas tentativas, espera um pouquinho' });
+  let corpo; try { corpo = await lerCorpo(req, 4096); } catch (e) { return responder(res, 400, { erro: e.message }); }
+  const u = await conferirNoSite(corpo.bilhete);
+  if (!u) return responder(res, 401, { erro: 'Não deu pra confirmar o seu login no site. Entre de novo.' });
+  try { const r = LIGA.contas.entrarPeloSite(u.uid, u.nome); log('Liga: entrou pelo site', r.pessoa + (r.nova ? ' (conta nova)' : '')); responder(res, 200, { ok: true, codigo: r.codigo, pessoa: r.pessoa, admin: r.admin, nova: r.nova }); }
+  catch (e) { responder(res, 400, { erro: e.message }); }
+}
+async function ligaVincular(req, res, ip) { // quem já entra com código liga o login do site na conta dele
+  if (!podeIP(ip, 10, 60000)) return responder(res, 429, { erro: 'muitas tentativas, espera um pouquinho' });
+  const quem = quemDoPedido(req);
+  if (!quem) return responder(res, 401, { erro: 'Código de acesso inválido.' });
+  let corpo; try { corpo = await lerCorpo(req, 4096); } catch (e) { return responder(res, 400, { erro: e.message }); }
+  const u = await conferirNoSite(corpo.bilhete);
+  if (!u) return responder(res, 401, { erro: 'Não deu pra confirmar o seu login no site. Entre no site e tente de novo.' });
+  try { LIGA.contas.vincularSite(quem.pessoa, u.uid); log('Liga:', quem.pessoa, 'ligou o login do site'); responder(res, 200, { ok: true }); }
+  catch (e) { responder(res, 409, { erro: e.message }); }
+}
+async function ligaConvite(req, res, ip) { // jogador pra seguidor: { usar } / { criar } / { refazer }; link do time: { criarTime } / { desligarTime } / { verTime } / { entrarTime, jogador }
+  if (!podeIP(ip, 20, 60000)) return responder(res, 429, { erro: 'muitos pedidos, espera um pouquinho' });
+  const quem = quemDoPedido(req);
+  if (!quem) return responder(res, 401, { erro: 'Código de acesso inválido.' });
+  let corpo; try { corpo = await lerCorpo(req, 600 * 1024); } catch (e) { return responder(res, 400, { erro: e.message }); }
+  let r;
+  if (corpo.usar !== undefined) r = LIGA.usarConvite(quem, corpo.usar);
+  else if (corpo.criar !== undefined) r = LIGA.criarConvidado(quem, corpo.criar);
+  else if (corpo.refazer !== undefined) r = LIGA.refazerConvite(quem, corpo.refazer);
+  else if (corpo.criarTime !== undefined) r = LIGA.criarConviteTime(quem, corpo.criarTime);
+  else if (corpo.desligarTime !== undefined) r = LIGA.desligarConviteTime(quem, corpo.desligarTime);
+  else if (corpo.verTime !== undefined) r = LIGA.verConviteTime(corpo.verTime);
+  else if (corpo.entrarTime !== undefined) r = LIGA.entrarPeloConviteTime(quem, corpo.entrarTime, corpo.jogador);
+  else r = { ok: false, erro: 'Pedido inválido.', status: 400 };
+  responder(res, r.ok ? 200 : (r.status || 422), Object.assign(r, { versao: LIGA.versao() }));
 }
 async function ligaAcao(req, res, ip) {
   if (!podeIP(ip, 40, 60000)) return responder(res, 429, { erro: 'muitas ações seguidas, espera um pouquinho' });
@@ -480,6 +533,9 @@ const servidor = http.createServer((req, res) => {
   if (req.method === 'GET' && p === '/liga/info') return responder(res, 200, { modo: 'servidor', versao: LIGA.versao(), automatico: LIGA_AUTO });
   if (req.method === 'GET' && p === '/liga') return ligaGet(req, res, ip);
   if (req.method === 'POST' && p === '/liga/acao') return ligaAcao(req, res, ip).catch(e => responder(res, 500, { erro: 'falhou' }));
+  if (req.method === 'POST' && p === '/liga/entrar') return ligaEntrar(req, res, ip).catch(e => responder(res, 500, { erro: 'falhou' }));
+  if (req.method === 'POST' && p === '/liga/vincular') return ligaVincular(req, res, ip).catch(e => responder(res, 500, { erro: 'falhou' }));
+  if (req.method === 'POST' && p === '/liga/convite') return ligaConvite(req, res, ip).catch(e => responder(res, 500, { erro: 'falhou' }));
   if (req.method === 'POST' && p === '/liga/audio') return ligaAudio(req, res, ip).catch(e => responder(res, 500, { erro: 'falhou' }));
   if (req.method === 'GET' && p.startsWith('/liga/audio/')) return ligaAudioGet(res, p.slice('/liga/audio/'.length));
   if (req.method === 'GET' && (p === '/historico' || p === '/historico/')) return historico(res, '');

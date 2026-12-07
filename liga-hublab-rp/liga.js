@@ -1229,6 +1229,54 @@
     c.dono = v || null;
     return { ok: true, clube: sigla, dono: c.dono };
   }
+  // ===================== pedir um time (quem organiza analisa e aprova) =====================
+  // Vaga: time que ainda está sem dono ou com quem organiza a liga. A pessoa pede, com o nome e o @ do time;
+  // quem organiza aprova (o time passa pra ela, com o nome novo) ou recusa. Um pedido por pessoa de cada vez.
+  function vagaDeTime(liga, c) { return !!c && (!c.dono || (!!liga.organizador && c.dono === liga.organizador)); }
+  function timesVagos(liga) { return liga.ordem.filter(function (s) { return vagaDeTime(liga, liga.clubes[s]); }); }
+  function pedirTime(liga, dono, sigla, p) {
+    dono = nomeLimpo(dono, 40); if (dono.length < 2) return erro('Entre na liga antes de pedir um time.');
+    p = p || {};
+    if (liga.organizador && dono === liga.organizador) return erro('Você organiza a liga: os times vagos já são seus.');
+    if (liga.ordem.some(function (s) { return liga.clubes[s].dono === dono; })) return erro('Você já cuida de um time.');
+    var c = liga.clubes[String(sigla || '').toUpperCase()]; if (!c) return erro('Escolha a vaga.');
+    if (!vagaDeTime(liga, c)) return erro('Esse time já tem dono. Escolha outra vaga.');
+    liga.pedidosTime = liga.pedidosTime || [];
+    if (liga.pedidosTime.some(function (x) { return x.dono === dono && x.status === 'pendente'; })) return erro('Você já tem um pedido de time esperando resposta.');
+    var insta = handleInsta(p.insta); if (!insta) return erro('Põe o @ do Instagram do time (ou o seu).');
+    var nome = nomeLimpo(p.nome, 40); if (nome && nome.length < 3) return erro('O nome do time está curto demais.');
+    var ped = { id: 'T' + (liga.pedidosTime.length + 1), dono: dono, clube: c.sigla, nome: nome, insta: insta,
+                cidade: nomeLimpo(p.cidade, 40), mensagem: nomeLimpo(p.mensagem, 200), status: 'pendente', rodada: liga.rodadaAtual };
+    liga.pedidosTime.push(ped);
+    return { ok: true, pedido: ped, esperando: true };
+  }
+  function responderPedidoTime(liga, id, aceita) {
+    var ped = (liga.pedidosTime || []).filter(function (x) { return x.id === id; })[0];
+    if (!ped || ped.status !== 'pendente') return erro('Pedido não encontrado.');
+    if (aceita !== true) { ped.status = 'recusado'; return { ok: true, recusado: true }; }
+    var c = liga.clubes[ped.clube];
+    if (!vagaDeTime(liga, c)) return erro('Esse time já foi pra outra pessoa. Recuse este pedido.');
+    if (liga.ordem.some(function (s) { return liga.clubes[s].dono === ped.dono; })) return erro(ped.dono + ' já cuida de um time.');
+    c.dono = ped.dono; c.gestor = ped.dono; c.insta = ped.insta;
+    if (ped.nome) c.nome = ped.nome;
+    if (ped.cidade) c.cidade = ped.cidade;
+    ped.status = 'aceito';
+    liga.pedidosTime.forEach(function (x) { if (x !== ped && x.status === 'pendente' && (x.clube === ped.clube || x.dono === ped.dono)) x.status = 'recusado'; });
+    noticia(liga, c.nome + ' agora é de ' + ped.dono + '.');
+    return { ok: true, clube: c.sigla, dono: c.dono };
+  }
+  // jogador que quem organiza criou pra um seguidor (dono provisório) passa pra pessoa quando ela entra com o convite
+  function assumirJogador(liga, de, para) {
+    de = String(de || ''); para = nomeLimpo(para, 40);
+    var m = meuJogador(liga, de); if (!m) return erro('Esse jogador não existe mais.');
+    if (para.length < 2) return erro('Entre na liga antes.');
+    if (meuJogador(liga, para)) return erro('Você já tem um jogador na liga. Fale com quem organiza.');
+    m.j.dono = para;
+    (liga.pedidos || []).forEach(function (x) { if (x.dono === de) x.dono = para; });
+    (liga.propostas || []).forEach(function (x) { if (x.donoJogador === de) x.donoJogador = para; });
+    (liga.pedidosNumero || []).forEach(function (x) { if (x.donoJogador === de) x.donoJogador = para; if (x.donoOutro === de) x.donoOutro = para; });
+    return { ok: true, jogador: m.j };
+  }
   // ===================== horário de verdade =====================
   // Jogo da liga e amistoso marcado acontecem no horário, sem acelerar nem pular. O placar só entra depois que ele termina
   // (bola rolando + intervalo + uma folga pro acréscimo). Antes disso ninguém simula, nem quem organiza.
@@ -1653,7 +1701,7 @@
     editarClube: editarClube, handleInsta: handleInsta,
     proporAmistoso: proporAmistoso, responderAmistoso: responderAmistoso,
     pedirClube: pedirClube, entrarNoTime: entrarNoTime, substituirTime: substituirTime, substituirJogador: substituirJogador,
-    checarRegraTime: checarRegraTime, passarTime: passarTime, treinarMeuJogador: treinarMeuJogador, treinosProprios: treinosProprios,
+    checarRegraTime: checarRegraTime, passarTime: passarTime, vagaDeTime: vagaDeTime, timesVagos: timesVagos, pedirTime: pedirTime, responderPedidoTime: responderPedidoTime, assumirJogador: assumirJogador, treinarMeuJogador: treinarMeuJogador, treinosProprios: treinosProprios,
     inscreverSeguidor: inscreverSeguidor, usarInscritos: usarInscritos,
     fantasiaDe: fantasiaDe, abrirPacote: abrirPacote, montarFantasia: montarFantasia, jogoNaoOficial: jogoNaoOficial,
     FOCOS: FOCOS, pontosTreino: pontosTreino, treinar: treinar, treinarJogador: treinarJogador, treinarPosicao: treinarPosicao,

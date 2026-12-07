@@ -43,12 +43,13 @@ function gravarJson(arq, obj) {
 function Contas(arq) {
   function todas() { const l = lerJson(arq, []); return Array.isArray(l) ? l : []; }
   return {
-    todas: () => todas().map(c => ({ pessoa: c.pessoa, admin: !!c.admin, criada: c.criada })),
+    todas: () => todas().map(c => ({ pessoa: c.pessoa, admin: !!c.admin, criada: c.criada, site: !!c.siteUid, codigo: !!c.hash })),
     criar(pessoa, admin) {
       pessoa = nomePessoa(pessoa);
       if (pessoa.length < 2) throw new Error('Nome curto demais.');
       const l = todas();
-      if (l.some(c => c.pessoa.toLowerCase() === pessoa.toLowerCase())) throw new Error(pessoa + ' já tem código. Pra trocar, tire o antigo antes.');
+      if (l.some(c => c.pessoa.toLowerCase() === pessoa.toLowerCase())) throw new Error(pessoa + ' já tem conta. Pra trocar, tire a antiga antes.');
+      if (/\(convite\)/i.test(pessoa)) throw new Error('Esse nome é reservado.');
       const codigo = novoCodigo();
       l.push({ pessoa, admin: !!admin, hash: hashCodigo(codigo), criada: new Date().toISOString() });
       gravarJson(arq, l);
@@ -62,12 +63,48 @@ function Contas(arq) {
     quem(codigo) {
       if (limparCodigo(codigo).length < 16) return null;
       const h = Buffer.from(hashCodigo(codigo), 'hex');
+      const bate = x => { const outro = Buffer.from(String(x || ''), 'hex'); return outro.length === h.length && crypto.timingSafeEqual(outro, h); };
       for (const c of todas()) {
-        const outro = Buffer.from(String(c.hash || ''), 'hex');
-        if (outro.length === h.length && crypto.timingSafeEqual(outro, h)) return { pessoa: c.pessoa, admin: !!c.admin };
+        // o código que você criou (contas.js) ou um dos códigos de sessão de quem entrou com o login do site
+        if (bate(c.hash) || (Array.isArray(c.sessoes) && c.sessoes.some(bate))) return { pessoa: c.pessoa, admin: !!c.admin };
       }
       return null;
-    }
+    },
+    // entrou com o login do site (Google ou Discord): acha a conta por esse login ou cria uma nova, sem código
+    // e devolve um código de sessão novo (só aparece agora; fica guardado embaralhado, os 10 últimos valem)
+    entrarPeloSite(uid, nome) {
+      uid = String(uid || '').slice(0, 80);
+      if (uid.length < 3) throw new Error('Login do site inválido.');
+      const l = todas();
+      let c = l.filter(x => x.siteUid === uid)[0], nova = false;
+      if (!c) {
+        nova = true;
+        const base = nomePessoa(nome).replace(/[()]/g, '').trim() || 'Jogador';
+        let pessoa = base.length >= 2 ? base : 'Jogador ' + base, n = 2;
+        const usado = x => l.some(o => o.pessoa.toLowerCase() === x.toLowerCase());
+        while (usado(pessoa)) pessoa = base.slice(0, 36) + ' ' + (n++);
+        c = { pessoa, admin: false, siteUid: uid, criada: new Date().toISOString() };
+        l.push(c);
+      }
+      const codigo = novoCodigo();
+      c.sessoes = (Array.isArray(c.sessoes) ? c.sessoes : []).concat(hashCodigo(codigo)).slice(-10);
+      c.ultimoLogin = new Date().toISOString();
+      gravarJson(arq, l);
+      return { codigo, pessoa: c.pessoa, admin: !!c.admin, nova };
+    },
+    // quem já tem conta (ex.: o administrador com o código) liga o login do site nela; depois entra só com o login
+    vincularSite(pessoa, uid) {
+      uid = String(uid || '').slice(0, 80);
+      if (uid.length < 3) throw new Error('Login do site inválido.');
+      const l = todas(), c = l.filter(x => x.pessoa === pessoa)[0];
+      if (!c) throw new Error('Conta não encontrada.');
+      const outra = l.filter(x => x.siteUid === uid && x !== c)[0];
+      if (outra) throw new Error('Esse login do site já tem conta na liga, como ' + outra.pessoa + '. Peça pra quem organiza tirar ela antes.');
+      c.siteUid = uid;
+      gravarJson(arq, l);
+      return true;
+    },
+    temSite: (pessoa) => todas().some(x => x.pessoa === pessoa && !!x.siteUid)
   };
 }
 
@@ -78,12 +115,13 @@ const TIME = ['escalar', 'mudarTatica', 'treinar', 'passarFicha', 'definirFuncao
   'cancelarProposta', 'responderProposta', 'renovarContrato', 'responderEntrada', 'melhorarEstadio', 'personalizarEstadio',
   'editarClube', 'editarIdentidade', 'editarTreinador', 'mudarNumero', 'cancelarNumero', 'rescindir',
   'editarAgenda', 'abrirColetiva', 'responderColetiva', 'publicarColetiva', 'proporAmistoso'];
-const PESSOA = ['editarJogador', 'responderComoJogador', 'pedirEntrada', 'treinarMeuJogador', 'responderNumero'];
-const ESPECIAIS = ['criarMeuJogador', 'substituirTime', 'passarTime', 'simularJogo', 'configurarLiga', 'responderAmistoso'];
+const PESSOA = ['editarJogador', 'responderComoJogador', 'pedirEntrada', 'treinarMeuJogador', 'responderNumero', 'pedirTime'];
+const ESPECIAIS = ['criarMeuJogador', 'substituirTime', 'passarTime', 'simularJogo', 'configurarLiga', 'responderAmistoso', 'responderPedidoTime'];
 const ACOES = TIME.concat(PESSOA, ESPECIAIS);
 
 function LigaServidor(op) {
   const G = op.G, arqLiga = op.arqLiga, contas = Contas(op.arqContas), log = op.log || (() => {});
+  const arqConvites = op.arqConvites || path.join(path.dirname(arqLiga), 'convites.json');
   let liga = lerJson(arqLiga, null);
   if (!liga || !liga.clubes || !liga.ordem) {
     liga = G.criarLiga({});
@@ -95,6 +133,11 @@ function LigaServidor(op) {
     log('Liga nova criada' + (adm ? ', times no nome de ' + adm.pessoa : ', sem administrador ainda'));
   }
   function salvar() { liga.versaoServidor = (liga.versaoServidor || 0) + 1; gravarJson(arqLiga, liga); }
+  // quem organiza (o administrador) é o dono dos times vagos: é deles que as pessoas pedem um time
+  if (!liga.organizador) {
+    const adm = contas.todas().filter(c => c.admin)[0];
+    if (adm) { liga.organizador = adm.pessoa; salvar(); }
+  }
 
   function permitido(quem, fn, args) {
     if (ACOES.indexOf(fn) < 0 || typeof G[fn] !== 'function') return 'Essa ação não existe.';
@@ -108,9 +151,11 @@ function LigaServidor(op) {
     }
     if (PESSOA.indexOf(fn) >= 0) { args[0] = quem.pessoa; return null; }
     if (fn === 'criarMeuJogador') { const p = Object.assign({}, args[0] || {}); p.dono = quem.pessoa; args[0] = p; return null; }
-    if (fn === 'substituirTime') {
-      const p = Object.assign({}, args[1] || {}); p.dono = quem.pessoa; p.gestor = quem.pessoa; args[1] = p; return null;
+    if (fn === 'substituirTime') { // quem não organiza pede o time (pedirTime) e espera a aprovação
+      if (!quem.admin) return 'Pra pegar um time, faça o pedido: quem organiza a liga analisa e aprova.';
+      const p = Object.assign({}, args[1] || {}); p.dono = p.dono || quem.pessoa; p.gestor = p.gestor || p.dono; args[1] = p; return null;
     }
+    if (fn === 'responderPedidoTime') { args[1] = args[1] === true; args.length = 2; return quem.admin ? null : 'Só quem organiza a liga aprova time.'; }
     if (fn === 'passarTime') {
       const c = liga.clubes[String(args[0] || '')];
       if (!c) return 'Time não encontrado.';
@@ -128,9 +173,124 @@ function LigaServidor(op) {
     return 'Essa ação não existe.';
   }
 
+  // ---------- convites: jogador que quem organiza cria pra um seguidor, que depois entra com o link e assume ----------
+  function convites() { const l = lerJson(arqConvites, []); return Array.isArray(l) ? l : []; }
+  function idNovo() { return crypto.randomBytes(5).toString('hex'); }
+  function criarConvidado(quem, p) {
+    if (!quem || !quem.admin) return { ok: false, erro: 'Só quem organiza a liga cria jogador pra outra pessoa.', status: 403 };
+    p = Object.assign({}, p || {});
+    const insta = G.handleInsta(p.insta);
+    if (!insta) return { ok: false, erro: 'Põe o @ do Instagram do seguidor: é por ele que você manda o link.' };
+    if (p.consentimento !== true) return { ok: false, erro: 'Marque que ele topou entrar na liga com esse nome.' };
+    const lista = convites();
+    let dono = '@' + insta + ' (convite)';
+    if (G.meuJogador(liga, dono)) return { ok: false, erro: 'Já tem um jogador esperando o @' + insta + '.' };
+    p.dono = dono; delete p.clube; delete p.noLugarDe;
+    const copia = JSON.stringify(liga); let r;
+    try { r = G.criarMeuJogador(liga, p); } catch (e) { liga = JSON.parse(copia); return { ok: false, erro: 'Não deu certo (erro no servidor).' }; }
+    if (!r || r.ok === false) { liga = JSON.parse(copia); return { ok: false, erro: (r && r.erro) || 'Não deu certo.' }; }
+    const codigo = novoCodigo(), id = idNovo();
+    lista.push({ id, dono, insta, nome: r.jogador.nome, hash: hashCodigo(codigo), criado: new Date().toISOString(), por: quem.pessoa, usado: null });
+    gravarJson(arqConvites, lista); salvar();
+    log('Liga:', quem.pessoa, 'criou jogador pra @' + insta);
+    return { ok: true, codigo, id, jogador: { nome: r.jogador.nome }, insta };
+  }
+  function refazerConvite(quem, id) { // perdeu o link: faz outro (o antigo para de valer)
+    if (!quem || !quem.admin) return { ok: false, erro: 'Só quem organiza a liga.', status: 403 };
+    const lista = convites(), c = lista.filter(x => x.tipo !== 'time' && x.id === String(id || ''))[0];
+    if (!c || c.usado) return { ok: false, erro: 'Esse convite não existe ou já foi usado.' };
+    if (!G.meuJogador(liga, c.dono)) return { ok: false, erro: 'O jogador desse convite não está mais na liga.' };
+    const codigo = novoCodigo(); c.hash = hashCodigo(codigo); gravarJson(arqConvites, lista);
+    return { ok: true, codigo, id: c.id, jogador: { nome: c.nome }, insta: c.insta };
+  }
+  function usarConvite(quem, codigo) {
+    if (!quem) return { ok: false, erro: 'Entre na liga antes de usar o convite.', status: 401 };
+    if (limparCodigo(codigo).length < 16) return { ok: false, erro: 'Esse convite não vale.' };
+    const h = hashCodigo(codigo), lista = convites();
+    const c = lista.filter(x => x.tipo !== 'time' && !x.usado && x.hash.length === h.length && crypto.timingSafeEqual(Buffer.from(x.hash, 'hex'), Buffer.from(h, 'hex')))[0];
+    if (!c) return { ok: false, erro: 'Esse convite não vale ou já foi usado. Peça outro link pra quem organiza.' };
+    const copia = JSON.stringify(liga); let r;
+    try { r = G.assumirJogador(liga, c.dono, quem.pessoa); } catch (e) { liga = JSON.parse(copia); return { ok: false, erro: 'Não deu certo (erro no servidor).' }; }
+    if (!r || r.ok === false) { liga = JSON.parse(copia); return { ok: false, erro: (r && r.erro) || 'Não deu certo.' }; }
+    c.usado = { pessoa: quem.pessoa, quando: new Date().toISOString() };
+    gravarJson(arqConvites, lista); salvar();
+    log('Liga:', quem.pessoa, 'assumiu o jogador do convite de @' + c.insta);
+    return { ok: true, jogador: { nome: r.jogador.nome } };
+  }
+  // ---------- link de convite do time: quem abre cria o jogador e já entra naquele time ----------
+  // Um link ativo por time (fazer outro desliga o anterior). Vale pra quantas pessoas o dono quiser, até ele trocar.
+  function podeNoTime(quem, sigla) { const c = liga.clubes[String(sigla || '')]; return !!c && !!quem && (quem.admin || c.dono === quem.pessoa); }
+  function criarConviteTime(quem, sigla) {
+    sigla = String(sigla || '');
+    if (!liga.clubes[sigla]) return { ok: false, erro: 'Time não encontrado.' };
+    if (!podeNoTime(quem, sigla)) return { ok: false, erro: 'Só o dono do time (ou quem organiza a liga) faz o link de convite.', status: 403 };
+    const lista = convites().filter(x => !(x.tipo === 'time' && x.sigla === sigla)), codigo = novoCodigo();
+    lista.push({ tipo: 'time', id: idNovo(), sigla, hash: hashCodigo(codigo), criado: new Date().toISOString(), por: quem.pessoa, usos: 0 });
+    gravarJson(arqConvites, lista);
+    log('Liga:', quem.pessoa, 'fez link de convite do', sigla);
+    return { ok: true, codigo, sigla, nome: liga.clubes[sigla].nome };
+  }
+  function desligarConviteTime(quem, sigla) {
+    if (!podeNoTime(quem, sigla)) return { ok: false, erro: 'Só o dono do time (ou quem organiza a liga).', status: 403 };
+    gravarJson(arqConvites, convites().filter(x => !(x.tipo === 'time' && x.sigla === String(sigla))));
+    return { ok: true };
+  }
+  function achaConviteTime(codigo) {
+    if (limparCodigo(codigo).length < 16) return null;
+    const h = Buffer.from(hashCodigo(codigo), 'hex'), lista = convites();
+    const c = lista.filter(x => x.tipo === 'time' && Buffer.from(String(x.hash), 'hex').length === h.length && crypto.timingSafeEqual(Buffer.from(String(x.hash), 'hex'), h))[0];
+    return c && liga.clubes[c.sigla] ? { c, lista } : null;
+  }
+  function verConviteTime(codigo) {
+    const a = achaConviteTime(codigo);
+    if (!a) return { ok: false, erro: 'Esse link de convite não vale mais. Peça outro pro dono do time.' };
+    const t = liga.clubes[a.c.sigla];
+    return { ok: true, sigla: t.sigla, nome: t.nome, cheio: t.elenco.length >= G.LIMITE_ELENCO };
+  }
+  function entrarPeloConviteTime(quem, codigo, p) {
+    if (!quem) return { ok: false, erro: 'Entre na liga antes.', status: 401 };
+    const a = achaConviteTime(codigo);
+    if (!a) return { ok: false, erro: 'Esse link de convite não vale mais. Peça outro pro dono do time.' };
+    const sigla = a.c.sigla, copia = JSON.stringify(liga);
+    let r = {};
+    try {
+      let m = G.meuJogador(liga, quem.pessoa);
+      if (!m) {
+        const dados = Object.assign({}, p || {}, { dono: quem.pessoa }); delete dados.clube;
+        const noLugarDe = dados.noLugarDe; delete dados.noLugarDe;
+        r = G.criarMeuJogador(liga, dados);
+        if (!r || r.ok === false) { liga = JSON.parse(copia); return { ok: false, erro: (r && r.erro) || 'Não deu certo.' }; }
+        m = G.meuJogador(liga, quem.pessoa); m.noLugarDe = noLugarDe;
+      } else if (m.c) { liga = JSON.parse(copia); return { ok: false, erro: m.j.nome + ' já joga no ' + m.c.nome + '. Pra trocar, ele sai de lá antes.' }; }
+      // o convite é do próprio dono: o pedido de entrada já sai aprovado
+      const e = G.pedirEntrada(liga, quem.pessoa, sigla, m.noLugarDe || '');
+      let entrou = !!(e && e.entrou), aviso = '';
+      if (e && e.esperando && e.pedido) {
+        const resp = G.responderEntrada(liga, sigla, e.pedido.id, true, m.noLugarDe || '');
+        if (resp && resp.ok !== false) entrou = true; else aviso = (resp && resp.erro) || '';
+      } else if (e && e.ok === false) aviso = e.erro;
+      a.c.usos = (a.c.usos | 0) + 1; gravarJson(arqConvites, a.lista); salvar();
+      log('Liga:', quem.pessoa, 'entrou pelo convite do', sigla, entrou ? '(no time)' : '(pedido esperando)');
+      return { ok: true, entrou, aviso, clube: sigla, nome: liga.clubes[sigla].nome, jogador: { nome: m.j.nome } };
+    } catch (e) { liga = JSON.parse(copia); log('Convite do time quebrou:', e.message); return { ok: false, erro: 'Não deu certo (erro no servidor).' }; }
+  }
+  function convitesTimeDe(quem) {
+    return convites().filter(x => x.tipo === 'time' && podeNoTime(quem, x.sigla)).map(x => ({ sigla: x.sigla, criado: x.criado, usos: x.usos | 0 }));
+  }
+
+  // o que cada pessoa vê da liga: pedidos de time só os dela (quem organiza vê todos)
+  function ligaPara(quem) {
+    if (quem && quem.admin) return liga;
+    return Object.assign({}, liga, { pedidosTime: (liga.pedidosTime || []).filter(x => quem && x.dono === quem.pessoa) });
+  }
+
   return {
     contas,
     liga: () => liga,
+    ligaPara,
+    criarConvidado, refazerConvite, usarConvite,
+    criarConviteTime, desligarConviteTime, verConviteTime, entrarPeloConviteTime, convitesTimeDe,
+    convitesAbertos: () => convites().filter(x => x.tipo !== 'time' && !x.usado).map(x => ({ id: x.id, insta: x.insta, nome: x.nome, criado: x.criado })),
     versao: () => liga.versaoServidor || 0,
     quem: (codigo) => contas.quem(codigo),
     acao(quem, fn, args) {

@@ -3,7 +3,7 @@
  * Tudo num lugar e no máximo dois toques: início, elenco e escalação, treino, mercado, jogos, estádio,
  * clube (uniforme, bandeira, camisa da torcida), o seu jogador, treinador/dono e o passo a passo.
  * A liga principal é a oficial, que roda no servidor da Liga HubLab (endereço em oficial.js, ou o próprio servidor
- * quando ele serve o painel): cada pessoa entra com o código e o progresso fica salvo lá.
+ * quando ele serve o painel): cada pessoa entra com o login do site (Google ou Discord) ou um código, e o progresso fica salvo lá.
  * A liga de treino é opcional e fica só neste aparelho (localStorage 'ligaHubLab.treino'), pra simular à vontade.
  * Acessível: navegação por teclado, abas com setas, avisos falados (aria-live), alto contraste e letra grande.
  */
@@ -25,6 +25,12 @@
   var ABAS = [];
   var liga, pref, abaAtual = 'inicio', lugarEscolhido = -1;
   var CHAVE_CODIGO = 'ligaHubLab.codigo', servidor = null, precisaCodigo = false, temAoVivo = false; // servidor: { pessoa, admin } quando a liga mora no servidor do bot
+  // Entrar com o login do site (Google ou Discord): a página da liga no hublab.agency pede ao site um bilhete curto
+  // e o servidor da liga troca por um código de sessão, guardado só neste navegador. O código de acesso continua valendo.
+  var SITE_LIGA = 'https://hublab.agency', PAGINA_LIGA = SITE_LIGA + '/liga-rp/liga';
+  var NO_SITE = /^https:$/.test(location.protocol) && /(^|\.)hublab\.agency$/.test(location.hostname) && location.hostname !== 'bot.hublab.agency';
+  var PARAMS = (function () { try { return new URLSearchParams(location.search); } catch (e) { return { get: function () { return null; } }; } })();
+  var conviteJogador = PARAMS.get('convite') || '', conviteTime = PARAMS.get('time') || '', timeDoConvite = null, tentouSite = false, convitesFeitos = false;
 
   // ---------- liga no servidor: cada ação vai pro servidor, que confere quem pode e guarda ----------
 
@@ -35,7 +41,7 @@
         'cancelarProposta', 'responderProposta', 'renovarContrato', 'responderEntrada', 'melhorarEstadio', 'personalizarEstadio',
         'editarClube', 'editarIdentidade', 'editarTreinador', 'editarJogador', 'responderComoJogador', 'pedirEntrada', 'treinarMeuJogador',
         'criarMeuJogador', 'substituirTime', 'passarTime', 'simularJogo', 'editarAgenda', 'abrirColetiva', 'responderColetiva', 'publicarColetiva',
-        'proporAmistoso', 'responderAmistoso'];
+        'proporAmistoso', 'responderAmistoso', 'pedirTime', 'responderPedidoTime'];
     var g = Object.create(base);
     ACOES_SERVIDOR.forEach(function (fn) {
       if (typeof base[fn] !== 'function') return;
@@ -65,35 +71,139 @@
   }
   function baixarDoServidor() {
     return pedir('GET', urlOficial('liga')).then(function (r) {
-      if (r.status === 401) { servidor = null; try { localStorage.removeItem(CHAVE_CODIGO); } catch (e) { /* ok */ } telaCodigo('Esse código não vale. Confira com quem organiza a liga.'); return false; }
+      if (r.status === 401) {
+        servidor = null; try { localStorage.removeItem(CHAVE_CODIGO); } catch (e) { /* ok */ }
+        return tentarLoginSite().then(function (ok) { if (ok) return baixarDoServidor(); telaCodigo('O seu acesso venceu ou não vale mais. Entre de novo.'); return false; });
+      }
       if (!r.liga) { aviso(r.erro || 'O servidor não respondeu direito.', true); return false; }
       guardarTreino();
-      liga = r.liga; servidor = { pessoa: r.pessoa, admin: !!r.admin }; oficialFora = false;
+      liga = r.liga; servidor = { pessoa: r.pessoa, admin: !!r.admin, site: !!r.site, convites: r.convites || [], convitesTime: r.convitesTime || [] }; oficialFora = false;
       pref.dono = r.pessoa; if (!pref.sigla || !liga.clubes[pref.sigla]) pref.sigla = liga.ordem[0]; salvarPref();
       try { localStorage.setItem(CHAVE, JSON.stringify(liga)); localStorage.setItem('ligaHubLab.servidor', '1'); } catch (e) { /* cópia só pro 3D */ }
-      render(); return true;
+      render(); processarConvites(); return true;
     });
   }
-  // tela de entrar com o código (só quando o painel foi aberto pelo servidor do bot)
+  // pega o login que a pessoa já tem no site e troca por um código de sessão da liga
+  function tentarLoginSite(forcar) {
+    if (!NO_SITE || !window.fetch || (tentouSite && !forcar)) return Promise.resolve(false);
+    tentouSite = true;
+    try { if (!forcar && localStorage.getItem('ligaHubLab.saiu') === '1') return Promise.resolve(false); localStorage.removeItem('ligaHubLab.saiu'); } catch (e) { /* ok */ }
+    return fetch('/api/usuario?tipo=liga-token', { credentials: 'same-origin', cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        if (!j || !j.bilhete) return false;
+        return fetch(urlOficial('liga/entrar'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bilhete: j.bilhete }), cache: 'no-store' })
+          .then(function (r) { return r.json().catch(function () { return {}; }); })
+          .then(function (x) {
+            if (!x.ok || !x.codigo) { if (x.erro) aviso(x.erro, true); return false; }
+            try { localStorage.setItem(CHAVE_CODIGO, x.codigo); } catch (e) { aviso('Este navegador não deixa guardar o acesso.', true); return false; }
+            if (x.nova) aviso('Bem-vindo à liga, ' + x.pessoa + '! A sua conta foi criada.');
+            return true;
+          });
+      }).catch(function () { return false; });
+  }
+  // só os parâmetros de convite seguem pro login (o resto do endereço fica de fora)
+  function paramsConvite() {
+    var q = []; if (conviteJogador) q.push('convite=' + encodeURIComponent(conviteJogador)); if (conviteTime) q.push('time=' + encodeURIComponent(conviteTime));
+    return q.length ? '?' + q.join('&') : '';
+  }
+  function linkLogin(google) {
+    if (!NO_SITE) return PAGINA_LIGA + paramsConvite();
+    return '/api/auth-discord?' + (google ? 'provider=google&' : '') + 'voltar=' + encodeURIComponent(location.pathname + paramsConvite());
+  }
+  function limparParam(k) { try { var u = new URL(location.href); u.searchParams.delete(k); history.replaceState(null, '', u.pathname + u.search + u.hash); } catch (e) { /* ok */ } }
+  // chegou por um link: convite de jogador (o jogador criado pra você vira seu) ou convite de time (cria o jogador e entra no time)
+  function processarConvites() {
+    if (convitesFeitos || !servidor) return; convitesFeitos = true;
+    if (conviteJogador) pedir('POST', urlOficial('liga/convite'), { usar: conviteJogador }).then(function (r) {
+      limparParam('convite'); conviteJogador = '';
+      if (!r.ok) return aviso(r.erro || 'O convite não deu certo.', true);
+      pref.entrou = true; if (!meusClubes().length) pref.modo = 'sozinho'; salvarPref(); abaAtual = 'jogador';
+      aviso('Pronto: ' + r.jogador.nome + ' agora é o seu jogador.'); baixarDoServidor();
+    });
+    if (conviteTime) pedir('POST', urlOficial('liga/convite'), { verTime: conviteTime }).then(function (r) {
+      if (!r.ok) { limparParam('time'); conviteTime = ''; return aviso(r.erro || 'Esse link de convite não vale mais.', true); }
+      timeDoConvite = { codigo: conviteTime, sigla: r.sigla, nome: r.nome };
+      pref.entrou = true; if (!meusClubes().length) pref.modo = 'sozinho'; salvarPref();
+      irPara('jogador'); aviso('Convite do ' + r.nome + ': crie o seu jogador e você já entra no time.');
+    });
+  }
+  function entrarPeloConviteTime(dadosJogador) {
+    var conv = timeDoConvite; if (!conv) return;
+    pedir('POST', urlOficial('liga/convite'), { entrarTime: conv.codigo, jogador: dadosJogador || {} }).then(function (r) {
+      if (!r.ok) return aviso(r.erro || 'Não deu certo.', true);
+      timeDoConvite = null; conviteTime = ''; limparParam('time');
+      aviso(r.entrou ? 'Pronto! ' + r.jogador.nome + ' já é do ' + r.nome + '.' : r.jogador.nome + ' foi criado. ' + (r.aviso ? r.aviso + ' ' : '') + 'O pedido ficou com o dono do ' + r.nome + '.');
+      baixarDoServidor();
+    }).catch(function () { aviso('Sem conexão com o servidor.', true); });
+  }
+  // caixa com o link pronto pra copiar e mandar no Direct
+  function caixaLink(url, rotulo) {
+    var inp = entrada('text', url, { readonly: true, 'aria-label': rotulo || 'Link', style: 'width:100%' });
+    var b = botao('Copiar link', function () {
+      var ok = function () { aviso('Link copiado. Mande no Direct de quem você quer chamar.'); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(ok, function () { inp.select(); aviso('Selecionei o link: copie com Ctrl+C.'); });
+      else { inp.select(); aviso('Selecionei o link: copie com Ctrl+C.'); }
+    }, 'principal');
+    return h('div', { class: 'pilha' }, campo(rotulo || 'Link', inp), h('div', { class: 'botoes' }, b),
+      h('p', { class: 'ajuda' }, 'O link só aparece agora. Se perder, é só fazer outro (o antigo para de valer).'));
+  }
+  // link de convite do time: quem abre cai direto na criação do jogador e já entra no time
+  function cartaoLinkTime(sigla) {
+    if (!servidor || !sigla || !liga.clubes[sigla]) return null;
+    var c = liga.clubes[sigla], atual = (servidor.convitesTime || []).filter(function (x) { return x.sigla === sigla; })[0];
+    var lugar = h('div', {});
+    var box = cartao('Link de convite do ' + c.nome,
+      h('p', { class: 'ajuda' }, 'Quem abrir o link entra com o Google ou o Discord e cai direto na criação do jogador, já no ' + c.nome + ' (sem você precisar aprovar). Cada pessoa tem um jogador só.'),
+      atual ? h('p', {}, 'Tem um link ligado desde ' + new Date(atual.criado).toLocaleDateString('pt-BR') + '. Entraram por ele: ' + atual.usos + '.') : h('p', {}, 'O time ainda não tem link de convite.'),
+      lugar,
+      h('div', { class: 'botoes' },
+        botao(atual ? 'Fazer link novo' : 'Fazer o link de convite', function () {
+          pedir('POST', urlOficial('liga/convite'), { criarTime: sigla }).then(function (r) {
+            if (!r.ok) return aviso(r.erro || 'Não deu certo.', true);
+            lugar.textContent = ''; lugar.appendChild(caixaLink(PAGINA_LIGA + '?time=' + encodeURIComponent(r.codigo), 'Link de convite do ' + c.nome));
+            servidor.convitesTime = (servidor.convitesTime || []).filter(function (x) { return x.sigla !== sigla; }).concat([{ sigla: sigla, criado: new Date().toISOString(), usos: 0 }]);
+            aviso('Link do ' + c.nome + ' pronto.');
+          });
+        }, atual ? '' : 'principal'),
+        atual ? botao('Desligar o link', function () {
+          pedir('POST', urlOficial('liga/convite'), { desligarTime: sigla }).then(function (r) { if (!r.ok) return aviso(r.erro || 'Não deu certo.', true); aviso('Link desligado: ninguém mais entra por ele.'); baixarDoServidor(); });
+        }) : null));
+    return box;
+  }
+  // tela de entrar na liga oficial: login do site (Google ou Discord) e, pra quem tem, o código de acesso
   function telaCodigo(msg) {
     var m = $('conteudo'); m.textContent = '';
-    var inp = entrada('text', '', { maxlength: 24, autocomplete: 'off', id: 'in-codigo', spellcheck: 'false' });
+    try { $('abas').hidden = true; if ($('barra-abas')) $('barra-abas').hidden = true; document.body.classList.remove('com-abas'); $('caixa-clube').hidden = true; } catch (e) { /* ok */ }
+    var limpaSaiu = function () { try { localStorage.removeItem('ligaHubLab.saiu'); } catch (e) { /* ok */ } };
     m.appendChild(h('h2', {}, 'Entrar na liga'));
-    m.appendChild(cartao('Seu código de acesso',
-      h('p', {}, 'Esta é a liga oficial da Liga HubLab. Cada pessoa tem uma conta com um código, que quem organiza a liga manda no privado. O seu progresso fica salvo nela.'),
+    if (conviteJogador || conviteTime) m.appendChild(cartao('Você recebeu um convite',
+      h('p', {}, conviteTime ? 'Entre com a sua conta e você cai direto na criação do seu jogador, já no time que te chamou.'
+                             : 'Entre com a sua conta e o jogador que criaram pra você passa a ser seu.')));
+    var bGoogle = h('a', { class: 'botao principal', href: linkLogin(true), onclick: limpaSaiu }, NO_SITE ? 'Entrar com Google' : 'Entrar pelo site do HubLab');
+    m.appendChild(cartao('Entre com a sua conta',
+      h('p', {}, 'Use o mesmo login do HubLab, com Google ou Discord. Não precisa de código, e o seu progresso fica salvo na sua conta.'),
       msg ? h('p', { class: 'ajuda' }, msg) : null,
-      h('div', { class: 'campos' }, campo('Código (ex.: ABCD-EFGH-JKLM-NPQR)', inp), botao('Entrar', function () {
+      h('div', { class: 'botoes' }, bGoogle,
+        NO_SITE ? h('a', { class: 'botao', href: linkLogin(false), onclick: limpaSaiu }, 'Entrar com Discord') : null,
+        NO_SITE ? botao('Já entrei no site', function () {
+          tentarLoginSite(true).then(function (ok) { if (ok) baixarDoServidor(); else aviso('Não achei o seu login do site neste navegador. Use um dos botões ao lado.', true); });
+        }) : null)));
+    var inp = entrada('text', '', { maxlength: 24, autocomplete: 'off', id: 'in-codigo', spellcheck: 'false' });
+    m.appendChild(h('details', { class: 'cartao' }, h('summary', {}, 'Tenho um código de acesso'),
+      h('p', { class: 'ajuda' }, 'Quem organiza a liga pode ter mandado um código no privado. Ele continua valendo.'),
+      h('div', { class: 'campos' }, campo('Código (ex.: ABCD-EFGH-JKLM-NPQR)', inp), botao('Entrar com o código', function () {
         var c = String(inp.value || '').trim(); if (c.length < 16) return aviso('Confira o código: ele tem 16 letras e números.', true);
         try { localStorage.setItem(CHAVE_CODIGO, c); } catch (e) { return aviso('Este navegador não deixa guardar o código.', true); }
         baixarDoServidor().then(function (ok) { if (ok) aviso('Bem-vindo, ' + servidor.pessoa + '!'); });
-      }, 'principal')),
-      h('p', { class: 'ajuda' }, 'O código fica guardado só neste navegador. Não passe ele pra ninguém: quem tem o código entra como você.')));
+      })),
+      h('p', { class: 'ajuda' }, 'Não passe o código pra ninguém: quem tem o código entra como você.')));
     m.appendChild(cartaoIrTreino());
-    inp.focus();
+    bGoogle.focus();
   }
   function sairDoServidor() {
-    try { localStorage.removeItem(CHAVE_CODIGO); } catch (e) { /* ok */ }
-    servidor = null; telaCodigo('Você saiu. Pra entrar de novo, use o seu código.');
+    try { localStorage.removeItem(CHAVE_CODIGO); localStorage.setItem('ligaHubLab.saiu', '1'); } catch (e) { /* ok */ }
+    servidor = null; telaCodigo('Você saiu da liga neste navegador. Pra voltar, entre de novo.');
   }
 
   // ---------- guardar e carregar ----------
@@ -341,7 +451,7 @@
       caixa.appendChild(h('h2', {}, 'Quem é você?'));
       var nome = entrada('text', servidor ? servidor.pessoa : pessoa(), { maxlength: 40, autocomplete: 'nickname', id: 'in-nome-inicio', disabled: !!servidor });
       var insta = entrada('text', pref.insta ? '@' + pref.insta : '', { maxlength: 31, autocomplete: 'off', id: 'in-insta-entrada', placeholder: '@seuperfil', spellcheck: 'false' });
-      caixa.appendChild(campo(servidor ? 'Seu nome na liga (vem do seu código)' : 'Seu nome', nome));
+      caixa.appendChild(campo(servidor ? 'Seu nome na liga (vem da sua conta)' : 'Seu nome', nome));
       caixa.appendChild(campo('Seu @ do Instagram', insta));
       caixa.appendChild(botao('Continuar', function () {
         var a = String(insta.value || '').trim().replace(/^@/, '').replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/\/.*$/, '');
@@ -395,7 +505,7 @@
   }
   function telaContas() {
     $('menu').open = false;
-    if (servidor) return aviso('Na liga do servidor, cada conta é um código. Pra entrar com outra, use o código dela.', true);
+    if (servidor) return aviso('Na liga oficial, cada pessoa entra com a própria conta. Pra trocar, saia (em Ajuda) e entre com a outra.', true);
     var contas = lerContas(), atual = pessoa(), dlg = $('dlg-jogador'), corpo = $('dlg-corpo');
     if (atual) contas[atual] = pref;
     corpo.textContent = '';
@@ -587,7 +697,29 @@
       pref.modo === 'assistir' ? h('div', { class: 'botoes' }, h('a', { class: 'botao principal', href: 'index.html' }, 'Abrir o simulador 3D')) : null);
   }
   // criar time pela regra (gestor + jogadores de verdade). Na 1ª liga (de teste) os times já existem e são passados pelos donos.
+  // na liga oficial, quem não organiza pede o time; quem organiza analisa e aprova
+  function cartaoPedirTime() {
+    var p = pessoa(), meus = meusClubes();
+    if (meus.length) return cartao('Seu time', h('p', {}, 'Você já cuida do ' + liga.clubes[meus[0]].nome + '.'), cartaoLinkTime(meus[0]));
+    var meus_ped = (liga.pedidosTime || []).filter(function (x) { return x.dono === p; }), ultimo = meus_ped[meus_ped.length - 1];
+    if (ultimo && ultimo.status === 'pendente') return cartao('Pedido de time enviado',
+      h('p', {}, 'Você pediu o ' + (liga.clubes[ultimo.clube] ? liga.clubes[ultimo.clube].nome : ultimo.clube) + (ultimo.nome ? ' pra virar ' + ultimo.nome : '') + '. Quem organiza a liga analisa e responde aqui.'));
+    var vagas = G.timesVagos ? G.timesVagos(liga) : [];
+    if (!vagas.length) return cartao('Pedir um time', h('p', {}, 'Nenhum time vago agora. Você pode criar o seu jogador e entrar num time que já existe.'));
+    var vaga = selecao(vagas.map(function (s) { return [s, liga.clubes[s].nome]; }), vagas[0]);
+    var nome = entrada('text', '', { maxlength: 40, placeholder: 'Deixe vazio pra manter' }), insta = entrada('text', '', { maxlength: 31, placeholder: '@dotime' });
+    var cidade = entrada('text', '', { maxlength: 40 }), msg = entrada('text', '', { maxlength: 200, placeholder: 'Ex.: tenho 5 amigos pra jogar' });
+    return cartao('Pedir um time',
+      ultimo && ultimo.status === 'recusado' ? h('p', { class: 'ajuda' }, 'O seu último pedido não foi aprovado. Pode pedir de novo.') : null,
+      h('p', { class: 'ajuda' }, 'Escolha uma vaga e conte do seu time. Quem organiza a liga analisa e, aprovando, o time passa pra você (com o nome novo, se quiser). Os jogadores entram depois, pelo link de convite do time.'),
+      h('div', { class: 'campos' }, campo('Vaga', vaga), campo('Nome do time', nome), campo('@ do time (ou o seu)', insta), campo('Cidade', cidade)),
+      h('div', { class: 'campos' }, campo('Recado pra quem organiza', msg)),
+      h('div', { class: 'botoes' }, botao('Mandar pedido', function () {
+        acao(G.pedirTime(liga, p, vaga.value, { nome: nome.value, insta: insta.value, cidade: cidade.value, mensagem: msg.value }), 'Pedido enviado. Quem organiza a liga analisa e responde aqui.');
+      }, 'principal')));
+  }
   function cartaoCriarTime() {
+    if (servidor && !servidor.admin) return cartaoPedirTime();
     var min = liga.config.minimoJogadoresReais || 5;
     if (liga.config.ligaDeTeste) {
       return cartao('Criar ou pegar um time',
@@ -621,7 +753,7 @@
         }, 'principal')));
   }
   function definirPessoa(nome, semRender) {
-    if (servidor) { $('in-pessoa').value = servidor.pessoa; aviso('No servidor, você é quem o seu código diz: ' + servidor.pessoa + '.', true); return false; }
+    if (servidor) { $('in-pessoa').value = servidor.pessoa; aviso('Na liga oficial, o seu nome é o da sua conta: ' + servidor.pessoa + '.', true); return false; }
     nome = String(nome || '').replace(/[<>]/g, '').trim().slice(0, 40);
     if (nome.length < 2) { aviso('Põe pelo menos 2 letras no nome.', true); return false; }
     var antes = pessoa(); pref.dono = nome; salvarPref();
@@ -643,6 +775,11 @@
     var p = pessoa(), box = cartao('Esperando sua resposta'), algo = false;
     if (!p) { if (soSeTiver) return null; box.appendChild(h('p', {}, 'Diga seu nome no menu pra ver o que espera por você.')); return box; }
     var pend = G.pendenciasDe(liga, p);
+    if (servidor && servidor.admin) (liga.pedidosTime || []).filter(function (x) { return x.status === 'pendente'; }).forEach(function (x) {
+      algo = true;
+      box.appendChild(h('div', { class: 'botoes' }, h('span', {}, x.dono + ' pediu o ' + (liga.clubes[x.clube] ? liga.clubes[x.clube].nome : x.clube) + (x.nome ? ' pra virar ' + x.nome : '') + '.'),
+        abaAtual === 'gestao' ? null : botao('Ver o pedido', function () { irPara('gestao'); }, 'principal')));
+    });
     (pend.fichas || []).forEach(function (x) {
       algo = true;
       box.appendChild(h('div', { class: 'botoes' }, h('span', {}, 'O treinador do ' + liga.clubes[x.clube].nome + ' passou uma ficha pra ' + x.nome + ': ' + (x.ficha.atr ? 'treinar ' + NOME_ATR[x.ficha.atr] : 'aprender a jogar de ' + NOME_POS[x.ficha.pos]) + '. Cumprindo, você ganha confiança com ele.'),
@@ -1409,6 +1546,9 @@
     if (!p) { m.appendChild(cartao('Antes', h('p', {}, 'Diga seu nome no Menu, lá em cima.'), botao('Ir pro Início', function () { irPara('inicio'); }, 'principal'))); return; }
     var mj = G.meuJogador(liga, p);
     if (!mj) return formCriarJogador(m, p);
+    if (timeDoConvite) m.appendChild(mj.c ? cartao('Convite do ' + timeDoConvite.nome, h('p', {}, mj.j.nome + ' já joga no ' + mj.c.nome + '. Pra aceitar o convite, ele precisa sair de lá antes.'))
+      : cartao('Convite do ' + timeDoConvite.nome, h('p', {}, 'Você foi chamado pro ' + timeDoConvite.nome + '. ' + mj.j.nome + ' entra direto, sem esperar aprovação.'),
+          h('div', { class: 'botoes' }, botao('Entrar no ' + timeDoConvite.nome, function () { entrarPeloConviteTime({}); }, 'principal'))));
     var j = mj.j, c = mj.c, cv = h('canvas', { width: 128, height: 128, class: 'rosto', role: 'img', 'aria-label': j.img ? 'Sua foto' : 'Rosto desenhado do seu jogador' });
     desenharRostoEm(cv, j, c ? c.cores.primaria : '#334155');
     var ovrs = G.ovrPosicoes(j), grid = h('div', { class: 'posicoes' });
@@ -1727,7 +1867,9 @@
     var nome = entrada('text', '', { maxlength: 30, autocomplete: 'off', placeholder: 'Nome do jogador' }), pos = selecao(Sim.POSICOES.map(function (q) { return [q, NOME_POS[q]]; }), 'ATA');
     var num = entrada('number', 10, { min: 1, max: 99 }), idade = entrada('number', 22, { min: 16, max: 45 }), insta = entrada('text', '', { maxlength: 31, placeholder: '@seuinsta (opcional)' });
     var foto = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp' }), cons = h('input', { type: 'checkbox' });
-    var sc = selecao([['', 'Escolho depois']].concat(liga.ordem.map(function (s) { return [s, liga.clubes[s].nome]; })), '');
+    var conv = servidor && timeDoConvite && liga.clubes[timeDoConvite.sigla] ? timeDoConvite : null;
+    var sc = selecao([['', 'Escolho depois']].concat(liga.ordem.map(function (s) { return [s, liga.clubes[s].nome]; })), conv ? conv.sigla : '');
+    if (conv) sc.disabled = true;
     var lugar = selecao([['', 'Só entrar no elenco']], ''), infoTime = h('p', { class: 'ajuda', 'aria-live': 'polite' });
     var cv = h('canvas', { width: 220, height: 220, class: 'avatar-previa', role: 'img', 'aria-label': 'Prévia do seu jogador' });
     var legenda = h('p', { class: 'avatar-nome' }), desc = h('p', { class: 'ajuda avatar-desc', 'aria-live': 'polite' });
@@ -1751,6 +1893,7 @@
         .sort(function (a, b) { return G.geral(a) - G.geral(b); })
         .forEach(function (j) { lugar.appendChild(h('option', { value: j.id }, 'No lugar de ' + j.nome + ' (' + G.geral(j) + ')')); });
       var cheio = c.elenco.length >= G.LIMITE_ELENCO;
+      if (conv) { infoTime.textContent = 'Você veio pelo convite do ' + c.nome + ': entra direto, sem esperar aprovação.' + (cheio ? ' O elenco está cheio, então escolha no lugar de quem você entra.' : ''); previa(); return; }
       infoTime.textContent = 'O ' + c.nome + ' tem ' + c.elenco.length + ' de ' + G.LIMITE_ELENCO + ' jogadores. ' +
         (!c.dono || c.dono === p ? 'Sem treinador de outra pessoa: entra na hora' + (cheio ? ', no lugar do gerado mais fraco da posição.' : '.')
                                  : 'Tem treinador (' + c.dono + '): ele recebe o pedido e aprova' + (cheio ? ', escolhendo quem sai.' : '.')) +
@@ -1768,14 +1911,19 @@
       vis.el,
       h('details', { class: 'grupo-visual' }, h('summary', {}, 'Ou foto de verdade'), h('div', { class: 'campos' }, campo('Foto (fica só neste aparelho)', foto))),
       h('label', { class: 'linha' }, cons, 'Autorizo usar esse nome no jogo e, se mandei foto, ela é minha ou tenho autorização.'),
-      botao('Criar jogador', function () {
+      botao(conv ? 'Criar jogador e entrar no ' + conv.nome : 'Criar jogador', function () {
+        if (conv) {
+          if (!cons.checked) return aviso('Marque que você autoriza usar esse nome.', true);
+          return entrarPeloConviteTime({ nome: nome.value, pos: pos.value, numero: +num.value, idade: +idade.value, insta: insta.value, img: fotoImg || '', visual: vis.valor(),
+                                         consentimento: true, noLugarDe: lugar.value || undefined });
+        }
         acao(G.criarMeuJogador(liga, { dono: p, nome: nome.value, pos: pos.value, numero: +num.value, idade: +idade.value, insta: insta.value, img: fotoImg || '', visual: vis.valor(),
                                        consentimento: cons.checked, clube: sc.value || undefined, noLugarDe: lugar.value || undefined }),
           function (r) { return r.entrada && r.entrada.entrou ? 'Jogador criado e já no time!' + (r.entrada.saiu ? ' ' + r.entrada.saiu + ' ficou sem clube.' : '')
                          : r.entrada && r.entrada.esperando ? 'Jogador criado. O pedido foi pro treinador do time aprovar.'
                          : r.entrada && r.entrada.erro ? 'Jogador criado, mas não entrou no time: ' + r.entrada.erro : 'Jogador criado.'; });
       }, 'principal'));
-    m.appendChild(cartao('Criar meu jogador', h('div', { class: 'criar-jogador' }, lado, form)));
+    m.appendChild(cartao(conv ? 'Criar meu jogador pro ' + conv.nome : 'Criar meu jogador', h('div', { class: 'criar-jogador' }, lado, form)));
     atualizarTime();
   }
 
@@ -1784,6 +1932,7 @@
     var c = clube(), r = resumo(), pode = podeMexer(), tr = c.treinador || {};
     m.appendChild(h('h2', {}, 'Treinador e dono'));
     if (aviseSemPermissao(m)) return;
+    if (servidor) m.appendChild(cartaoLinkTime(c.sigla));
     var cv = h('canvas', { width: 96, height: 96, class: 'rosto', role: 'img', 'aria-label': tr.img ? 'Foto do treinador' : 'Sem foto do treinador' });
     if (tr.img) desenharRostoEm(cv, { img: tr.img }); else desenharRostoEm(cv, { nome: tr.nome || 'Treinador', pos: 'MEI', id: 'treinador-' + c.sigla }, '#111827');
     var nome = entrada('text', tr.nome || '', { maxlength: 30 }), foto = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp' });
@@ -1832,12 +1981,72 @@
     passos.forEach(function (p) { ol.appendChild(h('li', {}, h('strong', {}, p[0] + ': '), p[1])); });
     m.appendChild(cartao('Do zero até o primeiro jogo', ol));
     m.appendChild(cartao('Bom saber',
-      servidor ? h('p', {}, 'A liga está no servidor: cada um entra com o próprio código e mexe só no que é seu. ', botao('Sair (esquecer meu código neste navegador)', sairDoServidor))
+      servidor ? h('p', {}, 'A liga está no servidor: cada um entra com a própria conta (Google, Discord ou código) e mexe só no que é seu. ', botao('Sair da liga neste navegador', sairDoServidor))
         : h('p', {}, 'Por enquanto a liga fica salva neste aparelho e neste navegador.'),
       h('p', {}, 'Nada aqui publica nem posta em rede social. O @ do Instagram é só o nome que aparece no jogo.')));
   }
 
   // =================== GESTÃO DA LIGA (só quem organiza) ===================
+  // partes da gestão que só existem na liga oficial: pedidos de time, jogador pra seguidor, links e o login do site
+  function gestaoOficial(m) {
+    var pend = (liga.pedidosTime || []).filter(function (x) { return x.status === 'pendente'; });
+    var bp = cartao('Pedidos de time');
+    if (!pend.length) bp.appendChild(h('p', {}, 'Nenhum pedido esperando.'));
+    pend.forEach(function (x) {
+      var c = liga.clubes[x.clube];
+      bp.appendChild(h('div', { class: 'pilha' },
+        h('p', {}, h('strong', {}, x.dono), ' pediu o ' + (c ? c.nome : x.clube) + (x.nome ? ', pra virar ' + x.nome : '') + ' • @' + x.insta + (x.cidade ? ' • ' + x.cidade : '')),
+        x.mensagem ? h('p', { class: 'ajuda' }, 'Recado: ' + x.mensagem) : null,
+        h('div', { class: 'botoes' },
+          botao('Aprovar', function () { acao(G.responderPedidoTime(liga, x.id, true), function () { return 'Aprovado: o time agora é de ' + x.dono + '.'; }); }, 'principal'),
+          botao('Recusar', function () { acao(G.responderPedidoTime(liga, x.id, false), 'Pedido recusado.'); }))));
+    });
+    bp.appendChild(h('p', { class: 'ajuda' }, 'Ao aprovar, o time passa pra pessoa com o nome e o @ que ela mandou. Ela pode mudar o resto depois, em Clube.'));
+    m.appendChild(bp);
+    // jogador pra seguidor
+    var nome = entrada('text', '', { maxlength: 30 }), insta = entrada('text', '', { maxlength: 31, placeholder: '@doseguidor' });
+    var pos = selecao(Sim.POSICOES.map(function (q) { return [q, NOME_POS[q]]; }), 'ATA'), num = entrada('number', 10, { min: 1, max: 99 });
+    var ok = h('input', { type: 'checkbox' }), lugar = h('div', {});
+    var lista = h('div', { class: 'pilha' });
+    (servidor.convites || []).forEach(function (x) {
+      lista.appendChild(h('div', { class: 'botoes' }, h('span', {}, x.nome + ' • @' + x.insta + ' (esperando entrar)'),
+        botao('Fazer outro link', function () {
+          pedir('POST', urlOficial('liga/convite'), { refazer: x.id }).then(function (r) {
+            if (!r.ok) return aviso(r.erro || 'Não deu certo.', true);
+            lugar.textContent = ''; lugar.appendChild(caixaLink(PAGINA_LIGA + '?convite=' + encodeURIComponent(r.codigo), 'Link pro @' + r.insta));
+          });
+        })));
+    });
+    m.appendChild(cartao('Criar jogador pra um seguidor',
+      h('p', { class: 'ajuda' }, 'Você cria o jogador e recebe um link pra mandar no Direct. A pessoa abre, entra com Google ou Discord, e o jogador fica dela, livre no mercado. Só crie se ela topou entrar com esse nome.'),
+      h('div', { class: 'campos' }, campo('Nome do jogador', nome), campo('@ do seguidor', insta), campo('Posição', pos), campo('Número', num)),
+      h('label', { class: 'linha' }, ok, 'Ele topou entrar na liga com esse nome.'),
+      h('div', { class: 'botoes' }, botao('Criar e fazer o link', function () {
+        pedir('POST', urlOficial('liga/convite'), { criar: { nome: nome.value, insta: insta.value, pos: pos.value, numero: +num.value, consentimento: ok.checked } }).then(function (r) {
+          if (!r.ok) return aviso(r.erro || 'Não deu certo.', true);
+          lugar.textContent = ''; lugar.appendChild(caixaLink(PAGINA_LIGA + '?convite=' + encodeURIComponent(r.codigo), 'Link pro @' + r.insta));
+          aviso(r.jogador.nome + ' criado. Mande o link pro @' + r.insta + '.');
+          nome.value = ''; insta.value = ''; ok.checked = false;
+          pedir('GET', urlOficial('liga')).then(function (x) { if (x.convites) servidor.convites = x.convites; });
+        });
+      }, 'principal')), lugar,
+      (servidor.convites || []).length ? h('h3', {}, 'Esperando entrar') : null, (servidor.convites || []).length ? lista : null));
+    // link de convite de qualquer time
+    var st = selecao(liga.ordem.map(function (x) { return [x, liga.clubes[x].nome]; }), pref.sigla), lt = h('div', {});
+    function mostra() { lt.textContent = ''; var c = cartaoLinkTime(st.value); if (c) lt.appendChild(c); }
+    st.addEventListener('change', mostra);
+    m.appendChild(cartao('Links de convite dos times', h('p', { class: 'ajuda' }, 'O dono de cada time faz o link dele em Treinador e dono. Aqui você faz de qualquer time.'), h('div', { class: 'campos' }, campo('Time', st)), lt));
+    mostra();
+    // ligar o login do site na conta (quem entrou com o código)
+    if (!servidor.site) m.appendChild(cartao('Entrar com o Google ou o Discord',
+      h('p', {}, 'Você entrou com o código. Ligando o seu login do site nesta conta, da próxima vez você entra direto com o Google ou o Discord, como organizador. O código continua valendo.'),
+      NO_SITE ? h('div', { class: 'botoes' }, botao('Ligar meu login do site', function () {
+        fetch('/api/usuario?tipo=liga-token', { credentials: 'same-origin', cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+          if (!j || !j.bilhete) { aviso('Entre no site primeiro (Google ou Discord) e depois volte aqui.', true); location.href = linkLogin(true); return; }
+          return pedir('POST', urlOficial('liga/vincular'), { bilhete: j.bilhete }).then(function (r) { if (!r.ok) return aviso(r.erro || 'Não deu certo.', true); servidor.site = true; aviso('Pronto: agora você entra com o login do site.'); render(); });
+        }).catch(function () { aviso('Sem conexão.', true); });
+      }, 'principal')) : h('p', { class: 'ajuda' }, 'Abra a liga pelo site (hublab.agency) pra ligar.')));
+  }
   function telaGestao(m) {
     m.appendChild(h('h2', {}, 'Gestão da liga'));
     if (!souAdmin()) { m.appendChild(h('p', {}, 'Só quem organiza a liga vê essa parte.')); return; }
@@ -1851,11 +2060,12 @@
       m.appendChild(cartao('Rodada ' + prox[0].rodada, ul,
         h('p', { class: 'ajuda' }, 'Jogo da liga acontece no horário marcado, ao vivo, sem acelerar e sem pular (nem pra quem organiza). O placar entra na tabela sozinho quando o jogo termina. Depois, a reprise pode acelerar.')));
     } else m.appendChild(cartao('Rodada', h('p', {}, 'A temporada acabou.')));
+    if (servidor) gestaoOficial(m);
     // passar times
     var st = selecao(liga.ordem.map(function (x) { return [x, liga.clubes[x].nome + ' (dono: ' + (liga.clubes[x].dono || 'ninguém') + ')']; }), pref.sigla);
     var novo = entrada('text', '', { maxlength: 40 });
     m.appendChild(cartao('Passar times pros amigos',
-      h('p', { class: 'ajuda' }, servidor ? 'Escreva o nome igual ao da conta da pessoa (o mesmo do código dela).' : 'Escreva o nome igual a pessoa vai usar no menu, em "Seu nome".'),
+      h('p', { class: 'ajuda' }, servidor ? 'Escreva o nome igual ao da conta da pessoa, do jeito que aparece na liga.' : 'Escreva o nome igual a pessoa vai usar no menu, em "Seu nome".'),
       h('div', { class: 'campos' }, campo('Time', st), campo('Novo dono', novo), botao('Passar o time', function () {
         var v = String(novo.value || '').replace(/[<>]/g, '').trim().slice(0, 40), c = liga.clubes[st.value];
         if (v === (c.dono || '')) return aviso('Esse já é o dono.', true);
@@ -1870,7 +2080,7 @@
       h('div', { class: 'campos' }, campo('Seu perfil', io), campo('Página da liga', il), botao('Salvar', function () { acao(G.configurarLiga(liga, { instaOrganizador: io.value, instaLiga: il.value }), 'Páginas salvas.'); }, 'principal'))));
     // códigos
     m.appendChild(cartao('Códigos de acesso', servidor
-      ? h('p', {}, 'Cada pessoa entra com um código. Pra criar: no PC do servidor, LIGA-NO-SERVIDOR.bat, opção de novo código. O código aparece uma vez só: mande no privado.')
+      ? h('p', {}, 'Cada pessoa entra com o login do site (Google ou Discord), sem código. Se quiser, ainda dá pra criar um código no PC do servidor (LIGA-NO-SERVIDOR.bat): ele aparece uma vez só, mande no privado.')
       : h('p', {}, 'A liga está só neste aparelho. Pra cada amigo entrar com o próprio código, rode a liga no servidor (LIGA-NO-SERVIDOR.bat).')));
     // cópia
     m.appendChild(cartao('Narração com a sua voz',
@@ -2249,7 +2459,7 @@
         if (!info || info.modo !== 'servidor') { oficialFora = true; render(); return; }
         var cod = ''; try { cod = localStorage.getItem(CHAVE_CODIGO) || ''; } catch (e) { /* ok */ }
         $('in-pessoa').disabled = true; precisaCodigo = true;
-        if (!cod) return telaCodigo('');
+        if (!cod) return tentarLoginSite().then(function (ok) { if (ok) baixarDoServidor(); else telaCodigo(''); });
         baixarDoServidor();
       }).catch(function () { oficialFora = true; render(); });
     } else { oficialFora = true; render(); }

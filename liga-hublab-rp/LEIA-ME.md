@@ -444,3 +444,14 @@ Não mexe no bot, nos dados da liga que já estão no servidor, nem abre porta n
 **Ao vivo 24h:** o jogo ao vivo roda junto, no mesmo servidor: `https://bot.hublab.agency/liga-aovivo/assistir`.
 
 No servidor: `pm2 logs liga-hublab` mostra o que está acontecendo, `pm2 restart liga-hublab` reinicia e `node servidor/contas.js nova "Nome"` (dentro de `~/liga-hublab-rp`) cria o código de um amigo.
+
+## Entrar com o login do site, pedido de time e links de convite (07/12)
+
+- **Sem código pra jogador:** na página da liga no site (hublab.agency/liga-rp/liga), a pessoa entra com o mesmo login do HubLab (Google ou Discord). O site dá um bilhete de 5 minutos que só serve pra liga (assinado com uma chave derivada, não vira login do site); o servidor da liga confere o bilhete com o site (`/api/usuario?tipo=liga-conferir`) e devolve um código de sessão, guardado só naquele navegador. A conta na liga nasce com o nome do site (repetido ganha número). O código de acesso antigo continua valendo.
+- **Organizador com o Google:** em Gestão da liga, "Ligar meu login do site" liga o seu Google ou Discord na conta de administrador.
+- **Pedido de time:** quem não organiza não pega time direto. Em "Criar ou pegar um time" a pessoa escolhe uma vaga (time sem dono ou ainda com quem organiza), põe nome, @ e recado. Você aprova ou recusa em Gestão da liga; aprovando, o time passa pra ela com o nome e o @ novos.
+- **Jogador pra seguidor:** em Gestão da liga, "Criar jogador pra um seguidor" (nome, @, posição e a confirmação de que ele topou). Sai um link `...liga?convite=...` pra mandar no Direct; ele entra com Google ou Discord e o jogador vira dele. Perdeu o link: "Fazer outro link".
+- **Link de convite do time:** em Treinador e dono (ou em Gestão, pra qualquer time), "Fazer o link de convite". Quem abre `...liga?time=...` entra e cai direto na criação do jogador, já naquele time, sem esperar aprovação. Um link por time; fazer outro desliga o anterior.
+- Os links e códigos só aparecem uma vez e ficam guardados embaralhados (`convites.json` e `contas.json` na pasta de dados, com cópia no Supabase).
+- Testes: `node teste/teste-login-liga.js`.
+
