@@ -187,6 +187,40 @@ assert.ok(L.criarConviteTime(ev, s2).ok);
   fs.unlinkSync(path.join(pasta, 'donos-site.json'));
   L.liga().clubes.MAR.dono = null; delete L.liga().clubes.MAR.gestor; L.contas.tirar('Sócio');
 }
+// 6) times que estavam com quem organiza ficam livres (uma vez só, menos o dele) e a sigla pode ser trocada (TRB vira DET)
+{
+  const p6 = fs.mkdtempSync(path.join(os.tmpdir(), 'liga-sigla-')), c6 = path.join(p6, 'contas.json');
+  const cE = Contas(c6).criar('Everton', true);
+  const L6 = LigaServidor({ G, arqLiga: path.join(p6, 'liga.json'), arqContas: c6 });
+  const e6 = L6.quem(cE), [m1, m2, m3] = L6.liga().ordem;
+  fs.writeFileSync(path.join(p6, 'donos-site.json'), JSON.stringify({ organizador: ['uid-ev'], donos: { 'uid-ev': { time: m1 }, 'uid-so': { time: m2 } } }));
+  assert.ok(L6.liga().ordem.every(s => L6.liga().clubes[s].dono === 'Everton'));
+  L6.aplicarReservas();
+  let g = L6.liga();
+  assert.strictEqual(g.clubes[m1].dono, 'Everton'); assert.strictEqual(g.clubes[m2].dono, null); assert.ok(g.reservas[m2]);
+  assert.ok(g.ordem.filter(s => s !== m1).every(s => !g.clubes[s].dono), 'os outros ficam livres');
+  assert.ok(G.timesVagos(g).indexOf(m3) >= 0 && G.timesVagos(g).indexOf(m1) < 0 && G.timesVagos(g).indexOf(m2) < 0);
+  g.clubes[m3].dono = 'Everton'; L6.aplicarReservas(); assert.strictEqual(L6.liga().clubes[m3].dono, 'Everton', 'só libera uma vez');
+  L6.liga().clubes[m3].dono = null;
+  // trocar a sigla
+  const an = L6.contas.entrarPeloSite('uid-an', 'Ana'), an6 = L6.quem(an.codigo);
+  assert.strictEqual(L6.acao(an6, 'trocarSigla', [m1, 'DET']).status, 403);
+  const tl = L6.criarConviteTime(e6, m1); assert.ok(tl.ok);
+  assert.strictEqual(L6.acao(e6, 'trocarSigla', [m1, 'D3T']).ok, false);
+  assert.strictEqual(L6.acao(e6, 'trocarSigla', [m1, m3]).ok, false, 'sigla de outro time');
+  const jogosAntes = L6.liga().jogos.filter(j => j.casa === m1 || j.fora === m1).length;
+  const r6 = L6.acao(e6, 'trocarSigla', [m1, 'det']); assert.ok(r6.ok, JSON.stringify(r6));
+  g = L6.liga();
+  assert.ok(!g.clubes[m1] && g.clubes.DET && g.clubes.DET.sigla === 'DET' && g.clubes.DET.dono === 'Everton');
+  assert.strictEqual(g.ordem.indexOf(m1), -1); assert.ok(g.ordem.indexOf('DET') >= 0);
+  assert.strictEqual(g.jogos.filter(j => j.casa === 'DET' || j.fora === 'DET').length, jogosAntes);
+  assert.strictEqual(g.siglasTrocadas[m1], 'DET');
+  assert.ok(G.tabela(g).some(x => x.sigla === 'DET'));
+  assert.ok(L6.verConviteTime(tl.codigo).ok, 'o link de convite do time continua valendo');
+  // reabrindo, o donos-site.json com a sigla antiga ainda acha o time
+  const L7 = LigaServidor({ G, arqLiga: path.join(p6, 'liga.json'), arqContas: c6 }); L7.aplicarReservas();
+  assert.strictEqual(L7.liga().clubes.DET.dono, 'Everton'); assert.ok(L7.liga().reservas.DET && L7.liga().reservas[m2]);
+}
 // tudo continua depois de reabrir
 const L2 = LigaServidor({ G, arqLiga: path.join(pasta, 'liga.json'), arqContas: arqC });
 assert.strictEqual(L2.liga().clubes[s1].dono, 'Ana');

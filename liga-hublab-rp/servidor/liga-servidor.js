@@ -134,7 +134,7 @@ function Contas(arq) {
 
 // ---------- quem pode chamar cada ação ----------
 // TIME: o 1º argumento é a sigla do time que age; PESSOA: o 1º argumento é a pessoa (o servidor põe a do código)
-const TIME = ['escalar', 'mudarTatica', 'treinar', 'passarFicha', 'definirFuncao', 'peneira', 'promoverBase', 'dispensarBase',
+const TIME = ['trocarSigla', 'escalar', 'mudarTatica', 'treinar', 'passarFicha', 'definirFuncao', 'peneira', 'promoverBase', 'dispensarBase',
   'darVitamina', 'comprarLivre', 'venderParaLiga', 'anunciar', 'comprarAnunciado', 'fazerProposta', 'melhorarProposta',
   'cancelarProposta', 'responderProposta', 'renovarContrato', 'responderEntrada', 'melhorarEstadio', 'personalizarEstadio',
   'editarClube', 'editarIdentidade', 'editarTreinador', 'mudarNumero', 'cancelarNumero', 'rescindir',
@@ -418,10 +418,31 @@ function LigaServidor(op) {
   }
   // times reservados (donos-site.json): o de quem organiza fica com ele; o de sócio espera a pessoa entrar.
   // Reservado não aparece como vaga no link de dono nem no "Pedir um time".
+  // a sigla do donos-site.json pode ter sido trocada no painel (ex.: TRB virou DET)
+  function siglaAtual(s) {
+    s = String(s || '').toUpperCase(); const t = liga.siglasTrocadas || {};
+    for (let i = 0; i < 10 && t[s] && !liga.clubes[s]; i++) s = t[s];
+    return s;
+  }
+  // uma vez só: os times que estavam no nome de quem organiza (menos o dele) ficam sem dono, livres pros amigos pegarem
+  function liberarTimesDoOrganizador() {
+    if (!liga.organizador || liga.liberouTimesOrg) return 0;
+    const cfg = donosSite(), meus = {};
+    Object.keys(cfg.donos).forEach(uid => { if (cfg.organizador.indexOf(uid) >= 0) meus[siglaAtual((cfg.donos[uid] || {}).time)] = true; });
+    let n = 0;
+    liga.ordem.forEach(s => {
+      const c = liga.clubes[s]; if (meus[s] || c.dono !== liga.organizador) return;
+      c.dono = null; if (c.gestor === liga.organizador) delete c.gestor; n++;
+    });
+    liga.liberouTimesOrg = true; salvar();
+    log('Liga:', n, 'time(s) que estavam com quem organiza ficaram livres');
+    return n;
+  }
   function aplicarReservas() {
+    liberarTimesDoOrganizador();
     const cfg = donosSite(), res = {};
     Object.keys(cfg.donos).forEach(uid => {
-      const s = String((cfg.donos[uid] || {}).time || '').toUpperCase(), c = liga.clubes[s];
+      const s = siglaAtual((cfg.donos[uid] || {}).time), c = liga.clubes[s];
       if (!c) return;
       if (cfg.organizador.indexOf(uid) >= 0 && liga.organizador) { if (!c.dono || c.dono === liga.organizador) { c.dono = liga.organizador; c.gestor = liga.organizador; res[s] = true; } return; }
       if (!c.dono || c.dono === liga.organizador) res[s] = true;
@@ -432,20 +453,20 @@ function LigaServidor(op) {
   }
   // chamado depois do login pelo site: quem tem time reservado já fica dono dele
   function depoisDoLoginSite(uid, pessoa) {
-    const d = donosSite().donos[String(uid || '')];
-    if (!d || !d.time || !liga.clubes[d.time]) return;
-    const c = liga.clubes[d.time];
+    const d = donosSite().donos[String(uid || '')], sd = d && siglaAtual(d.time);
+    if (!sd || !liga.clubes[sd]) return;
+    const c = liga.clubes[sd];
     if (c.dono === pessoa) return;
     if ((c.dono && c.dono !== liga.organizador) || liga.ordem.some(s => liga.clubes[s].dono === pessoa)) return;
     c.dono = pessoa; c.gestor = pessoa;
-    if (liga.reservas) delete liga.reservas[d.time];
+    if (liga.reservas) delete liga.reservas[sd];
     salvar();
     log('Liga:', c.nome, 'ficou com', pessoa, '(time reservado pro login do site', uid + ')');
   }
 
   return {
     contas,
-    contaVazia, antesDoLoginSite, depoisDoLoginSite, ajustarOrganizador, aplicarReservas,
+    contaVazia, antesDoLoginSite, depoisDoLoginSite, ajustarOrganizador, aplicarReservas, liberarTimesDoOrganizador,
     criarConviteDono, desligarConviteDono, verConviteDono, usarConviteDono, convitesDono, definirImagem, TIPOS_IMAGEM,
     liga: () => liga,
     ligaPara,
@@ -464,6 +485,11 @@ function LigaServidor(op) {
       try { r = G[fn].apply(null, [liga].concat(args)); } catch (e) { liga = JSON.parse(copia); log('Ação', fn, 'quebrou:', e.message); return { ok: false, erro: 'Não deu certo (erro no servidor).' }; }
       if (!r || r.ok === false) { liga = JSON.parse(copia); return { ok: false, erro: (r && r.erro) || 'Não deu certo.' }; }
       salvar();
+      if (fn === 'trocarSigla') { // links de convite do time guardam a sigla
+        const l = convites(); let mudou = false;
+        l.forEach(x => { if (x.sigla === r.de) { x.sigla = r.para; mudou = true; } });
+        if (mudou) gravarJson(arqConvites, l);
+      }
       log('Liga:', quem.pessoa, fn);
       return { ok: true, r: resumoResultado(r) };
     },
@@ -480,7 +506,7 @@ function LigaServidor(op) {
 // devolve só o que o painel usa pra mensagem (sem referência circular nem a liga inteira)
 function resumoResultado(r) {
   const o = {};
-  ['subiu', 'valor', 'pontos', 'pronto', 'falta', 'cartasNovas', 'esperando', 'entrou', 'placar', 'dono', 'clube', 'faltam'].forEach(k => { if (r[k] !== undefined) o[k] = r[k]; });
+  ['de', 'para', 'subiu', 'valor', 'pontos', 'pronto', 'falta', 'cartasNovas', 'esperando', 'entrou', 'placar', 'dono', 'clube', 'faltam'].forEach(k => { if (r[k] !== undefined) o[k] = r[k]; });
   if (r.entrada) o.entrada = { entrou: !!r.entrada.entrou, esperando: !!r.entrada.esperando };
   if (r.jogador && r.jogador.nome) o.jogador = { nome: r.jogador.nome };
   if (r.coletiva && r.coletiva.id) o.coletiva = { id: r.coletiva.id, status: r.coletiva.status };

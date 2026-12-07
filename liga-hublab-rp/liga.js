@@ -522,6 +522,28 @@
     if (p.insta !== undefined) { var h = handleInsta(p.insta); if (h === null) return erro('@ do Instagram inválido.'); c.insta = h; }
     return { ok: true };
   }
+  // trocar a sigla do time (ex.: TRB vira DET). A sigla é a chave do time em toda a liga (jogos, propostas, reservas...),
+  // então troca em todo lugar onde ela aparece sozinha. Guarda a troca em liga.siglasTrocadas pra quem ainda usa a antiga.
+  function trocarSigla(liga, de, para) {
+    de = String(de || '').toUpperCase(); para = String(para || '').trim().toUpperCase();
+    var c = liga.clubes[de]; if (!c) return erro('Clube não existe.');
+    if (!/^[A-Z]{3}$/.test(para)) return erro('A sigla tem que ter 3 letras, sem número nem acento.');
+    if (para === de) return erro('Essa já é a sigla do time.');
+    if (liga.clubes[para]) return erro('Já tem um time com a sigla ' + para + '.');
+    (function trocar(o) {
+      if (!o || typeof o !== 'object') return;
+      if (Array.isArray(o)) { for (var i = 0; i < o.length; i++) { if (o[i] === de) o[i] = para; else trocar(o[i]); } return; }
+      Object.keys(o).forEach(function (k) {
+        var v = o[k]; if (v === de) o[k] = v = para; else trocar(v);
+        if (k === de) { o[para] = v; delete o[k]; }
+      });
+    })(liga);
+    liga.siglasTrocadas = liga.siglasTrocadas || {};
+    Object.keys(liga.siglasTrocadas).forEach(function (k) { if (liga.siglasTrocadas[k] === de) liga.siglasTrocadas[k] = para; });
+    liga.siglasTrocadas[de] = para;
+    noticia(liga, liga.clubes[para].nome + ' agora usa a sigla ' + para + ' (antes ' + de + ').');
+    return { ok: true, de: de, para: para, clube: para };
+  }
   function handleInsta(s) {
     s = String(s || '').trim().replace(/^@/, '').replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/\/.*$/, '');
     if (!s) return '';
@@ -1716,7 +1738,7 @@
     configurarLiga: configurarLiga, rescindir: rescindir, LIMITE_ELENCO: LIMITE_ELENCO, mudarNumero: mudarNumero, passarFicha: passarFicha, sugestoes: sugestoes, definirFuncao: definirFuncao, FUNCOES: FUNCOES, responderNumero: responderNumero, cancelarNumero: cancelarNumero,
     geral: geral, valor: valor, salario: salario, capacidade: capacidade, nivelEstadio: nivelEstadio, custoMelhoria: custoMelhoria,
     timeParaPartida: timeParaPartida, opcoesPartida: opcoesPartida, registrarResultado: registrarResultado, fecharRodada: fecharRodada,
-    tabela: tabela, ranking: ranking, resumoClube: resumoClube, estatisticasJogadores: estatisticasJogadores,
+    trocarSigla: trocarSigla, tabela: tabela, ranking: ranking, resumoClube: resumoClube, estatisticasJogadores: estatisticasJogadores,
     fimPrevisto: fimPrevisto, estadoHorario: estadoHorario, fecharVencidos: fecharVencidos, acharJogo: acharJogo,
     melhorarEstadio: melhorarEstadio, personalizarEstadio: personalizarEstadio, comprarLivre: comprarLivre, venderParaLiga: venderParaLiga,
     anunciar: anunciar, comprarAnunciado: comprarAnunciado, darVitamina: darVitamina, escalar: escalar, mudarTatica: mudarTatica,

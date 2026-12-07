@@ -41,7 +41,7 @@
         'cancelarProposta', 'responderProposta', 'renovarContrato', 'responderEntrada', 'melhorarEstadio', 'personalizarEstadio',
         'editarClube', 'editarIdentidade', 'editarTreinador', 'editarJogador', 'responderComoJogador', 'pedirEntrada', 'treinarMeuJogador',
         'criarMeuJogador', 'substituirTime', 'passarTime', 'simularJogo', 'editarAgenda', 'abrirColetiva', 'responderColetiva', 'publicarColetiva',
-        'proporAmistoso', 'responderAmistoso', 'pedirTime', 'responderPedidoTime'];
+        'proporAmistoso', 'responderAmistoso', 'pedirTime', 'responderPedidoTime', 'trocarSigla'];
     var g = Object.create(base);
     ACOES_SERVIDOR.forEach(function (fn) {
       if (typeof base[fn] !== 'function') return;
@@ -1552,9 +1552,26 @@
     [p1, p2].forEach(function (x) { x.addEventListener('change', function () { mod.redesenhar(); }); });
     [r1, r2].forEach(function (x) { x.addEventListener('change', function () { rmod.redesenhar(); }); });
     [mod, ca, me, gk, dt, pat, gol, mgt, cn, rmod, r1, r2, p1, p2].forEach(function (x) { x.addEventListener('input', previaU); x.addEventListener('change', previaU); });
+    var sig = entrada('text', c.sigla, { maxlength: 3, autocapitalize: 'characters', 'aria-label': 'Sigla do time, 3 letras' });
+    var trocarSig = botao('Trocar a sigla', function () {
+      var nova = String(sig.value || '').trim().toUpperCase(), velha = c.sigla;
+      if (nova === velha) { aviso('Essa já é a sigla do time.', true); return; }
+      if (!/^[A-Z]{3}$/.test(nova)) { aviso('A sigla tem que ter 3 letras, sem número nem acento.', true); return; }
+      if (!confirm('Trocar a sigla de ' + velha + ' pra ' + nova + '? Ela muda na tabela, nos jogos e no placar.')) return;
+      var r = G.trocarSigla(liga, velha, nova);
+      if (r && r.ok) {
+        pref.sigla = nova; salvarPref();
+        try { // o escudo feito neste aparelho fica guardado pela sigla: leva junto
+          var k = 'ligaHubLab.escudos', e = JSON.parse(localStorage.getItem(k) || '{}') || {};
+          if (e[velha] && !e[nova]) { e[nova] = e[velha]; delete e[velha]; localStorage.setItem(k, JSON.stringify(e)); }
+        } catch (x) { /* sem escudo salvo aqui */ }
+      }
+      acao(r, 'Agora o time é ' + nova + '.');
+    });
     var salvarCores = botao('Salvar nome e cores', function () { acao(G.editarClube(liga, c.sigla, { nome: nome.value, cores: { primaria: p1.value, secundaria: p2.value }, insta: insta.value }), 'Clube salvo.'); }, 'principal');
     m.replaceChild(cartao('Nome, cores e Instagram',
       h('div', { class: 'campos' }, campo('Nome do time', nome), campo('@ do Instagram (só o nome, nada é postado)', insta)),
+      h('div', { class: 'campos' }, campo('Sigla (3 letras)', sig), h('div', { class: 'botoes' }, trocarSig)),
       h('div', { class: 'campos' }, campo('Cor principal', p1), campo('Segunda cor', p2)),
       h('div', { class: 'botoes' }, salvarCores, h('a', { class: 'botao', href: 'escudo.html?time=' + encodeURIComponent(c.sigla) }, 'Criar ou trocar o escudo'))), cartaoDados);
     m.appendChild(cartao('Uniforme', h('div', { class: 'dois' }, h('div', {},
