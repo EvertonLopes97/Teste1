@@ -93,16 +93,24 @@ function Contas(arq) {
       return { codigo, pessoa: c.pessoa, admin: !!c.admin, nova };
     },
     // quem já tem conta (ex.: o administrador com o código) liga o login do site nela; depois entra só com o login
-    vincularSite(pessoa, uid) {
+    // podeJuntar(pessoa): diz se a outra conta com esse login está vazia (sem time, jogador nem pedido); aí ela some
+    // e o login passa pra esta conta (ex.: o organizador entrou com o Google antes de ligar o login na conta dele)
+    vincularSite(pessoa, uid, podeJuntar) {
       uid = String(uid || '').slice(0, 80);
       if (!uid) throw new Error('Login do site inválido.');
-      const l = todas(), c = l.filter(x => x.pessoa === pessoa)[0];
+      let l = todas();
+      const c = l.filter(x => x.pessoa === pessoa)[0];
       if (!c) throw new Error('Conta não encontrada.');
       const outra = l.filter(x => x.siteUid === uid && x !== c)[0];
-      if (outra) throw new Error('Esse login do site já tem conta na liga, como ' + outra.pessoa + '. Peça pra quem organiza tirar ela antes.');
+      let juntou = '';
+      if (outra) {
+        if (outra.admin || typeof podeJuntar !== 'function' || !podeJuntar(outra.pessoa)) throw new Error('Esse login do site já tem conta na liga, como ' + outra.pessoa + '. Peça pra quem organiza tirar ela antes.');
+        c.sessoes = (Array.isArray(c.sessoes) ? c.sessoes : []).concat(Array.isArray(outra.sessoes) ? outra.sessoes : []).slice(-10);
+        l = l.filter(x => x !== outra); juntou = outra.pessoa;
+      }
       c.siteUid = uid;
       gravarJson(arq, l);
-      return true;
+      return { ok: true, juntou };
     },
     temSite: (pessoa) => todas().some(x => x.pessoa === pessoa && !!x.siteUid)
   };
@@ -284,8 +292,15 @@ function LigaServidor(op) {
     return Object.assign({}, liga, { pedidosTime: (liga.pedidosTime || []).filter(x => quem && x.dono === quem.pessoa) });
   }
 
+  // a conta não tem nada na liga (nem time, nem jogador, nem pedido)
+  function contaVazia(pessoa) {
+    const alvo = JSON.stringify(String(pessoa));
+    return JSON.stringify(liga).indexOf(alvo) < 0;
+  }
+
   return {
     contas,
+    contaVazia,
     liga: () => liga,
     ligaPara,
     criarConvidado, refazerConvite, usarConvite,

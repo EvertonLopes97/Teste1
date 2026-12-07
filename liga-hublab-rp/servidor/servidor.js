@@ -440,7 +440,7 @@ async function ligaVincular(req, res, ip) { // quem já entra com código liga o
   let corpo; try { corpo = await lerCorpo(req, 4096); } catch (e) { return responder(res, 400, { erro: e.message }); }
   const u = await conferirNoSite(corpo.bilhete);
   if (!u) return responder(res, 401, { erro: 'Não deu pra confirmar o seu login no site. Entre no site e tente de novo.' });
-  try { LIGA.contas.vincularSite(quem.pessoa, u.uid); log('Liga:', quem.pessoa, 'ligou o login do site'); responder(res, 200, { ok: true }); }
+  try { const r = LIGA.contas.vincularSite(quem.pessoa, u.uid, LIGA.contaVazia); log('Liga:', quem.pessoa, 'ligou o login do site' + (r.juntou ? ' (tirou a conta vazia ' + r.juntou + ')' : '')); responder(res, 200, { ok: true, juntou: r.juntou }); }
   catch (e) { responder(res, 409, { erro: e.message }); }
 }
 async function ligaConvite(req, res, ip) { // jogador pra seguidor: { usar } / { criar } / { refazer }; link do time: { criarTime } / { desligarTime } / { verTime } / { entrarTime, jogador }

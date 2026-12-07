@@ -35,6 +35,21 @@ const evSite = L.contas.entrarPeloSite('uid-everton', 'Everton Lopes');
 assert.deepStrictEqual(L.quem(evSite.codigo), { pessoa: 'Everton', admin: true });
 assert.throws(() => L.contas.vincularSite('Ana', 'uid-everton'));
 assert.ok(L.quem(cEv), 'o código antigo continua valendo');
+// 2b) quem organiza entrou com o Google antes de ligar (conta vazia nova, id curto): ao ligar, a vazia some e o Google vira admin
+const cOrg = C.criar('Org Dois', true);
+const vazia = L.contas.entrarPeloSite('7', 'Org Google');
+assert.strictEqual(vazia.admin, false);
+const rj = L.contas.vincularSite('Org Dois', '7', L.contaVazia);
+assert.strictEqual(rj.juntou, 'Org Google');
+assert.deepStrictEqual(L.quem(vazia.codigo), { pessoa: 'Org Dois', admin: true });
+assert.ok(!L.contas.todas().some(x => x.pessoa === 'Org Google'));
+assert.ok(L.quem(cOrg));
+// conta com coisa na liga não some
+const cheia = L.contas.entrarPeloSite('uid-cheia', 'Cheia');
+L.liga().clubes[L.liga().ordem[0]].gestor = 'Cheia';
+assert.throws(() => L.contas.vincularSite('Org Dois', 'uid-cheia', L.contaVazia));
+delete L.liga().clubes[L.liga().ordem[0]].gestor;
+L.contas.tirar('Cheia'); L.contas.tirar('Org Dois');
 
 // 3) pedido de time: quem não organiza não pega time direto; pede e o administrador aprova
 const ana = L.quem(L.contas.entrarPeloSite('uid-ana', 'Ana').codigo);
