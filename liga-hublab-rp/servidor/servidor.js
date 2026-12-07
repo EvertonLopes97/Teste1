@@ -23,7 +23,7 @@
  *   TOKEN_ADMIN=...         código pra cadastrar jogador da torcida por POST /jogador
  *   PASTA_DADOS=...         onde guardar estado, histórico e jogadores (padrão: servidor/dados-servidor)
  *   LIGA_AUTO=1             simula sozinho os jogos da liga quando passa o horário (0 desliga)
- *   LIGA_SITE_URL           site que confere o login (Google ou Discord) de quem entra na liga (padrão https://hublab.agency)
+ *   LIGA_SITE_URL           site que confere o login (Google ou Discord) de quem entra na liga (padrão https://www.hublab.agency)
  *
  * A liga do painel (liga.html) também mora aqui quando o painel é aberto por este servidor:
  *   - cada pessoa entra com o código dela (node servidor/contas.js nova "Nome"), e o servidor confere quem mexe em quê
@@ -402,14 +402,24 @@ function ligaGet(req, res, ip) {
 // ---------- entrar com o login do site (Google ou Discord), sem código ----------
 // O painel no hublab.agency pede ao site um bilhete curto (5 min, só serve pra liga) e manda pra cá.
 // Aqui o servidor pergunta ao próprio site se o bilhete vale (servidor com servidor) e devolve um código de sessão.
-const SITE_LIGA = (function () { const u = String(process.env.LIGA_SITE_URL || 'https://hublab.agency').replace(/\/+$/, ''); return /^https:\/\/[a-z0-9.-]+$/i.test(u) || /^http:\/\/127\.0\.0\.1:\d+$/.test(u) ? u : 'https://hublab.agency'; })();
+const SITE_LIGA = (function () { const u = String(process.env.LIGA_SITE_URL || 'https://www.hublab.agency').replace(/\/+$/, ''); return /^https:\/\/[a-z0-9.-]+$/i.test(u) || /^http:\/\/127\.0\.0\.1:\d+$/.test(u) ? u : 'https://www.hublab.agency'; })();
 async function conferirNoSite(bilhete) {
   bilhete = String(bilhete || '');
   if (bilhete.length < 20 || bilhete.length > 2000) return null;
+  // 1) o site deixa o bilhete no Supabase (vale uma vez, 5 min): não depende de chamar o site pela internet
+  try {
+    const d = await NUVEM.pegarBilhete(crypto.createHash('sha256').update(bilhete).digest('hex'));
+    if (d && typeof d.uid === 'string' && d.uid.length >= 3) {
+      if (Number(d.exp) > Date.now()) return { uid: d.uid, nome: String(d.nome || '').slice(0, 60) };
+      log('Login da liga: bilhete vencido');
+      return null;
+    }
+  } catch (e) { log('Login da liga: não consegui ler o bilhete no Supabase:', e.message); }
+  // 2) se não achou lá, pergunta pro site
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 8000);
   try {
-    const r = await fetch(SITE_LIGA + '/api/usuario?tipo=liga-conferir', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t: bilhete }), signal: ctl.signal });
-    if (!r.ok) return null;
+    const r = await fetch(SITE_LIGA + '/api/usuario?tipo=liga-conferir', { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': 'LigaHubLabRP/1.0' }, body: JSON.stringify({ t: bilhete }), signal: ctl.signal });
+    if (!r.ok) { log('Login da liga: o site respondeu', r.status); return null; }
     const j = await r.json();
     return j && j.ok === true && typeof j.uid === 'string' && j.uid.length >= 3 ? { uid: j.uid, nome: String(j.nome || '') } : null;
   } catch (e) { log('Não consegui conferir o login no site:', e.message); return null; } finally { clearTimeout(t); }

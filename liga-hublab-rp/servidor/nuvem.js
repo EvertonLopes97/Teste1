@@ -215,7 +215,21 @@ async function testar() {
   } catch (e) { return { ok: false, motivo: e.message }; }
 }
 
-module.exports = { ativa: ATIVA, pasta: PASTA, espelhar, descarregar, restaurar, restaurarArquivo, testar, usarLog, chaveDe, arquivoDe };
+// login da liga pelo site: o site (api/usuario?tipo=liga-token) deixa aqui uma linha "liga_bilhete:<sha256 do bilhete>"
+// com { uid, nome, exp }. A liga lê, confere o prazo e apaga (vale uma vez só). Assim o servidor não depende de
+// conseguir chamar o site pela internet.
+async function pegarBilhete(hash) {
+  if (!ATIVA || !/^[a-f0-9]{64}$/.test(String(hash || ''))) return null;
+  const chave = 'liga_bilhete:' + hash;
+  const r = await fetch(URL_BASE + '/rest/v1/' + TABELA + '?select=dados&chave=eq.' + encodeURIComponent(chave), { headers: cabecalhos() });
+  if (!r.ok) throw new Error('Supabase respondeu ' + r.status);
+  const l = await r.json();
+  if (!l.length || !l[0].dados) return null;
+  await fetch(URL_BASE + '/rest/v1/' + TABELA + '?chave=eq.' + encodeURIComponent(chave), { method: 'DELETE', headers: cabecalhos() }).catch(() => {});
+  return l[0].dados;
+}
+
+module.exports = { ativa: ATIVA, pasta: PASTA, espelhar, descarregar, restaurar, restaurarArquivo, testar, usarLog, chaveDe, arquivoDe, pegarBilhete };
 
 // node servidor/nuvem.js --testar  -> confere se grava e lê no Supabase
 if (require.main === module && process.argv.indexOf('--testar') >= 0) {
