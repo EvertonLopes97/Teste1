@@ -1,0 +1,527 @@
+/*
+ * Liga HubLab RP: o atleta 3D (07/12).
+ * Corpo atlético de verdade (Quaternius "Universal Base Characters", CC0) com esqueleto completo, olhos, sobrancelha,
+ * 4 cabelos e barba, e 23 movimentos prontos (Quaternius "Universal Animation Library" 1 e 2, CC0): parado, andando,
+ * trote, pique, pulo, impulso de cabeceio, carrinho, trombada, derrubado, levantando, arremesso, dança, braços cruzados...
+ * O modelo vem de modelos/atleta.js (GLB embutido, abre até com dois cliques no index.html). Ver TERCEIROS.md.
+ *
+ * Uniforme: pintado e "vestido" no próprio corpo (a camisa e o calção ganham volume de pano, sem a musculatura marcando),
+ * com número e nome nas costas, escudo e patrocínio no peito.
+ * Rosto: a foto (ou a imagem criada) é moldada na cabeça 3D, alinhada pelos olhos e pela boca (MediaPipe Face Landmarker,
+ * Apache-2.0, baixado na hora pelo navegador), e a cor da pele do corpo inteiro acompanha a da foto.
+ * Sem a foto, o rosto é o do próprio modelo, com a pele, o cabelo e a barba escolhidos.
+ * Código original deste projeto.
+ */
+(function (raiz) {
+  'use strict';
+  var V3 = raiz.LigaVisao3D; if (!V3) return;
+  var P = V3.prototype;
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function hexOk(c, padrao) { return /^#[0-9a-fA-F]{6}$/.test(c || '') ? c : padrao; }
+  function hashTxt(s) { var h = 7; s = String(s || ''); for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h); }
+  var UNI = raiz.LigaUniformes || null;
+
+  // medidas do modelo na pose de origem (metros): olhos, boca e centro do rosto
+  var ROSTO = { olhoY: 1.699, olhoDist: 0.064, bocaY: 1.624, centroY: 1.672, rx: 0.07, ry: 0.1 };
+
+  // ---------- pintura e pano: a mesma conta no vértice (volume) e no pixel (cor) ----------
+  // zonas: 0 pele, 1 camisa, 2 manga, 3 calção, 4 meião, 5 chuteira, 6 luva
+  var ZONAS_GLSL = [
+    'float zonaDe(vec3 p, out float pano) {',
+    '  float ax = abs(p.x); pano = 0.0;',
+    '  bool braco = ax > 0.215 && p.y > 1.28;',
+    '  float topo = mix(uGolaFrente, 1.535, smoothstep(0.035, 0.11, ax)) + (p.z < -0.01 ? 0.03 : 0.0);',
+    '  if (braco) {',
+    '    if (ax >= 0.69) { if (uLuva > 0.5) { pano = 1.0; return 6.0; } return 0.0; }',
+    '    if (ax < uFimManga) { pano = 1.0; return ax < 0.405 ? 1.0 : 2.0; }',
+    '    return 0.0;',
+    '  }',
+    '  if (p.y > 0.935 && p.y < topo) { pano = 1.0; return 1.0; }',
+    '  if (p.y <= 0.935 && p.y > 0.6) { pano = 1.0; return 3.0; }',
+    '  if (p.y <= 0.105 || (p.y < 0.13 && p.z > 0.06)) { pano = 0.6; return 5.0; }',
+    '  if (p.y < uTopoMeiao) { pano = 1.0; return 4.0; }',
+    '  return 0.0;',
+    '}'
+  ].join('\n');
+  var VOLUME_GLSL = [
+    'float volumeDe(vec3 p) {',
+    '  float ax = abs(p.x);',
+    '  float braco = smoothstep(0.2, 0.235, ax) * step(1.28, p.y);',
+    '  float tronco = smoothstep(0.9, 0.95, p.y) * (1.0 - smoothstep(1.47, 1.53, p.y)) * (1.0 - braco);',
+    '  float manga = braco * (1.0 - smoothstep(uFimManga - 0.02, uFimManga + 0.01, ax)) * 0.75;',
+    '  float calcao = smoothstep(0.57, 0.62, p.y) * (1.0 - smoothstep(0.93, 0.99, p.y)) * (1.0 + (0.93 - p.y) * 2.4);',
+    '  float meiao = smoothstep(0.08, 0.12, p.y) * (1.0 - smoothstep(uTopoMeiao - 0.02, uTopoMeiao + 0.01, p.y)) * 0.35;',
+    '  float chut = (1.0 - smoothstep(0.1, 0.13, p.y)) * 0.75;',
+    '  return 0.011 * (tronco + manga) + 0.015 * calcao + 0.006 * meiao + 0.01 * chut;',
+    '}'
+  ].join('\n');
+
+  function corpoAtleta(T, base, cfg) {
+    var m = base.clone();
+    m.color = new T.Color(cfg.pele).multiplyScalar(1.25);
+    m.roughness = 0.55; m.metalness = 0; m.normalScale = new T.Vector2(0.9, 0.9);
+    var U = m.userData.u = {
+      uCam: { value: cfg.camisa }, uC2: { value: cfg.c2 }, uManga: { value: cfg.manga }, uCalcao: { value: cfg.calcao },
+      uMeiao: { value: cfg.meiao }, uChut: { value: cfg.chuteira }, uLuvaCor: { value: cfg.luvaCor },
+      uLuva: { value: cfg.luva ? 1 : 0 }, uFimManga: { value: cfg.mangaLonga ? 0.69 : 0.405 }, uTopoMeiao: { value: cfg.meiaoBaixo ? 0.17 : 0.47 },
+      uGolaFrente: { value: cfg.golaV ? 1.43 : 1.49 }, uArte: { value: cfg.arte || null }, uTemArte: { value: cfg.arte ? 1 : 0 },
+      uFoto: { value: null }, uTemFoto: { value: 0 }, uFotoO: { value: new T.Vector2(0.5, 0.42) },
+      uFotoAx: { value: new T.Vector2(-4.4, 0) }, uFotoAy: { value: new T.Vector2(0, -3.3) }
+    };
+    var padrao = cfg.padrao || 'if (p.y > 1.49) c = uC2;';
+    m.onBeforeCompile = function (sh) {
+      for (var k in U) sh.uniforms[k] = U[k];
+      var decl = 'uniform vec3 uCam; uniform vec3 uC2; uniform vec3 uManga; uniform vec3 uCalcao; uniform vec3 uMeiao; uniform vec3 uChut; uniform vec3 uLuvaCor;\n' +
+                 'uniform float uLuva; uniform float uFimManga; uniform float uTopoMeiao; uniform float uGolaFrente;\n';
+      sh.vertexShader = decl + 'varying vec3 vBind; varying vec3 vNBind;\n' + VOLUME_GLSL + '\n' +
+        sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvBind = position; vNBind = normal;\n\ttransformed += normal * volumeDe(position);');
+      sh.fragmentShader = decl + 'varying vec3 vBind; varying vec3 vNBind;\nuniform sampler2D uArte; uniform float uTemArte;\n' +
+        'uniform sampler2D uFoto; uniform float uTemFoto; uniform vec2 uFotoO; uniform vec2 uFotoAx; uniform vec2 uFotoAy;\n' +
+        ZONAS_GLSL + '\n' +
+        'float gPano = 0.0; float gZona = 0.0;\n' +
+        'vec3 camisaCor(vec3 p) { vec3 c = uCam; ' + padrao + ' return c; }\n' +
+        'vec4 arteCamisa(vec3 p) {\n' +
+        '  if (uTemArte < 0.5 || abs(p.x) > 0.17 || p.y < 1.03 || p.y > 1.47) return vec4(0.0);\n' +
+        '  vec2 uv = p.z < 0.0 ? vec2((0.5 - p.x / 0.34) * 0.5, (p.y - 1.03) / 0.44) : vec2(0.5 + (0.5 + p.x / 0.34) * 0.5, (p.y - 1.03) / 0.44);\n' +
+        '  return texture2D(uArte, uv);\n' +
+        '}\n' +
+        'float mascaraFoto(vec3 p, vec3 n) {\n' +
+        '  vec2 d = vec2(p.x / ' + ROSTO.rx.toFixed(3) + ', (p.y - ' + ROSTO.centroY.toFixed(3) + ') / ' + ROSTO.ry.toFixed(3) + ');\n' +
+        '  return (1.0 - smoothstep(0.5, 1.0, dot(d, d))) * smoothstep(0.05, 0.5, n.z) * step(0.0, p.z);\n' +
+        '}\n' +
+        'vec3 corFoto(vec3 p) { vec2 uv = uFotoO + p.x * uFotoAx + (p.y - ' + ROSTO.olhoY.toFixed(3) + ') * uFotoAy; return texture2D(uFoto, vec2(uv.x, 1.0 - uv.y)).rgb; }\n' +
+        sh.fragmentShader
+          .replace('vec4 diffuseColor = vec4( diffuse, opacity );',
+            'vec4 diffuseColor = vec4( diffuse, opacity );\n' +
+            '\tgZona = zonaDe(vBind, gPano);\n' +
+            '\tvec3 cPano = gZona < 1.5 ? camisaCor(vBind) : gZona < 2.5 ? uManga : gZona < 3.5 ? uCalcao : gZona < 4.5 ? uMeiao : gZona < 5.5 ? uChut : uLuvaCor;\n' +
+            '\tif (gZona > 0.5 && gZona < 1.5) { vec4 a = arteCamisa(vBind); cPano = mix(cPano, a.rgb, a.a); }\n')
+          .replace('#include <map_fragment>',
+            '#include <map_fragment>\n' +
+            '\tif (gZona > 0.5) diffuseColor.rgb = cPano * mix(1.0, 0.9 + 0.1 * sampledDiffuseColor.r, 0.5);\n' +
+            '\telse if (uTemFoto > 0.5) { float mf = mascaraFoto(vBind, vNBind); diffuseColor.rgb = mix(diffuseColor.rgb, corFoto(vBind), mf); }\n')
+          .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\troughnessFactor = gZona > 4.5 && gZona < 5.5 ? 0.32 : mix(roughnessFactor, 0.8, gPano);')
+          .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n\tnormal = normalize(mix(normal, nonPerturbedNormal, gPano * 0.8));');
+    };
+    m.customProgramCacheKey = function () { return 'atleta|' + padrao; };
+    return m;
+  }
+  // olhos: com a foto, mostram os olhos da própria foto (projetados do mesmo jeito)
+  function olhosAtleta(T, base, U) {
+    var m = base.clone();
+    m.onBeforeCompile = function (sh) {
+      sh.uniforms.uFoto = U.uFoto; sh.uniforms.uTemFoto = U.uTemFoto; sh.uniforms.uFotoO = U.uFotoO; sh.uniforms.uFotoAx = U.uFotoAx; sh.uniforms.uFotoAy = U.uFotoAy;
+      sh.vertexShader = 'varying vec3 vBind;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvBind = position;');
+      sh.fragmentShader = 'varying vec3 vBind; uniform sampler2D uFoto; uniform float uTemFoto; uniform vec2 uFotoO; uniform vec2 uFotoAx; uniform vec2 uFotoAy;\n' +
+        sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n\tif (uTemFoto > 0.5) { vec2 uv = uFotoO + vBind.x * uFotoAx + (vBind.y - ' + ROSTO.olhoY.toFixed(3) + ') * uFotoAy; diffuseColor.rgb = texture2D(uFoto, vec2(uv.x, 1.0 - uv.y)).rgb; }');
+    };
+    m.customProgramCacheKey = function () { return 'atleta-olhos'; };
+    return m;
+  }
+
+  // ---------- arte da camisa: costas (nome e número) à esquerda, frente (escudo, patrocínio, número) à direita ----------
+  function arteCamisa(j, Tm, cores, goleiro) {
+    var cv = document.createElement('canvas'); cv.width = 512; cv.height = 256; var x = cv.getContext('2d');
+    var num = String(j.numero || ''), nome = String(j.nomeCamisa || j.nome || '').split(' ').slice(-1)[0].toUpperCase().slice(0, 11);
+    var u = Tm.uniforme || {};
+    var corNum = hexOk(u.numero, cores.num);
+    x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round';
+    function texto(t, cx, cy, px, contorno) {
+      x.font = '900 ' + px + 'px "Arial Black", Impact, system-ui, sans-serif';
+      if (contorno) { x.lineWidth = Math.max(3, px * 0.09); x.strokeStyle = contorno; x.strokeText(t, cx, cy); }
+      x.fillStyle = corNum; x.fillText(t, cx, cy);
+    }
+    var contorno = cores.contorno;
+    // costas: nome em cima, número grande
+    var largNome = nome.length > 8 ? 26 : 32;
+    texto(nome, 128, 34, largNome, contorno);
+    texto(num, 128, 150, num.length > 1 ? 132 : 150, contorno);
+    // frente: escudo no peito esquerdo (lado direito de quem olha), número pequeno do outro lado, patrocínio no meio
+    var E = raiz.LigaEscudo;
+    if (E && E.desenharDoTime && Tm.sigla) {
+      var ce = document.createElement('canvas'); ce.width = ce.height = 128;
+      try { E.desenharDoTime(ce.getContext('2d'), 128, Tm.sigla); x.drawImage(ce, 256 + 160, 18, 62, 62); } catch (e) { /* sem escudo */ }
+    }
+    texto(num, 256 + 92, 50, 40, contorno);
+    var patro = goleiro ? (u.patrocinio || '') : (u.patrocinio || '');
+    if (patro) {
+      x.save(); x.font = '900 36px "Arial Black", Impact, system-ui, sans-serif';
+      var w = x.measureText(patro.toUpperCase()).width, esc = Math.min(1, 220 / Math.max(1, w));
+      x.translate(256 + 128, 150); x.scale(esc, 1);
+      x.lineWidth = 4; x.strokeStyle = contorno; x.strokeText(patro.toUpperCase(), 0, 0); x.fillStyle = corNum; x.fillText(patro.toUpperCase(), 0, 0);
+      x.restore();
+    }
+    return cv;
+  }
+  // contraste: número branco em camisa escura, escuro em camisa clara
+  function luz(hex) { var n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; }
+
+  // ---------- cabelos do modelo (presos no osso da cabeça) ----------
+  var CABELO_MODELO = { raspado: 'Raspado', degrade: 'Raspado', black: 'Raspado', cacheado: 'Raspado', dreads: 'Raspado', trancas: 'Raspado',
+                        moicano: 'Raspado', curto: 'Social', social: 'Social', franja: 'Social', topete: 'Social', undercut: 'Social',
+                        espetado: 'Raspado', rabo: 'Social', coque: 'Social', longo: 'Longo' };
+  // estes ganham, por cima, as peças antigas (volume do black, cachos, dreads...)
+  var CABELO_EXTRA = { black: 1, cacheado: 1, dreads: 1, trancas: 1, moicano: 1, rabo: 1, coque: 1, espetado: 1, topete: 1 };
+
+  // ---------- montar ----------
+  P.montarAtleta = function (g, Tm, t, j, goleiro, V, hc, B, opcoes) {
+    var T = this.T, G = this.geo, op = opcoes || {};
+    var v = j.visual || (V ? V.gerarVisual(j.nome, j.pos) : {});
+    var cor = V ? V.cores(v) : { pele: '#c18a5e', cabelo: '#141110', chuteira: '#121212' };
+    var u = Tm.uniforme || {};
+    var c1 = op.camisa || (hc ? (t === 0 ? '#ffd60a' : '#00e5ff') : (goleiro ? hexOk(u.goleiro, '#f97316') : Tm.cores.primaria));
+    var c2 = op.detalhe || (hc ? c1 : (goleiro ? '#111827' : hexOk(u.detalhe, Tm.cores.secundaria)));
+    var modelo = op.padrao !== undefined ? op.padrao : (goleiro || hc ? 'lisa' : (UNI && UNI.existe(u.modelo) ? u.modelo : 'lisa'));
+    var padraoGlsl = UNI ? UNI.glsl(modelo) : 'if (p.y > 1.49) c = uC2;';
+    var calcao = op.calcao || (hc ? '#ffffff' : (goleiro ? '#111827' : hexOk(u.calcao, Tm.cores.secundaria)));
+    var meiao = op.meiao || (hc ? c1 : (goleiro ? hexOk(u.goleiro, '#f97316') : hexOk(u.meiao, Tm.cores.primaria)));
+    var manga = op.manga || hexOk(u.manga, c1);
+    var escuro = luz(c1) < 0.55;
+    var arte = op.semArte ? null : this.texturaCanvas(arteCamisa(j, Tm, { num: goleiro ? (escuro ? '#ffffff' : '#111111') : hexOk(u.numero, escuro ? '#ffffff' : '#111111'), contorno: escuro ? 'rgba(0,0,0,0.55)' : 'rgba(255,255,255,0.6)' }, goleiro));
+    var C = function (h) { return new T.Color(h); };
+    var modeloG = B.clonar(B.cena), ossos = {}, malhas = {};
+    modeloG.updateMatrixWorld(true);
+    modeloG.traverse(function (o) { if (o.isBone) ossos[o.name] = o; if (o.isMesh) malhas[o.name] = o; });
+    var mBase = malhas.Corpo.material;
+    var mCorpo = corpoAtleta(T, mBase, { pele: op.pele || cor.pele, camisa: C(c1), c2: C(c2), manga: C(manga), calcao: C(calcao), meiao: C(meiao),
+      chuteira: C(op.chuteira || cor.chuteira), luvaCor: C(goleiro ? hexOk(u.luva, '#f1f5f9') : '#f1f5f9'), luva: goleiro || v.luva === 'sim',
+      mangaLonga: goleiro || op.mangaLonga || (u.mangaTipo ? u.mangaTipo === 'longa' : v.manga === 'longa'), meiaoBaixo: v.meiao === 'baixo', golaV: u.gola === 'v', padrao: padraoGlsl, arte: arte });
+    var U = mCorpo.userData.u;
+    malhas.Corpo.material = mCorpo;
+    var mOlhos = olhosAtleta(T, malhas.Olhos.material, U); malhas.Olhos.material = mOlhos;
+    var corCab = new T.Color(cor.cabelo).multiplyScalar(1.5);
+    var mCab = new T.MeshStandardMaterial({ map: malhas.Sobrancelha.material.map, color: corCab, roughness: 0.82, side: T.DoubleSide });
+    malhas.Sobrancelha.material = mCab;
+    [malhas.Corpo, malhas.Olhos, malhas.Sobrancelha].forEach(function (o) { o.castShadow = true; o.frustumCulled = false; o.userData.compartilhada = true; });
+    // cabelo e barba do modelo: escolhe e prende na cabeça
+    var cabeca = ossos.Head, cabeloModelo = v.cabelo === 'careca' ? null : (CABELO_MODELO[v.cabelo] || 'Social');
+    var barba = v.barba && v.barba !== 'nenhuma';
+    ['Raspado', 'Social', 'Longo', 'Barba'].forEach(function (nome) {
+      var h = malhas[nome]; if (!h) return;
+      var usa = nome === 'Barba' ? barba : nome === cabeloModelo;
+      if (!usa || !cabeca) { h.parent.remove(h); return; }
+      var mh = new T.MeshStandardMaterial({ map: h.material.map, color: corCab, roughness: 0.8, side: T.DoubleSide, transparent: nome === 'Barba' && v.barba === 'rala', opacity: v.barba === 'rala' ? 0.55 : 1 });
+      h.material = mh; h.castShadow = true; h.userData.compartilhada = true;
+      // um tiquinho maior que a cabeça do atleta, pra não sumir dentro dela
+      var s = nome === 'Barba' ? 1.02 : 1.045; h.scale.setScalar(s); h.position.set(0, 1.71 * (1 - s), 0.005 * (1 - s));
+      h.updateMatrixWorld(true); cabeca.attach(h);
+    });
+    // peças antigas de cabelo e acessórios (testeira, brinco, corrente, óculos...) no mesmo lugar da cabeça
+    var raizB = new T.Group(), corpo = new T.Group(); raizB.add(corpo); corpo.add(modeloG);
+    var largura = v.porte === 'forte' ? 1.06 : v.porte === 'magro' ? 0.95 : 1;
+    var escala = clamp((v.altura || 178) / 181, 0.88, 1.12);
+    raizB.scale.set(escala * largura, escala, escala * largura);
+    if (cabeca && G && !op.semAcessorios) {
+      var cab = new T.Group(); cab.position.set(0, 1.705, 0.0); cabeca.attach(cab);
+      var dentro = new T.Group(); dentro.scale.setScalar(0.86); cab.add(dentro);
+      var add = function (pai, geo, mat, x, y, z, sx, sy, sz) {
+        var m = new T.Mesh(geo, mat); m.position.set(x || 0, y || 0, z || 0);
+        if (sx) m.scale.set(sx, sy || sx, sz || sx); m.castShadow = true; pai.add(m); return m;
+      };
+      if (CABELO_EXTRA[v.cabelo]) this.cabelo(dentro, v, new T.MeshStandardMaterial({ color: cor.cabelo, roughness: 0.85 }), G, add, Tm);
+      else { if (v.faixa === 'testeira') add(dentro, G.faixa, new T.MeshStandardMaterial({ color: Tm.cores.secundaria }), 0, 0.045, 0); this.acessoriosCabeca(dentro, v, G, add, Tm); }
+    }
+    // pulso e braço
+    var selfA = this, vA = new T.Vector3(), vB = new T.Vector3();
+    if (!op.semAcessorios) [['l', -1], ['r', 1]].forEach(function (par) {
+      var ante = ossos['lowerarm_' + par[0]], mao = ossos['hand_' + par[0]], br = ossos['upperarm_' + par[0]];
+      if (!ante || !mao || !br) return;
+      selfA.acessoriosBraco(par[1], ante, br, v, Tm, function (osso, m, tt) {
+        var fim = osso === ante ? mao : ante;
+        osso.getWorldPosition(vA); fim.getWorldPosition(vB); modeloG.worldToLocal(vA); modeloG.worldToLocal(vB);
+        m.position.copy(vA).lerp(vB, tt); m.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), vB.clone().sub(vA).normalize());
+        m.scale.multiplyScalar(0.9); m.castShadow = true; modeloG.add(m); m.updateMatrixWorld(true); osso.attach(m);
+      });
+    });
+    // movimentos
+    var mixer = new T.AnimationMixer(modeloG), fase = Math.random();
+    function acao(nome, umaVez) {
+      var c = T.AnimationClip.findByName(B.clipes, nome); if (!c) return null;
+      var a = mixer.clipAction(c);
+      if (umaVez) { a.setLoop(T.LoopOnce, 1); a.clampWhenFinished = true; a.enabled = true; a.setEffectiveWeight(0); }
+      else { a.play(); a.time = fase * c.duration; a.setEffectiveWeight(0); }
+      return a;
+    }
+    var A = { parado: acao('Parado'), anda: acao('Andando'), trote: acao('Trote'), corre: acao('Pique'),
+              pulo: acao('PuloInicio', true), cabeceio: acao('Impulso', true), carrinho: acao('CarrinhoInicio', true), trombada: acao('Trombada', true),
+              derrubado: acao('Derrubado', true), levantar: acao('Levantando', true), arremesso: acao('Arremesso', true), reclamar: acao('Reclamando', true),
+              sim: acao('Sim', true), palmas: acao('Danca'), falando: acao('Falando'), bracos: acao('BracosCruzados') };
+    if (A.parado) A.parado.setEffectiveWeight(1);
+    // marcador no chão e cartão com foto
+    var marcador = null, cartao = null, pos = new T.Group(); pos.add(raizB);
+    if (!op.semMarcador) {
+      var mc = document.createElement('canvas'); mc.width = mc.height = 64; var m2 = mc.getContext('2d');
+      m2.strokeStyle = hc ? c1 : Tm.cores.primaria; m2.lineWidth = 6;
+      if (t === 0) { m2.beginPath(); m2.arc(32, 32, 26, 0, Math.PI * 2); m2.stroke(); } else m2.strokeRect(7, 7, 50, 50);
+      marcador = new T.Mesh(new T.PlaneGeometry(1.3, 1.3), new T.MeshBasicMaterial({ map: this.texturaCanvas(mc), transparent: true, depthWrite: false, opacity: 0.7 }));
+      marcador.rotation.x = -Math.PI / 2; marcador.position.y = 0.03; pos.add(marcador);
+      cartao = new T.Sprite(new T.SpriteMaterial({ map: null, depthTest: false })); cartao.scale.set(0.8, 1.1, 1); cartao.position.y = 2.75; cartao.renderOrder = 5; pos.add(cartao);
+    }
+    if (g) g.add(pos);
+    var pe = hashTxt(j.nome) % 5 === 0 ? 'l' : 'r';
+    var J = { g: pos, raiz: raizB, corpo: corpo, modelo: modeloG, mixer: mixer, A: A, animado: true, atleta: true,
+              rosto: { visible: false }, mRosto: { map: null, needsUpdate: false }, U: U, mCorpo: mCorpo, fotoAtual: null,
+              cabeca: cabeca, pescoco: ossos.neck_01, tronco: ossos.spine_03,
+              coxa: ossos['thigh_' + pe], canela: ossos['calf_' + pe],
+              ossosBraco: { L: { braco: ossos.upperarm_l, antebraco: ossos.lowerarm_l, mao: ossos.hand_l },
+                            R: { braco: ossos.upperarm_r, antebraco: ossos.lowerarm_r, mao: ossos.hand_r } },
+              marcador: marcador || { visible: false }, cartao: cartao || { visible: false, material: {}, scale: { set: function () {} }, position: {} },
+              chave: '', goleiro: goleiro, visual: v, escala: escala, dir: t === 0 ? Math.PI / 2 : -Math.PI / 2,
+              vel: 0, velAnt: 0, inclina: 0, chute: 0, especial: null, mergulho: null, esperaPulo: 0, queda: null };
+    var self = this;
+    J.definirFoto = function (img) { self.fotoNoRosto(J, img); };
+    return J;
+  };
+
+  // ---------- rosto da foto moldado na cabeça ----------
+  var marcas = typeof WeakMap !== 'undefined' ? new WeakMap() : null, detector = null;
+  function carregarDetector() {
+    if (detector) return detector;
+    detector = (async function () {
+      var vis = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+      var fs = await vis.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+      return vis.FaceLandmarker.createFromOptions(fs, { baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task' },
+                                                       runningMode: 'IMAGE', numFaces: 1 });
+    })();
+    detector.catch(function () { detector = null; });
+    return detector;
+  }
+  // olhos e boca na foto (0..1, y pra baixo). Sem o detector, usa o rosto centralizado (retrato padrão)
+  function pontosPadrao(img) {
+    var w = img.width || img.naturalWidth || 1, h = img.height || img.naturalHeight || 1, k = w / h;
+    var dist = 0.3 * Math.min(1, 1 / k);
+    return { eE: [0.5 - dist / 2, 0.43], eD: [0.5 + dist / 2, 0.43], boca: [0.5, 0.43 + dist * 1.15 * k], estimado: true };
+  }
+  function pontosDaFoto(img) {
+    if (marcas && marcas.has(img)) return Promise.resolve(marcas.get(img));
+    return carregarDetector().then(function (d) {
+      var r = d.detect(img), L = r && r.faceLandmarks && r.faceLandmarks[0];
+      if (!L) throw new Error('sem rosto');
+      function med(ix) { var x = 0, y = 0; ix.forEach(function (i) { x += L[i].x; y += L[i].y; }); return [x / ix.length, y / ix.length]; }
+      // índices da malha de 468 pontos: olho da esquerda da imagem, olho da direita, boca
+      var p = { eE: med([33, 133, 159, 145]), eD: med([362, 263, 386, 374]), boca: med([13, 14, 78, 308]) };
+      if (marcas) marcas.set(img, p);
+      return p;
+    });
+  }
+  // cor média da pele da foto (bochechas)
+  function peleDaFoto(img, p) {
+    try {
+      var cv = document.createElement('canvas'); cv.width = cv.height = 64; var x = cv.getContext('2d');
+      x.drawImage(img, 0, 0, 64, 64);
+      var dx = (p.eD[0] - p.eE[0]), soma = [0, 0, 0], n = 0;
+      [[p.eE[0], p.eE[1] + dx * 0.6], [p.eD[0], p.eD[1] + dx * 0.6], [(p.eE[0] + p.eD[0]) / 2, p.eE[1] - dx * 0.55]].forEach(function (q) {
+        var d = x.getImageData(clamp(Math.round(q[0] * 64) - 2, 0, 59), clamp(Math.round(q[1] * 64) - 2, 0, 59), 4, 4).data;
+        for (var i = 0; i < d.length; i += 4) { soma[0] += d[i]; soma[1] += d[i + 1]; soma[2] += d[i + 2]; n++; }
+      });
+      if (!n) return null;
+      var c = soma.map(function (s) { return Math.round(s / n); });
+      return '#' + c.map(function (v) { return ('0' + v.toString(16)).slice(-2); }).join('');
+    } catch (e) { return null; }
+  }
+  P.fotoNoRosto = function (J, img) {
+    var U = J.U, T = this.T, self = this;
+    if (!U) return;
+    if (!img) { U.uTemFoto.value = 0; J.fotoAtual = null; return; }
+    if (J.fotoAtual === img) return;
+    J.fotoAtual = img;
+    var tx = new T.Texture(img); tx.colorSpace = T.SRGBColorSpace; tx.needsUpdate = true; tx.anisotropy = 4;
+    if (U.uFoto.value) U.uFoto.value.dispose();
+    U.uFoto.value = tx;
+    function aplicar(p) {
+      if (J.fotoAtual !== img) return;
+      var w = img.width || img.naturalWidth || 1, h = img.height || img.naturalHeight || 1;
+      // vetor entre os olhos na foto (em fração da largura e da altura) vale 0,064 m no modelo
+      var ex = (p.eD[0] - p.eE[0]), ey = (p.eD[1] - p.eE[1]);
+      var mx = (p.eE[0] + p.eD[0]) / 2, my = (p.eE[1] + p.eD[1]) / 2;
+      var bx = p.boca[0] - mx, by = p.boca[1] - my;
+      U.uFotoO.value.set(mx, my);
+      U.uFotoAx.value.set(ex / ROSTO.olhoDist, ey / ROSTO.olhoDist);
+      U.uFotoAy.value.set(-bx / (ROSTO.olhoY - ROSTO.bocaY), -by / (ROSTO.olhoY - ROSTO.bocaY));
+      var pele = peleDaFoto(img, p);
+      if (pele) J.mCorpo.color.set(pele).multiplyScalar(1.12);
+      U.uTemFoto.value = 1;
+      if (J.sobrancelha !== false) J.modelo.traverse(function (o) { if (o.name === 'Sobrancelha') o.visible = false; });
+      void w; void h;
+    }
+    aplicar(pontosPadrao(img));
+    pontosDaFoto(img).then(aplicar, function () { /* fica o alinhamento padrão */ });
+    void self;
+  };
+
+  // ---------- movimento ----------
+  P.animarAtleta = function (J, dt, calmo, carregando, comBola) {
+    var T = this.T, v = J.vel, A = J.A;
+    var festa = !J.oficial && this.festa > 0 && this.festaTime >= 0 && this.jog && (this.jog.indexOf(J) < this.info.n ? 0 : 1) === this.festaTime && !calmo;
+    var outra = 1;
+    if (J.especial) {
+      J.especial.fim -= dt;
+      if (J.especial.fim <= 0) {
+        J.especial.a.fadeOut(0.25);
+        var depois = J.especial.depois; J.especial = null;
+        if (depois) this.tocarUmaVez(J, depois);
+      } else outra = J.especial.peso === undefined ? 0.1 : J.especial.peso;
+    }
+    // parado, andando, trote e pique misturados pela velocidade
+    var wP = clamp(1 - v / 1.1, 0, 1), wA = clamp(1 - Math.abs(v - 1.6) / 1.3, 0, 1) * (v < 1.6 ? 1 : 1), wT = clamp(1 - Math.abs(v - 3.6) / 1.6, 0, 1), wC = clamp((v - 4.2) / 1.6, 0, 1);
+    var soma = wP + wA + wT + wC || 1; wP /= soma; wA /= soma; wT /= soma; wC /= soma;
+    if (festa && v < 2.5 && A.palmas) { A.palmas.setEffectiveWeight(outra); wP = wA = wT = wC = 0; } else if (A.palmas) A.palmas.setEffectiveWeight(0);
+    if (A.parado) A.parado.setEffectiveWeight(wP * outra);
+    if (A.anda) { A.anda.setEffectiveWeight(wA * outra); A.anda.timeScale = clamp(v / 1.4, 0.6, 1.6); }
+    if (A.trote) { A.trote.setEffectiveWeight(wT * outra); A.trote.timeScale = clamp(v / 3.4, 0.75, 1.4); }
+    if (A.corre) { A.corre.setEffectiveWeight(wC * outra); A.corre.timeScale = clamp(v / 6.5, 0.8, 1.35); }
+    J.mixer.update(dt);
+    // inclina pra frente quando acelera e pro lado nas curvas
+    var acel = (v - J.velAnt) / Math.max(dt, 1e-3); J.velAnt = v;
+    J.inclina += (clamp(acel * 0.025, -0.12, 0.18) - J.inclina) * (1 - Math.exp(-dt * 6));
+    if (J.tronco && !J.especial && !J.mergulho) {
+      J.raiz.updateMatrixWorld(true);
+      var lado = new T.Vector3(Math.cos(J.dir), 0, -Math.sin(J.dir));
+      girarOssoAt(T, J.tronco, lado, J.inclina);
+    }
+    // a cabeça acompanha a bola
+    if (J.cabeca && this.bolaPos && !J.especial) {
+      J.raiz.updateMatrixWorld(true);
+      var pc = J.cabeca.getWorldPosition(_tmp1 || (_tmp1 = new T.Vector3()));
+      var alvo = Math.atan2(this.bolaPos.x - pc.x, this.bolaPos.z - pc.z), dd = alvo - J.dir;
+      while (dd > Math.PI) dd -= Math.PI * 2; while (dd < -Math.PI) dd += Math.PI * 2;
+      girarOssoAt(T, J.cabeca, _cima || (_cima = new T.Vector3(0, 1, 0)), clamp(dd, -1.0, 1.0) * 0.6);
+    }
+    // mergulho do goleiro
+    if (J.mergulho) {
+      var md = J.mergulho; md.t += dt;
+      var k = clamp(md.t / 0.75, 0, 1), arco = Math.sin(k * Math.PI);
+      J.corpo.rotation.z = -md.lado * Math.min(1.3, k * 2.6) * (k < 0.85 ? 1 : (1 - k) / 0.15);
+      J.corpo.position.x = md.lado * 1.2 * Math.min(1, k * 1.6); J.corpo.position.y = arco * 0.4;
+      if (J.ossosBraco) { // braços esticados pra bola
+        J.raiz.updateMatrixWorld(true);
+        var dirB = new T.Vector3(Math.cos(J.dir) * -md.lado, 0.6, -Math.sin(J.dir) * -md.lado).normalize();
+        ['L', 'R'].forEach(function (l) { var o = J.ossosBraco[l]; apontarOssoAt(T, o.braco, o.antebraco, dirB); apontarOssoAt(T, o.antebraco, o.mao, dirB); });
+      }
+      if (md.t > 1.25) { J.mergulho = null; J.corpo.rotation.z = 0; J.corpo.position.set(0, 0, 0); }
+    }
+    // chute: perna de trás pra frente, braço do outro lado abre pro equilíbrio
+    if (J.chute > 0 && J.coxa) {
+      J.chute = Math.max(0, J.chute - dt);
+      var f = 1 - J.chute / 0.42, ang, joelho;
+      if (f < 0.35) { ang = 0.85 * (f / 0.35); joelho = 1.3 * (f / 0.35); }
+      else if (f < 0.62) { var r = (f - 0.35) / 0.27; ang = 0.85 - 2.3 * r; joelho = 1.3 * (1 - r); }
+      else { var r2 = (f - 0.62) / 0.38; ang = -1.45 * (1 - r2); joelho = 0.1 * r2; }
+      J.raiz.updateMatrixWorld(true);
+      var eixo = new T.Vector3(Math.cos(J.dir), 0, -Math.sin(J.dir));
+      girarOssoAt(T, J.coxa, eixo, ang);
+      J.raiz.updateMatrixWorld(true);
+      girarOssoAt(T, J.canela, eixo, joelho);
+      girarOssoAt(T, J.tronco, eixo, -ang * 0.18);
+    }
+    // bola nas mãos (goleiro ou lateral buscando): os dois braços pra frente
+    if (carregando && J.ossosBraco && !J.especial) {
+      J.raiz.updateMatrixWorld(true);
+      var fr = new T.Vector3(Math.sin(J.dir), -0.35, Math.cos(J.dir)).normalize(), fr2 = new T.Vector3(Math.sin(J.dir), 0.15, Math.cos(J.dir)).normalize();
+      ['L', 'R'].forEach(function (l) { var o = J.ossosBraco[l]; apontarOssoAt(T, o.braco, o.antebraco, fr); apontarOssoAt(T, o.antebraco, o.mao, fr2); });
+    } else if (J.goleiro && v < 0.8 && !J.especial && !J.mergulho && J.ossosBraco && !calmo) { // goleiro pronto, braços abertos
+      J.raiz.updateMatrixWorld(true);
+      var ld = new T.Vector3(Math.cos(J.dir), 0, -Math.sin(J.dir)), fr3 = new T.Vector3(Math.sin(J.dir), 0, Math.cos(J.dir));
+      [['L', 1], ['R', -1]].forEach(function (par) {
+        var o = J.ossosBraco[par[0]], d = ld.clone().multiplyScalar(par[1] * 0.75).add(fr3.clone().multiplyScalar(0.45)).add(new T.Vector3(0, -0.45, 0)).normalize();
+        apontarOssoAt(T, o.braco, o.antebraco, d); apontarOssoAt(T, o.antebraco, o.mao, d.clone().add(fr3.clone().multiplyScalar(0.6)).add(new T.Vector3(0, 0.5, 0)).normalize());
+      });
+    }
+    J.corpo.rotation.x = carregando ? -0.04 : 0;
+    void comBola;
+  };
+  var _tmp1 = null, _cima = null, _qa = null, _qb = null, _va = null, _vb = null, _vc = null, _q = null, _q2 = null, _v = null;
+  function girarOssoAt(T, osso, eixoMundo, ang) {
+    if (!osso || !ang) return;
+    if (!_q) { _q = new T.Quaternion(); _q2 = new T.Quaternion(); _v = new T.Vector3(); }
+    osso.parent.getWorldQuaternion(_q); _q.invert();
+    _v.copy(eixoMundo).applyQuaternion(_q).normalize();
+    osso.quaternion.premultiply(_q2.setFromAxisAngle(_v, ang));
+  }
+  function apontarOssoAt(T, osso, filho, dirMundo) {
+    if (!osso || !filho) return;
+    if (!_qa) { _qa = new T.Quaternion(); _qb = new T.Quaternion(); _va = new T.Vector3(); _vb = new T.Vector3(); _vc = new T.Vector3(); }
+    osso.updateWorldMatrix(true, true);
+    osso.getWorldPosition(_va); filho.getWorldPosition(_vb);
+    _vc.subVectors(_vb, _va); if (_vc.lengthSq() < 1e-8) return; _vc.normalize();
+    var R = _qb.setFromUnitVectors(_vc, dirMundo);
+    osso.parent.getWorldQuaternion(_qa);
+    var Pq = _qa.clone(), Pinv = _qa.clone().invert();
+    osso.quaternion.copy(Pinv.multiply(R).multiply(Pq).multiply(osso.quaternion));
+  }
+  P.apontarOssoAt = function (osso, filho, dir) { apontarOssoAt(this.T, osso, filho, dir); };
+
+  // ---------- trio de arbitragem com o mesmo corpo ----------
+  P.arbitragemAtleta = function (g, info, ix, B) {
+    var T = this.T, C = this.C, MH = C.h / 2, self = this;
+    var juiz = this.oficialAtleta(g, B, 0);
+    // cartão na mão direita e apito no peito
+    var mCart = new T.MeshBasicMaterial({ color: 0xfacc15, side: T.DoubleSide });
+    var cart = new T.Mesh(new T.PlaneGeometry(0.075, 0.105), mCart); cart.visible = false;
+    var mao = juiz.ossosBraco.R.mao; juiz.modelo.updateMatrixWorld(true);
+    var pm = mao.getWorldPosition(new T.Vector3()); cart.position.set(pm.x - 0.09, pm.y + 0.03, pm.z + 0.02); juiz.modelo.add(cart); cart.updateMatrixWorld(true); mao.attach(cart);
+    juiz.cartaoMao = cart; juiz.mCart = mCart;
+    var ass = [1, 2].map(function (k) {
+      var a = self.oficialAtleta(g, B, k);
+      var cv = document.createElement('canvas'); cv.width = cv.height = 32; var x = cv.getContext('2d');
+      for (var a1 = 0; a1 < 4; a1++) for (var b1 = 0; b1 < 4; b1++) { x.fillStyle = (a1 + b1) % 2 ? '#facc15' : '#dc2626'; x.fillRect(a1 * 8, b1 * 8, 8, 8); }
+      var band = new T.Group();
+      var haste = new T.Mesh(new T.CylinderGeometry(0.009, 0.009, 0.55, 6), new T.MeshStandardMaterial({ color: 0x222222 })); haste.position.y = 0.2; band.add(haste);
+      var pano = new T.Mesh(new T.PlaneGeometry(0.3, 0.22), new T.MeshBasicMaterial({ map: self.texturaCanvas(cv), side: T.DoubleSide }));
+      pano.position.set(0, 0.35, -0.16); pano.rotation.y = Math.PI / 2; band.add(pano);
+      var maoA = a.ossosBraco.R.mao; a.modelo.updateMatrixWorld(true);
+      var pa = maoA.getWorldPosition(new T.Vector3()); band.position.set(pa.x - 0.07, pa.y, pa.z); band.rotation.z = Math.PI / 2;
+      a.modelo.add(band); band.updateMatrixWorld(true); maoA.attach(band);
+      a.pano = pano; a.zLinha = (k === 1 ? -1 : 1) * (MH + 1.1); a.g.position.set(0, 0, a.zLinha);
+      return a;
+    });
+    this.oficiais = { ix: ix, juiz: juiz, ass: ass, modelo: true };
+  };
+  function virar(O, alvo, dt, k) { var d = alvo - O.dir; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; O.dir += d * (1 - Math.exp(-dt * k)); O.raiz.rotation.y = O.dir; }
+  P.desenharOficiaisAtleta = function (fA, fB, alfa, dt, calmo, bx, by) {
+    var O = this.oficiais, ix = O.ix, T = this.T, C = this.C, MW = C.w / 2;
+    if (fB.length <= ix.cabeceio) { O.juiz.g.visible = false; O.ass[0].g.visible = O.ass[1].g.visible = false; return null; }
+    var E = function (f, nome) { return f[ix[nome]]; };
+    fA = fA && fA.length > ix.cabeceio ? fA : fB;
+    var lerp = function (a, b, t) { return a + (b - a) * t; };
+    var J = O.juiz, x = lerp(E(fA, 'arbX'), E(fB, 'arbX'), alfa), z = lerp(E(fA, 'arbY'), E(fB, 'arbY'), alfa);
+    var v = Math.sqrt(Math.pow(E(fB, 'arbX') - E(fA, 'arbX'), 2) + Math.pow(E(fB, 'arbY') - E(fA, 'arbY'), 2)) * 10;
+    J.vel = lerp(J.vel, v, 1 - Math.exp(-dt * 8)); J.g.visible = true; J.g.position.set(x, 0, z);
+    var cartao = E(fB, 'cartao');
+    virar(J, v > 0.8 ? Math.atan2(E(fB, 'arbX') - E(fA, 'arbX'), E(fB, 'arbY') - E(fA, 'arbY')) : Math.atan2(bx - x, by - z), dt, 6);
+    this.animarAtleta(J, dt, calmo, false, false);
+    J.cartaoMao.visible = cartao > 0;
+    if (cartao > 0) { // braço direito esticado lá em cima mostrando o cartão
+      J.mCart.color.setHex(cartao === 2 ? 0xdc2626 : 0xfacc15);
+      J.raiz.updateMatrixWorld(true);
+      var cima = new T.Vector3(Math.sin(J.dir) * 0.15, 1, Math.cos(J.dir) * 0.15).normalize();
+      apontarOssoAt(T, J.ossosBraco.R.braco, J.ossosBraco.R.antebraco, cima); apontarOssoAt(T, J.ossosBraco.R.antebraco, J.ossosBraco.R.mao, cima);
+    }
+    for (var k = 0; k < 2; k++) {
+      var A = O.ass[k], nx = k ? 'ass1X' : 'ass0X', ax = lerp(E(fA, nx), E(fB, nx), alfa);
+      A.vel = lerp(A.vel, Math.abs(E(fB, nx) - E(fA, nx)) * 10, 1 - Math.exp(-dt * 8));
+      A.g.visible = true; A.g.position.set(ax, 0, A.zLinha);
+      var band = E(fB, k ? 'bandeira1' : 'bandeira0'), frente = k === 0 ? 0 : Math.PI, cantoX = (k === 0 ? 1 : -1) * MW;
+      virar(A, band === 2 ? Math.atan2(cantoX - ax, -A.zLinha * 0.15) : frente, dt, 6);
+      this.animarAtleta(A, dt, calmo, false, false);
+      if (band) {
+        A.raiz.updateMatrixWorld(true);
+        var dirB = band === 1 ? new T.Vector3(0, 1, 0) : new T.Vector3(Math.sin(A.dir), 0.35, Math.cos(A.dir)).normalize();
+        apontarOssoAt(T, A.ossosBraco.R.braco, A.ossosBraco.R.antebraco, dirB); apontarOssoAt(T, A.ossosBraco.R.antebraco, A.ossosBraco.R.mao, dirB);
+      }
+      A.pano.rotation.x = calmo ? 0 : Math.sin(this.tempo * 9 + k) * (band ? 0.35 : 0.08);
+    }
+    return { cartao: cartao, lateral: E(fB, 'lateral'), cabeceio: E(fB, 'cabeceio'), periodo: E(fB, 'periodo'), expulsos: E(fB, 'expulsos') };
+  };
+  P.oficialAtleta = function (g, B, k) {
+    var T = this.T, hc = this.hc;
+    var tons = ['#c68642', '#8d5524', '#e0ac69', '#f1c27d'];
+    var Tm = { cores: { primaria: '#111111', secundaria: '#facc15' }, uniforme: {}, sigla: '' };
+    var j = { id: 'oficial' + k, nome: k === 0 ? 'Árbitro' : 'Assistente ' + k, numero: '', visual: { cabelo: k === 1 ? 'curto' : 'raspado', barba: k === 2 ? 'rala' : 'nenhuma', altura: 180, porte: 'normal', corCabelo: 'preto', pele: '4' } };
+    var V = raiz.LigaVisual; if (V) j.visual = V.normalizarVisual(j.visual, j.id, 'MEI');
+    var O = this.montarAtleta(g, Tm, 0, j, false, V, hc, B, { camisa: hc ? '#ffffff' : '#111111', detalhe: hc ? '#ffffff' : '#facc15', padrao: 'ombros',
+      calcao: '#0b0b0b', meiao: '#0b0b0b', manga: '#111111', chuteira: '#0b0b0b', semMarcador: true, semAcessorios: true, semArte: true, pele: tons[k % 4] });
+    O.dir = 0; O.x = 0; O.z = 0; O.oficial = true;
+    return O;
+  };
+})(typeof window !== 'undefined' ? window : this);

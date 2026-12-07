@@ -18,12 +18,15 @@
   var TAM_PADRAO = 256, MARGEM = 14, MAX_BYTES = 6 * 1024 * 1024;
 
   var FORMAS = { classico: 'Clássico', suico: 'Bico (suíço)', redondo: 'Redondo', oval: 'Oval', diamante: 'Losango',
-                 hexagono: 'Hexágono', quadrado: 'Quadrado arredondado', moderno: 'Moderno', ingles: 'Inglês', bandeira: 'Bandeira' };
+                 hexagono: 'Hexágono', quadrado: 'Quadrado arredondado', moderno: 'Moderno', ingles: 'Inglês', bandeira: 'Bandeira',
+                 octogono: 'Octógono', triangulo: 'Triângulo', gota: 'Gota', pontas: 'Três pontas', estrela: 'Estrela', retangulo: 'Retângulo alto' };
   var PADROES = { liso: 'Liso', listras: 'Listras em pé', horizontais: 'Listras deitadas', metade: 'Metade e metade',
                   faixa: 'Faixa diagonal', centro: 'Faixa no meio', cruz: 'Cruz', xadrez: 'Xadrez', quartos: 'Quartos',
-                  chevron: 'V no peito', aros: 'Aros' };
+                  chevron: 'V no peito', aros: 'Aros', diagonais: 'Duas diagonais', losangos: 'Losangos', raios: 'Raios', bolinhas: 'Bolinhas',
+                  barra: 'Barra embaixo', topo: 'Faixa em cima', ondas: 'Ondas' };
   var SIMBOLOS = { nenhum: 'Nenhum', estrela: 'Estrela', bola: 'Bola', coroa: 'Coroa', raio: 'Raio', montanha: 'Montanha',
-                   sol: 'Sol', onda: 'Onda', galo: 'Galo (silhueta)', chama: 'Chama' };
+                   sol: 'Sol', onda: 'Onda', galo: 'Galo (silhueta)', chama: 'Chama', escudoMini: 'Escudinho', asa: 'Asa', ancora: 'Âncora',
+                   trevo: 'Trevo', lua: 'Lua', castelo: 'Castelo', taca: 'Taça', diamante: 'Diamante', cruzSimb: 'Cruz' };
   var FONTES = { bloco: 'bold {t}px "Arial Black", "Segoe UI", system-ui, sans-serif',
                  serifa: 'bold {t}px Georgia, "Times New Roman", serif',
                  condensada: 'bold {t}px Impact, "Arial Narrow", "Roboto Condensed", sans-serif',
@@ -65,6 +68,12 @@
       case 'ingles': x.moveTo(12, 10); x.quadraticCurveTo(38, 20, 64, 10); x.quadraticCurveTo(90, 20, 116, 10); x.lineTo(116, 66);
         x.quadraticCurveTo(114, 106, 64, 124); x.quadraticCurveTo(14, 106, 12, 66); break;
       case 'bandeira': x.rect(6, 28, 116, 78); break;
+      case 'octogono': for (var o = 0; o < 8; o++) { var ao = Math.PI / 8 + o * Math.PI / 4; x[o ? 'lineTo' : 'moveTo'](64 + 58 * Math.cos(ao), 66 + 58 * Math.sin(ao)); } break;
+      case 'triangulo': x.moveTo(8, 12); x.lineTo(120, 12); x.lineTo(64, 124); break;
+      case 'gota': x.moveTo(64, 4); x.bezierCurveTo(92, 40, 112, 62, 112, 80); x.arc(64, 80, 48, 0, Math.PI); x.bezierCurveTo(16, 62, 36, 40, 64, 4); break;
+      case 'pontas': x.moveTo(10, 8); x.lineTo(38, 20); x.lineTo(64, 6); x.lineTo(90, 20); x.lineTo(118, 8); x.lineTo(116, 70); x.quadraticCurveTo(110, 106, 64, 124); x.quadraticCurveTo(18, 106, 12, 70); break;
+      case 'estrela': for (var q = 0; q < 10; q++) { var aq = -Math.PI / 2 + q * Math.PI / 5, rq = q % 2 ? 30 : 62; x[q ? 'lineTo' : 'moveTo'](64 + rq * Math.cos(aq), 70 + rq * Math.sin(aq)); } break;
+      case 'retangulo': if (x.roundRect) x.roundRect(22, 6, 84, 118, 10); else x.rect(22, 6, 84, 118); break;
       default: x.moveTo(14, 10); x.lineTo(114, 10); x.lineTo(114, 62); x.quadraticCurveTo(112, 104, 64, 122); x.quadraticCurveTo(16, 104, 14, 62);
     }
     x.closePath();
@@ -82,6 +91,13 @@
       case 'quartos': x.fillRect(64, 0, 64, 66); x.fillRect(0, 66, 64, 62); break;
       case 'chevron': x.beginPath(); x.moveTo(0, 30); x.lineTo(64, 78); x.lineTo(128, 30); x.lineTo(128, 52); x.lineTo(64, 100); x.lineTo(0, 52); x.closePath(); x.fill(); break;
       case 'aros': for (var k = 26; k < 128; k += 26) x.fillRect(0, k, 128, 10); break;
+      case 'diagonais': x.save(); x.translate(64, 66); x.rotate(-0.75); x.fillRect(-100, -24, 200, 12); x.fillRect(-100, 12, 200, 12); x.restore(); break;
+      case 'losangos': for (var li = 0; li < 5; li++) for (var lj = 0; lj < 5; lj++) { var lx = li * 32 + (lj % 2) * 16, ly = lj * 30; x.beginPath(); x.moveTo(lx, ly - 12); x.lineTo(lx + 10, ly); x.lineTo(lx, ly + 12); x.lineTo(lx - 10, ly); x.closePath(); x.fill(); } break;
+      case 'raios': x.save(); x.translate(64, 66); for (var ri = 0; ri < 16; ri += 2) { x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, 120, ri * Math.PI / 8, (ri + 1) * Math.PI / 8); x.closePath(); x.fill(); } x.restore(); break;
+      case 'bolinhas': for (var bi = 0; bi < 7; bi++) for (var bj = 0; bj < 7; bj++) { x.beginPath(); x.arc(bi * 20 + (bj % 2) * 10 + 4, bj * 20 + 6, 4.5, 0, Math.PI * 2); x.fill(); } break;
+      case 'barra': x.fillRect(0, 92, 128, 36); break;
+      case 'topo': x.fillRect(0, 0, 128, 40); break;
+      case 'ondas': x.lineWidth = 8; x.strokeStyle = cor; for (var wy = 20; wy < 128; wy += 28) { x.beginPath(); x.moveTo(0, wy); for (var wx = 0; wx <= 128; wx += 8) x.lineTo(wx, wy + Math.sin(wx / 128 * Math.PI * 4) * 6); x.stroke(); } break;
     }
   }
   function estrela(x, cx, cy, r, pontas) {
@@ -116,6 +132,20 @@
         x.lineWidth = r * 0.1; x.beginPath(); x.moveTo(cx - r * 0.1, cy + r * 0.6); x.lineTo(cx - r * 0.15, cy + r); x.moveTo(cx + r * 0.15, cy + r * 0.6); x.lineTo(cx + r * 0.2, cy + r); x.stroke(); break;
       case 'chama': x.beginPath(); x.moveTo(cx, cy + r); x.bezierCurveTo(cx - r, cy + r, cx - r * 0.8, cy - r * 0.2, cx - r * 0.1, cy - r);
         x.bezierCurveTo(cx - r * 0.1, cy - r * 0.3, cx + r * 0.4, cy - r * 0.4, cx + r * 0.35, cy - r * 0.8); x.bezierCurveTo(cx + r, cy - r * 0.1, cx + r * 0.9, cy + r, cx, cy + r); x.fill(); break;
+      case 'escudoMini': x.beginPath(); x.moveTo(cx - r * 0.8, cy - r * 0.9); x.lineTo(cx + r * 0.8, cy - r * 0.9); x.lineTo(cx + r * 0.8, cy); x.quadraticCurveTo(cx + r * 0.7, cy + r * 0.7, cx, cy + r); x.quadraticCurveTo(cx - r * 0.7, cy + r * 0.7, cx - r * 0.8, cy); x.closePath(); x.fill(); break;
+      case 'asa': for (var f = 0; f < 4; f++) { x.beginPath(); x.ellipse(cx - r * 0.2 + f * r * 0.18, cy - r * 0.1 + f * r * 0.22, r * (0.95 - f * 0.18), r * 0.16, -0.5, 0, Math.PI * 2); x.fill(); } break;
+      case 'ancora': x.lineWidth = r * 0.18; x.beginPath(); x.moveTo(cx, cy - r * 0.65); x.lineTo(cx, cy + r * 0.9); x.moveTo(cx - r * 0.4, cy - r * 0.35); x.lineTo(cx + r * 0.4, cy - r * 0.35); x.stroke();
+        x.beginPath(); x.arc(cx, cy - r * 0.8, r * 0.18, 0, Math.PI * 2); x.stroke(); x.beginPath(); x.arc(cx, cy + r * 0.2, r * 0.75, 0.2, Math.PI - 0.2); x.stroke(); break;
+      case 'trevo': [[0, -0.42], [-0.42, 0.05], [0.42, 0.05]].forEach(function (pp) { x.beginPath(); x.arc(cx + pp[0] * r, cy + pp[1] * r, r * 0.4, 0, Math.PI * 2); x.fill(); });
+        x.lineWidth = r * 0.14; x.beginPath(); x.moveTo(cx, cy + r * 0.1); x.quadraticCurveTo(cx + r * 0.1, cy + r * 0.7, cx + r * 0.3, cy + r); x.stroke(); break;
+      case 'lua': x.beginPath(); x.arc(cx, cy, r * 0.85, 0, Math.PI * 2); x.fill(); x.fillStyle = fundo; x.beginPath(); x.arc(cx + r * 0.4, cy - r * 0.2, r * 0.7, 0, Math.PI * 2); x.fill(); break;
+      case 'castelo': x.beginPath(); x.moveTo(cx - r * 0.9, cy + r * 0.9); x.lineTo(cx - r * 0.9, cy - r * 0.7); [-0.9, -0.5, -0.1, 0.3, 0.7].forEach(function (k, i) { x.lineTo(cx + k * r, cy - r * (i % 2 ? 0.45 : 0.7)); x.lineTo(cx + (k + 0.4) * r, cy - r * (i % 2 ? 0.45 : 0.7)); });
+        x.lineTo(cx + r * 0.9, cy + r * 0.9); x.closePath(); x.fill(); x.fillStyle = fundo; x.beginPath(); x.arc(cx, cy + r * 0.55, r * 0.28, Math.PI, 0); x.lineTo(cx + r * 0.28, cy + r * 0.9); x.lineTo(cx - r * 0.28, cy + r * 0.9); x.closePath(); x.fill(); break;
+      case 'taca': x.beginPath(); x.moveTo(cx - r * 0.6, cy - r * 0.85); x.lineTo(cx + r * 0.6, cy - r * 0.85); x.quadraticCurveTo(cx + r * 0.6, cy + r * 0.1, cx + r * 0.1, cy + r * 0.25); x.lineTo(cx + r * 0.1, cy + r * 0.6);
+        x.lineTo(cx + r * 0.45, cy + r * 0.9); x.lineTo(cx - r * 0.45, cy + r * 0.9); x.lineTo(cx - r * 0.1, cy + r * 0.6); x.lineTo(cx - r * 0.1, cy + r * 0.25); x.quadraticCurveTo(cx - r * 0.6, cy + r * 0.1, cx - r * 0.6, cy - r * 0.85); x.fill();
+        x.lineWidth = r * 0.12; x.beginPath(); x.arc(cx - r * 0.65, cy - r * 0.45, r * 0.28, Math.PI * 0.5, Math.PI * 1.5); x.stroke(); x.beginPath(); x.arc(cx + r * 0.65, cy - r * 0.45, r * 0.28, -Math.PI * 0.5, Math.PI * 0.5); x.stroke(); break;
+      case 'diamante': x.beginPath(); x.moveTo(cx - r * 0.85, cy - r * 0.3); x.lineTo(cx - r * 0.45, cy - r * 0.8); x.lineTo(cx + r * 0.45, cy - r * 0.8); x.lineTo(cx + r * 0.85, cy - r * 0.3); x.lineTo(cx, cy + r * 0.9); x.closePath(); x.fill(); break;
+      case 'cruzSimb': x.fillRect(cx - r * 0.2, cy - r * 0.9, r * 0.4, r * 1.8); x.fillRect(cx - r * 0.75, cy - r * 0.45, r * 1.5, r * 0.4); break;
     }
     x.restore();
   }

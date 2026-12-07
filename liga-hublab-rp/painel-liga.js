@@ -1091,7 +1091,30 @@
       var mapa = h('canvas', { width: 700, height: 540, class: 'mapa-estadio', role: 'img', 'aria-label': 'Desenho do estádio visto de cima' });
       var descMapa = h('p', { class: 'dica', 'aria-live': 'polite' });
       function estRasc() { return Object.assign({}, e, { pecas: rasc.pecas, cantos: rasc.cantos, corAssento: c1.value, corAssento2: c2.value }); }
+      // ver de cima (2D) ou o estádio de verdade em 3D, o mesmo do jogo
+      var modoVer = '2d', previa3d = null, cv3d = h('canvas', { class: 'mapa-estadio mapa-3d', tabindex: '0', role: 'img', 'aria-label': 'Estádio em 3D. Arraste pra girar, roda ou pinça pra aproximar, setas também giram.', hidden: true });
+      var aviso3d = h('p', { class: 'dica', 'aria-live': 'polite' });
+      var bt2d = h('button', { type: 'button', 'aria-pressed': 'true', onclick: function () { verEm('2d'); } }, 'Ver de cima (2D)');
+      var bt3d = h('button', { type: 'button', 'aria-pressed': 'false', onclick: function () { verEm('3d'); } }, 'Ver em 3D');
+      var tempo3d = 0;
+      function atualizar3d() {
+        if (modoVer !== '3d' || !previa3d) return;
+        clearTimeout(tempo3d);
+        tempo3d = setTimeout(function () { try { previa3d.mostrar(Object.assign(estRasc(), { mosaico: mos.value, bandeiras: +band.value }), { primaria: c.cores.primaria, secundaria: c.cores.secundaria, sigla: c.sigla }); } catch (er) { aviso3d.textContent = 'Não deu pra montar o 3D agora.'; } }, 120);
+      }
+      function verEm(modo) {
+        modoVer = modo; bt2d.setAttribute('aria-pressed', String(modo === '2d')); bt3d.setAttribute('aria-pressed', String(modo === '3d'));
+        mapa.hidden = modo !== '2d'; cv3d.hidden = modo !== '3d';
+        if (modo === '3d') {
+          if (!window.LigaEstadio3D) { aviso3d.textContent = 'O 3D não carregou. Confira a internet.'; return; }
+          aviso3d.textContent = previa3d ? '' : 'Carregando o estádio em 3D...';
+          previa3d = previa3d || new window.LigaEstadio3D.Previa(cv3d);
+          previa3d.abrir(Object.assign(estRasc(), { mosaico: mos.value, bandeiras: +band.value }), { primaria: c.cores.primaria, secundaria: c.cores.secundaria, sigla: c.sigla })
+            .then(function () { aviso3d.textContent = 'Arraste pra girar. Roda do mouse ou pinça aproxima.'; cv3d.focus(); }, function () { verEm('2d'); aviso3d.textContent = 'Seu aparelho não abriu o 3D (ou está sem internet). Fica o desenho de cima.'; });
+        } else aviso3d.textContent = '';
+      }
       function desenharMapa() {
+        atualizar3d();
         try { EP.desenharMapa(mapa.getContext('2d'), mapa.width, mapa.height, estRasc(), { destaque: parte === 'cantos' ? null : parte }); } catch (er) { /* sem canvas */ }
         var nomes = {}; EP.FORMAS.forEach(function (f) { nomes[f.id] = f.nome; }); var nc = {}; EP.CANTOS.forEach(function (f) { nc[f.id] = f.nome; });
         descMapa.textContent = EP.LADOS.map(function (l) { return l.charAt(0).toUpperCase() + l.slice(1) + ': ' + nomes[rasc.pecas[l]] + ' (nível ' + (e[l] | 0) + ')'; }).join('. ') +
@@ -1130,10 +1153,11 @@
         abas.appendChild(h('button', { type: 'button', 'data-parte': l, onclick: function () { parte = l; mostrar(); desenharMapa(); } }, l === 'cantos' ? 'Cantos' : l.charAt(0).toUpperCase() + l.slice(1)));
       });
       [c1, c2].forEach(function (x) { x.addEventListener('change', function () { desenharMapa(); mostrar(); }); });
+      [mos, band].forEach(function (x) { x.addEventListener('change', atualizar3d); });
       mostrar(); desenharMapa();
       m.appendChild(cartao('Montar o estádio por peças (de graça)',
         h('p', { class: 'dica' }, 'Escolha o formato de cada arquibancada e dos cantos, que vão se encaixando no desenho. O nível de cada lado (obras) dá o tamanho; o formato muda o desenho, em todo nível.'),
-        h('div', { class: 'previa-fixa' }, mapa), descMapa, abas, area,
+        h('div', { class: 'previa-fixa' }, h('div', { class: 'abas-estadio', role: 'group', 'aria-label': 'Como ver o estádio' }, bt2d, bt3d), mapa, cv3d, aviso3d), descMapa, abas, area,
         h('div', { class: 'botoes' }, botao('Salvar estádio', salvarTudo, 'principal'))));
     }
     m.appendChild(cartao('Deixar com a cara do time (de graça)',
@@ -1157,13 +1181,16 @@
     var miniCamisa = function (cor1, cor2) { return function (ctx, w, hh, id) { A.miniaturaCamisa(ctx, w, hh, id, cor1().value, cor2().value); }; };
     var mod = escolhaVisual(A.MODELOS, u.modelo || 'lisa', A.NOMES_MODELOS, miniCamisa(function () { return p1; }, function () { return p2; }), 'Modelo da camisa');
     var pat = entrada('text', u.patrocinio || '', { maxlength: 20, placeholder: 'patrocínio' });
+    var gol = selecao([['redonda', 'Redonda'], ['v', 'Em V']], u.gola || 'redonda');
+    var mgt = selecao([['curta', 'Curta'], ['longa', 'Comprida']], u.mangaTipo || 'curta');
+    var cn = corVisual(u.numero || (A.claro && A.claro(c.cores.primaria) ? '#111111' : '#ffffff'));
     var rs = idt.reserva || {}, r1 = corVisual(rs.primaria || c.cores.secundaria), r2 = corVisual(rs.secundaria || c.cores.primaria);
     var rmod = escolhaVisual(A.MODELOS, rs.modelo || 'lisa', A.NOMES_MODELOS, miniCamisa(function () { return r1; }, function () { return r2; }), 'Modelo da camisa reserva', 52);
-    function opU() { return { primaria: p1.value, secundaria: p2.value, modelo: mod.value, calcao: ca.value, meiao: me.value, goleiro: gk.value, detalhe: dt.value, patrocinio: pat.value, sigla: c.sigla, numero: 10, escudo: escudoFn, reserva: { modelo: rmod.value, primaria: r1.value, secundaria: r2.value } }; }
+    function opU() { return { primaria: p1.value, secundaria: p2.value, modelo: mod.value, calcao: ca.value, meiao: me.value, goleiro: gk.value, detalhe: dt.value, patrocinio: pat.value, sigla: c.sigla, numero: 10, escudo: escudoFn, gola: gol.value, mangaTipo: mgt.value, corNumero: cn.value, reserva: { modelo: rmod.value, primaria: r1.value, secundaria: r2.value } }; }
     function previaU() { var o = opU(); A.desenharUniforme(cvU.getContext('2d'), cvU.width, cvU.height, o); cvU.setAttribute('aria-label', A.descreverUniforme(o)); }
     [p1, p2].forEach(function (x) { x.addEventListener('change', function () { mod.redesenhar(); }); });
     [r1, r2].forEach(function (x) { x.addEventListener('change', function () { rmod.redesenhar(); }); });
-    [mod, ca, me, gk, dt, pat, rmod, r1, r2, p1, p2].forEach(function (x) { x.addEventListener('input', previaU); x.addEventListener('change', previaU); });
+    [mod, ca, me, gk, dt, pat, gol, mgt, cn, rmod, r1, r2, p1, p2].forEach(function (x) { x.addEventListener('input', previaU); x.addEventListener('change', previaU); });
     var salvarCores = botao('Salvar nome e cores', function () { acao(G.editarClube(liga, c.sigla, { nome: nome.value, cores: { primaria: p1.value, secundaria: p2.value }, insta: insta.value }), 'Clube salvo.'); }, 'principal');
     m.replaceChild(cartao('Nome, cores e Instagram',
       h('div', { class: 'campos' }, campo('Nome do time', nome), campo('@ do Instagram (só o nome, nada é postado)', insta)),
@@ -1172,11 +1199,12 @@
     m.appendChild(cartao('Uniforme', h('div', { class: 'dois' }, h('div', {},
       h('h3', {}, 'Modelo da camisa'), mod,
       h('div', { class: 'campos' }, campo('Detalhe e gola', dt), campo('Calção', ca), campo('Meião', me), campo('Goleiro', gk), campo('Patrocínio', pat)),
+      h('div', { class: 'campos' }, campo('Gola', gol), campo('Manga', mgt), campo('Cor do número', cn)),
       h('details', { class: 'dobra-reserva' }, h('summary', {}, 'Uniforme reserva'), rmod, h('div', { class: 'campos' }, campo('Cor 1', r1), campo('Cor 2', r2))),
       h('div', { class: 'botoes' }, botao('Salvar uniforme', function () {
         var o = opU();
         G.editarClube(liga, c.sigla, { cores: { primaria: o.primaria, secundaria: o.secundaria } });
-        acao(G.editarIdentidade(liga, c.sigla, { uniforme: { modelo: o.modelo, calcao: o.calcao, meiao: o.meiao, goleiro: o.goleiro, detalhe: o.detalhe, patrocinio: o.patrocinio, reserva: o.reserva } }), 'Uniforme salvo. O jogo 3D usa ele.');
+        acao(G.editarIdentidade(liga, c.sigla, { uniforme: { modelo: o.modelo, calcao: o.calcao, meiao: o.meiao, goleiro: o.goleiro, detalhe: o.detalhe, patrocinio: o.patrocinio, gola: o.gola, mangaTipo: o.mangaTipo, numero: o.corNumero, reserva: o.reserva } }), 'Uniforme salvo. O jogo 3D usa ele.');
       }, 'principal'), botao('Baixar imagem', function () { A.baixarPNG(cvU, 'uniforme-' + c.sigla); }))), h('div', { class: 'previa-fixa' }, cvU))));
     // bandeira
     var b = idt.bandeira || {}, cvB = h('canvas', { width: 480, height: 320, class: 'previa', role: 'img' });

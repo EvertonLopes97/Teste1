@@ -11,6 +11,18 @@
 })(typeof window !== 'undefined' ? window : null, function () {
   'use strict';
 
+  // padrão desenhado por uma regra: na prévia, a caixa vira uma grade (x de -0,3 a 0,3; y de 1,5 em cima a 1,0 embaixo)
+  function fr(v) { return v - Math.floor(v); }
+  function cl(v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
+  function regra(id, nome, f, g) {
+    return { id: id, nome: nome, glsl: g, d2: function (x, X, Y, L, A) {
+      var n = Math.max(32, Math.min(150, Math.round(Math.max(L, A) / 1.4))), w = L / n, h = A / n;
+      for (var i = 0; i < n; i++) for (var j = 0; j < n; j++) {
+        if (f(-0.3 + 0.6 * (i + 0.5) / n, 1.5 - 0.5 * (j + 0.5) / n)) x.fillRect(X + i * w, Y + j * h, w + 0.6, h + 0.6);
+      }
+    } };
+  }
+
   // cada padrão: nome, desenho 2D (dentro de uma caixa x, y, l, a, já recortada) e a regra da pintura 3D
   // (no 3D, p é a posição no corpo em metros: p.x = lado, de -0,3 a 0,3 no tronco; p.y = altura, tronco de 1,0 a 1,5)
   var PADROES = [
@@ -52,7 +64,39 @@
     { id: 'cruz', nome: 'Cruz', d2: function (x, X, Y, L, A) { x.fillRect(X + L * 0.42, Y, L * 0.16, A); x.fillRect(X, Y + A * 0.3, L, A * 0.14); },
       glsl: 'if (abs(p.x) < 0.06 || (p.y > 1.26 && p.y < 1.33)) c = uC2;' },
     { id: 'diagonalDupla', nome: 'Duas faixas', d2: function (x, X, Y, L, A) { x.save(); x.translate(X + L / 2, Y + A / 2); x.rotate(-0.55); x.fillRect(-L, -A * 0.16, L * 2, A * 0.07); x.fillRect(-L, A * 0.06, L * 2, A * 0.07); x.restore(); },
-      glsl: 'float dd = p.x + (p.y - 1.22) * 0.9; if (abs(dd - 0.06) < 0.03 || abs(dd + 0.06) < 0.03) c = uC2;' }
+      glsl: 'float dd = p.x + (p.y - 1.22) * 0.9; if (abs(dd - 0.06) < 0.03 || abs(dd + 0.06) < 0.03) c = uC2;' },
+    // padrões novos: a mesma regra em JS (prévia 2D) e em GLSL (3D), pra o desenho bater nos dois
+    regra('losangos', 'Losangos', function (x, y) { return Math.abs(fr((x + 2) * 4) - 0.5) + Math.abs(fr(y * 5) - 0.5) < 0.3; },
+      'if (abs(fract((p.x + 2.0) * 4.0) - 0.5) + abs(fract(p.y * 5.0) - 0.5) < 0.3) c = uC2;'),
+    regra('bolinhas', 'Bolinhas', function (x, y) { var a = fr((x + 2) * 10) - 0.5, b = fr(y * 10) - 0.5; return a * a + b * b < 0.0625; },
+      'vec2 bq = vec2(fract((p.x + 2.0) * 10.0) - 0.5, fract(p.y * 10.0) - 0.5); if (dot(bq, bq) < 0.0625) c = uC2;'),
+    regra('zigueZague', 'Zigue-zague', function (x, y) { return fr(y * 5 + Math.abs(fr((x + 2) * 6) - 0.5) * 0.8) < 0.3; },
+      'if (fract(p.y * 5.0 + abs(fract((p.x + 2.0) * 6.0) - 0.5) * 0.8) < 0.3) c = uC2;'),
+    regra('chevrons', 'Setas', function (x, y) { return fr(y * 5 + Math.abs(x) * 4) < 0.3; },
+      'if (fract(p.y * 5.0 + abs(p.x) * 4.0) < 0.3) c = uC2;'),
+    regra('faixaDupla', 'Duas faixas no peito', function (x, y) { return (y > 1.22 && y < 1.26) || (y > 1.3 && y < 1.34); },
+      'if ((p.y > 1.22 && p.y < 1.26) || (p.y > 1.3 && p.y < 1.34)) c = uC2;'),
+    regra('duasVerticais', 'Duas faixas em pé', function (x) { return Math.abs(Math.abs(x) - 0.09) < 0.03; },
+      'if (abs(abs(p.x) - 0.09) < 0.03) c = uC2;'),
+    regra('faixaInvertida', 'Faixa invertida', function (x, y) { return Math.abs(x - (y - 1.22) * 0.9) < 0.055; },
+      'if (abs(p.x - (p.y - 1.22) * 0.9) < 0.055) c = uC2;'),
+    regra('ondas', 'Ondas', function (x, y) { return fr(y * 7 + Math.sin((x + 2) * 20) * 0.12) < 0.38; },
+      'if (fract(p.y * 7.0 + sin((p.x + 2.0) * 20.0) * 0.12) < 0.38) c = uC2;'),
+    regra('camuflado', 'Camuflado', function (x, y) { return Math.sin(x * 23 + Math.sin(y * 17) * 2) + Math.sin(y * 19 + x * 7) * 0.8 > 0.6; },
+      'if (sin(p.x * 23.0 + sin(p.y * 17.0) * 2.0) + sin(p.y * 19.0 + p.x * 7.0) * 0.8 > 0.6) c = uC2;'),
+    regra('pixel', 'Pixels', function (x, y) { return (Math.floor((x + 2) * 25) * 7 + Math.floor(y * 25) * 13) % 5 < 1.5; },
+      'if (mod(floor((p.x + 2.0) * 25.0) * 7.0 + floor(p.y * 25.0) * 13.0, 5.0) < 1.5) c = uC2;'),
+    regra('barra', 'Barra embaixo', function (x, y) { return y < 1.12; }, 'if (p.y < 1.12) c = uC2;'),
+    regra('metadeCima', 'Metade de cima', function (x, y) { return y > 1.25; }, 'if (p.y > 1.25) c = uC2;'),
+    regra('listrasSomem', 'Listras que somem', function (x, y) { return fr((x + 2) * 9) < 0.42 * cl((y - 1) / 0.5); },
+      'if (fract((p.x + 2.0) * 9.0) < 0.42 * clamp((p.y - 1.0) / 0.5, 0.0, 1.0)) c = uC2;'),
+    regra('xadrezGrande', 'Xadrez grande', function (x, y) { return (Math.floor((x + 2) * 5) + Math.floor(y * 5)) % 2 > 0.5; },
+      'if (mod(floor((p.x + 2.0) * 5.0) + floor(p.y * 5.0), 2.0) > 0.5) c = uC2;'),
+    regra('raios', 'Raios de sol', function (x, y) { return fr(Math.atan2(y - 1.38, x) * 12 / 6.2832 + 2) < 0.5; },
+      'if (fract(atan(p.y - 1.38, p.x) * 12.0 / 6.2832 + 2.0) < 0.5) c = uC2;'),
+    regra('tresListras', 'Três listras no peito', function (x, y) { return Math.abs(x) < 0.18 && y > 1.15 && fr(x * 10 + 2) < 0.5; },
+      'if (abs(p.x) < 0.18 && p.y > 1.15 && fract(p.x * 10.0 + 2.0) < 0.5) c = uC2;'),
+    regra('lateralLarga', 'Lados de outra cor', function (x) { return Math.abs(x) > 0.15; }, 'if (abs(p.x) > 0.15) c = uC2;')
   ];
   var POR_ID = {}; PADROES.forEach(function (p) { POR_ID[p.id] = p; });
 

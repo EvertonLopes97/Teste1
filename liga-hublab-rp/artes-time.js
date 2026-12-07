@@ -74,7 +74,9 @@
       ctx.restore();
     } else if (estilo === 'diagonal') {
       ctx.fillStyle = c1; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(W * 0.72, 0); ctx.lineTo(W * 0.38, H); ctx.lineTo(0, H); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = d; ctx.beginPath(); ctx.moveTo(W * 0.72, 0); ctx.lineTo(W * 0.8, 0); ctx.lineTo(W * 0.46, H); ctx.lineTo(W * 0.38, H); ctx.closePath(); ctx.fill();
+      // detalhe na cor de destaque só nas bordas (canto de baixo e a lateral), pra nunca passar por cima de texto
+      ctx.fillStyle = d; ctx.beginPath(); ctx.moveTo(W, H * 0.8); ctx.lineTo(W, H); ctx.lineTo(W * 0.84, H); ctx.closePath(); ctx.fill();
+      ctx.fillRect(W - 18, 0, 18, H * 0.78); ctx.fillRect(0, 0, 18, H * 0.3);
       ctx.save(); ctx.globalAlpha = 0.12; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3;
       for (var k = -6; k < 14; k++) { ctx.beginPath(); ctx.moveTo(k * 90, 0); ctx.lineTo(k * 90 - H * 0.34, H); ctx.stroke(); }
       ctx.restore();
@@ -101,8 +103,17 @@
       ctx.restore();
     }
   }
+  // degradê metálico (estilo cartaz de luta) pra números e títulos grandes
+  function metal(ctx, base, y0, y1) {
+    if (!ctx.createLinearGradient) return base;
+    var g = ctx.createLinearGradient(0, y0, 0, y1);
+    g.addColorStop(0, misturar(base, '#ffffff', 0.65)); g.addColorStop(0.45, base); g.addColorStop(0.55, misturar(base, '#000000', 0.3)); g.addColorStop(1, misturar(base, '#ffffff', 0.25));
+    return g;
+  }
   function corTexto(estilo) { return estilo === 'claro' ? '#0f172a' : '#ffffff'; }
   function corOuro(estilo, d) { return estilo === 'ouro' ? '#facc15' : d; }
+  // texto de destaque que fica no fundo claro: se a cor de destaque for clara demais, escurece pra dar leitura
+  function legivel(estilo, d, c1) { return estilo === 'claro' && luz(d) > 0.6 ? (luz(c1) < 0.5 ? c1 : '#334155') : d; }
 
   // ---------- o jogador ----------
   // img: canvas ou imagem (recortada ou não). recortada: sem fundo -> desenha solto com brilho; senão num quadro
@@ -140,15 +151,16 @@
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     caber(ctx, String(c.nome || '').toUpperCase(), W - 340, 64, '900', 30);
     textoContorno(ctx, String(c.nome || '').toUpperCase(), 245, y + t * 0.42, corTexto(estilo));
-    ctx.font = fonte('700', 32); ctx.fillStyle = corOuro(estilo, d);
+    ctx.font = fonte('700', 32); ctx.fillStyle = legivel(estilo, corOuro(estilo, d), cor(((op.clube || {}).cores || {}).primaria, '#334155'));
     ctx.fillText((op.liga || 'LIGA HUBLAB RP').toUpperCase(), 248, y + t * 0.8);
   }
+  function yRodape(H, estilo) { return estilo === 'ouro' || estilo === 'neon' ? H - 76 : H - 44; }
   function rodape(ctx, W, H, op, estilo) {
     ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.font = fonte('600', 30);
     ctx.fillStyle = estilo === 'claro' ? 'rgba(255,255,255,0.85)' : 'rgba(255,255,255,0.7)';
     var t = op.liga || 'Liga HubLab RP';
     var ig = op.insta || (op.clube && op.clube.insta) || '';
-    ctx.fillText(t + (ig ? '  •  @' + String(ig).replace(/^@/, '') : ''), W / 2, H - 44);
+    ctx.fillText(t + (ig ? '  •  @' + String(ig).replace(/^@/, '') : ''), W / 2, yRodape(H, estilo)); // dentro da moldura, sem cruzar a linha
   }
   function camisaNumero(ctx, x, y, l, numero, c, estiloModelo) {
     var c1 = cor(c.primaria, '#1d4ed8'), c2 = cor(c.secundaria, '#ffffff');
@@ -180,8 +192,8 @@
     figura(ctx, j.img, (W - larg) / 2 + (j.recortada ? W * 0.08 : 0), top, j.recortada ? larg : larg * 0.84, alt, { recortada: !!j.recortada, brilho: d, chao: est === 'claro' ? rgba(c1, 0.9) : 'rgba(0,0,0,0.9)' });
     // número grande ao lado
     if (j.numero != null && j.numero !== '') {
-      ctx.save(); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.font = fonte('900', 260);
-      textoContorno(ctx, String(j.numero), 56, top + alt * 0.62, rgba(ouro, 0.95), 'rgba(0,0,0,0.5)', 10);
+      ctx.save(); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.font = fonte('900', 200);
+      textoContorno(ctx, String(j.numero), 56, yT - 70, metal(ctx, ouro, yT - 250, yT - 70), 'rgba(0,0,0,0.55)', 10);
       ctx.restore();
     }
     if (est !== 'claro') { var sb = ctx.createLinearGradient(0, yT - 60, 0, H); sb.addColorStop(0, 'rgba(0,0,0,0)'); sb.addColorStop(0.3, 'rgba(0,0,0,0.65)'); sb.addColorStop(1, 'rgba(0,0,0,0.85)'); ctx.fillStyle = sb; ctx.fillRect(0, yT - 60, W, H - yT + 60); }
@@ -201,7 +213,7 @@
     if (linha) ctx.fillText(linha, W / 2, yT + alturaFaixa + 140);
     var sub = op.texto || (op.vindoDe ? 'Chega do ' + op.vindoDe + ' pra vestir a nossa camisa' : 'Bem-vindo ao ' + ((op.clube && op.clube.nome) || 'time'));
     ctx.font = fonte('500', 34); ctx.fillStyle = 'rgba(255,255,255,0.9)';
-    if (yT + alturaFaixa + 200 < H - 70) ctx.fillText(sub.slice(0, 70), W / 2, yT + alturaFaixa + 200);
+    if (yT + alturaFaixa + 200 < yRodape(H, est) - 48) ctx.fillText(sub.slice(0, 70), W / 2, yT + alturaFaixa + 200);
     rodape(ctx, W, H, op, est);
     ctx.restore();
   }
@@ -218,7 +230,7 @@
     caber(ctx, tit, W * 0.9, 150, '900', 60);
     ctx.save(); ctx.shadowColor = d; ctx.shadowBlur = est === 'neon' ? 40 : 0;
     textoContorno(ctx, tit, W / 2, 300, est === 'claro' ? c1 : '#ffffff', est === 'claro' ? null : rgba(d, 0.9), 6); ctx.restore();
-    var top = 380, alt = H - 380 - (op.jogo && op.jogo.adversario ? 470 : 360);
+    var top = 380, alt = H - 380 - (op.jogo && op.jogo.adversario ? 540 : 360);
     figura(ctx, j.img, W * 0.12, top, W * 0.76, alt, { recortada: !!j.recortada, brilho: d, chao: est === 'claro' ? rgba(c1, 0.9) : 'rgba(0,0,0,0.9)' });
     // placa com número e nome
     var yP = top + alt + 20;
@@ -235,11 +247,15 @@
     var yJ = yP + 220;
     if (jg.adversario && yJ < H - 90) {
       ctx.textAlign = 'center'; ctx.font = fonte('800', 44); ctx.fillStyle = est === 'claro' ? '#ffffff' : '#ffffff';
-      var linhaJogo = 'x ' + String(jg.adversario).toUpperCase();
-      if (op.escudoAdv) { escudoEm(ctx, { escudo: op.escudoAdv }, W / 2 - 40, yJ - 10, 80); yJ += 90; }
-      caber(ctx, linhaJogo, W * 0.86, 52, '800', 28); ctx.fillText(linhaJogo, W / 2, yJ + 10);
+      var linhaJogo = String((op.clube && op.clube.sigla) || '').toUpperCase() + '  x  ' + String(jg.adversario).toUpperCase();
+      // confronto: o nosso escudo, o X e o do adversário, lado a lado (nada por cima de nada)
+      escudoEm(ctx, op, W / 2 - 150, yJ - 30, 90);
+      ctx.font = fonte('900', 60); textoContorno(ctx, 'X', W / 2, yJ + 15, ouro, 'rgba(0,0,0,0.5)', 6);
+      if (op.escudoAdv) escudoEm(ctx, { escudo: op.escudoAdv }, W / 2 + 60, yJ - 30, 90);
+      yJ += 90; ctx.fillStyle = '#ffffff';
+      caber(ctx, linhaJogo, W * 0.86, 48, '800', 28); ctx.fillText(linhaJogo, W / 2, yJ + 10);
       var quando = [jg.data, jg.hora, jg.local].filter(Boolean).join('  •  ');
-      if (quando && yJ + 64 < H - 80) { ctx.font = fonte('600', 34); ctx.fillStyle = ouro; ctx.fillText(quando.slice(0, 60), W / 2, yJ + 64); }
+      if (quando && yJ + 64 < yRodape(H, est) - 44) { ctx.font = fonte('600', 34); ctx.fillStyle = ouro; ctx.fillText(quando.slice(0, 60), W / 2, yJ + 64); }
     } else if (op.texto && yJ < H - 90) {
       ctx.textAlign = 'center'; ctx.font = fonte('600', 38); ctx.fillStyle = '#ffffff'; ctx.fillText(String(op.texto).slice(0, 60), W / 2, yJ + 10);
     }
@@ -261,7 +277,7 @@
     caber(ctx, tit, W * 0.8, 92, '900', 40); textoContorno(ctx, tit, W / 2, 262, est === 'claro' ? c1 : '#ffffff', est === 'claro' ? null : 'rgba(0,0,0,0.4)', 6);
     var jg = op.jogo || {}, sub = [jg.adversario ? 'x ' + String(jg.adversario).toUpperCase() : '', jg.data, jg.hora].filter(Boolean).join('  •  ');
     if (op.formacao) sub = (sub ? sub + '  •  ' : '') + op.formacao;
-    if (sub) { ctx.font = fonte('700', 34); ctx.fillStyle = ouro; ctx.fillText(sub.slice(0, 64), W / 2, 330); }
+    if (sub) { ctx.font = fonte('700', 34); ctx.fillStyle = legivel(est, ouro, c1); ctx.fillText(sub.slice(0, 64), W / 2, 330); }
     // campo visto de cima, com o ataque pra cima
     var reservas = (op.reservas || []).slice(0, 12), temRes = reservas.length > 0 || op.treinador;
     var cx = 70, cy = 370, cw = W - 140, ch = H - cy - (temRes ? 260 : 120);

@@ -36,6 +36,9 @@
     if (raiz.addEventListener) raiz.addEventListener('boneco-pronto', function () {
       if (eu.info && eu.grupo && eu.jog.length && !eu.jog[0].animado && bonecoGLB()) {
         for (var i = 0; i < eu.jog.length; i++) eu.trocarBoneco(i);
+        // o trio de arbitragem também ganha o corpo novo
+        var O = eu.oficiais;
+        if (O && !O.modelo) { eu.grupo.remove(O.juiz.g); O.ass.forEach(function (a) { eu.grupo.remove(a.g); }); eu.arbitragem(eu.grupo, eu.info); }
         eu.atualizarArtes();
       }
     });
@@ -605,7 +608,8 @@
 
   Visao3D.prototype.montarBoneco = function (g, Tm, t, j, goleiro, V, hc) {
     var BG = bonecoGLB();
-    if (BG) { try { return this.montarBonecoModelo(g, Tm, t, j, goleiro, V, hc, BG); } catch (e) { if (raiz.console) console.warn('boneco animado falhou, usando o simples', e); } }
+    if (BG && BG.tipo === 'atleta' && this.montarAtleta) { try { return this.montarAtleta(g, Tm, t, j, goleiro, V, hc, BG); } catch (e) { if (raiz.console) console.warn('atleta 3D falhou, usando o simples', e); } }
+    else if (BG) { try { return this.montarBonecoModelo(g, Tm, t, j, goleiro, V, hc, BG); } catch (e) { if (raiz.console) console.warn('boneco animado falhou, usando o simples', e); } }
     var T = this.T, G = this.geo;
     var v = j.visual || (V ? V.gerarVisual(j.nome, j.pos) : {});
     var cor = V ? V.cores(v) : { pele: '#c18a5e', cabelo: '#141110', chuteira: '#121212' };
@@ -823,16 +827,23 @@
     osso.quaternion.premultiply(_q2.setFromAxisAngle(_v, ang));
   }
   // toca uma animação de uma vez só (pulo, cabeceio) por cima da corrida
-  Visao3D.prototype.tocarUmaVez = function (J, nome) {
+  Visao3D.prototype.tocarUmaVez = function (J, nome, depois, peso) {
     var a = J.A && J.A[nome]; if (!a || J.especial) return;
     a.reset(); a.setEffectiveWeight(1); a.fadeIn(0.12); a.play();
-    J.especial = { a: a, fim: a.getClip().duration * 0.92 };
+    J.especial = { a: a, fim: a.getClip().duration * 0.92, depois: depois || null, peso: peso };
   };
   // lê o que aconteceu entre dois quadros do simulador e dispara chute, cabeceio e mergulho
   Visao3D.prototype.lances = function (fA, fB, MW) {
     var n = this.info.n, donoA = fA[4], donoB = fB[4];
     var bvx = (fB[1] - fA[1]) * 10, bvy = (fB[2] - fA[2]) * 10, vb = Math.sqrt(bvx * bvx + bvy * bvy), bz = fB[3];
-    if (donoA >= 0 && donoA !== donoB && vb > 5) { var Jc = this.jog[donoA]; if (Jc && Jc.animado && !Jc.mergulho) Jc.chute = 0.38; }
+    if (donoA >= 0 && donoA !== donoB && vb > 5) { var Jc = this.jog[donoA]; if (Jc && Jc.animado && !Jc.mergulho) Jc.chute = Jc.atleta ? 0.42 : 0.38; }
+    // roubada de bola na dividida: quem tomou às vezes vai de carrinho, quem perdeu leva a trombada
+    if (donoA >= 0 && donoB >= 0 && donoA !== donoB && (donoA < n) !== (donoB < n) && vb < 9) {
+      var Jt = this.jog[donoB], Jp = this.jog[donoA], ka = 5 + donoA * 2, kb = 5 + donoB * 2;
+      var dd2 = Math.sqrt(Math.pow(fB[ka] - fB[kb], 2) + Math.pow(fB[ka + 1] - fB[kb + 1], 2));
+      if (Jt && Jt.atleta && dd2 < 1.8 && !Jt.especial && !Jt.goleiro && Math.random() < 0.3) this.tocarUmaVez(Jt, 'carrinho', null, 0);
+      if (Jp && Jp.atleta && dd2 < 1.3 && !Jp.especial && Math.random() < 0.5) this.tocarUmaVez(Jp, 'trombada', null, 0.3);
+    }
     for (var i = 0; i < n * 2; i++) {
       var J = this.jog[i]; if (!J || !J.animado) continue;
       J.esperaPulo = Math.max(0, J.esperaPulo - 0.1);
@@ -990,7 +1001,8 @@
         if (J.cartao.material.map) J.cartao.material.map.dispose();
         J.cartao.material.map = this.texturaCanvas(a.cartao); J.cartao.material.needsUpdate = true;
         if (J.mRosto.map) J.mRosto.map.dispose();
-        if (J.animado) { J.rosto.visible = !!a.img; if (a.img) { J.mRosto.map = this.texturaCanvas(rostoCanvas3D({ nome: j.nome, visual: J.visual }, this.info.times[t].cores, a.img, V)); J.mRosto.needsUpdate = true; } }
+        if (J.atleta) J.definirFoto(a.img || null);
+        else if (J.animado) { J.rosto.visible = !!a.img; if (a.img) { J.mRosto.map = this.texturaCanvas(rostoCanvas3D({ nome: j.nome, visual: J.visual }, this.info.times[t].cores, a.img, V)); J.mRosto.needsUpdate = true; } }
         else if (V || a.img) { J.mRosto.map = this.texturaCanvas(rostoCanvas3D({ nome: j.nome, visual: J.visual }, this.info.times[t].cores, a.img, V)); J.mRosto.needsUpdate = true; }
         J.chave = chave;
       }
@@ -1106,6 +1118,8 @@
     this.oficiais = null;
     if (!info.idxExtras || !info.extras) return; // jogo gravado antes do juiz
     var ix = {}; info.extras.forEach(function (nome, i) { ix[nome] = info.idxExtras + i; });
+    var BGa = bonecoGLB();
+    if (BGa && BGa.tipo === 'atleta' && this.arbitragemAtleta) { try { this.arbitragemAtleta(g, info, ix, BGa); return; } catch (e) { if (raiz.console) console.warn('trio 3D novo falhou, usando o simples', e); } }
     var juiz = boneco3D(T, { camisa: hc ? 0xffffff : 0x111111, detalhe: hc ? 0xffffff : 0xfacc15, pele: 0xc68642 });
     g.add(juiz.g);
     // cartão na mão direita (aparece só quando o juiz mostra)
@@ -1143,6 +1157,7 @@
   }
   Visao3D.prototype.desenharOficiais = function (fA, fB, alfa, dt, calmo, bx, by) {
     var O = this.oficiais; if (!O) return null;
+    if (O.modelo) return this.desenharOficiaisAtleta(fA, fB, alfa, dt, calmo, bx, by);
     var ix = O.ix, T = this.T, C = this.C, MW = C.w / 2, MH = C.h / 2;
     if (fB.length <= ix.cabeceio) { O.juiz.g.visible = false; O.ass[0].g.visible = O.ass[1].g.visible = false; return null; }
     var E = function (f, nome) { return f[ix[nome]]; };
@@ -1220,8 +1235,17 @@
     var donoB = fB[4], carregador = donoB <= -2 ? -donoB - 2 : -1;
     if (this.jog[0] && this.jog[0].animado && fB !== this._ultimoFB) { this._ultimoFB = fB; this.lances(fA, fB, MW); }
     var bx = lerp(fA[1], fB[1], alfa), by = lerp(fA[2], fB[2], alfa), bz = lerp(fA[3], fB[3], alfa);
+    this.bolaPos = this.bolaPos || new T.Vector3(); this.bolaPos.set(bx, bz, by);
     var ext = this.desenharOficiais(fA, fB, alfa, dt, calmo, bx, by);
     this.extAtual = ext;
+    if (ext && this.jog[0] && this.jog[0].atleta) {
+      if (ext.cartao > 0 && !(this._cartaoAnt > 0)) { // falta com cartão: o mais perto da bola cai e levanta
+        var melhor = -1, dm = 3.5;
+        for (var q2 = 0; q2 < n * 2; q2++) { var kq = 5 + q2 * 2, dq = Math.sqrt(Math.pow(fB[kq] - bx, 2) + Math.pow(fB[kq + 1] - by, 2)); if (dq < dm && q2 !== carregador) { dm = dq; melhor = q2; } }
+        if (melhor >= 0 && !this.jog[melhor].especial) this.tocarUmaVez(this.jog[melhor], 'derrubado', 'levantar', 0);
+      }
+      this._cartaoAnt = ext.cartao;
+    }
     if (ext && ext.cabeceio !== this._cabAnt) { // quem cabeceou pula (o boneco novo toca o salto)
       this._cabAnt = ext.cabeceio;
       var Jh = ext.cabeceio >= 0 ? this.jog[ext.cabeceio] : null;
@@ -1287,6 +1311,7 @@
   };
 
   Visao3D.prototype.animar = function (J, dt, calmo, carregando, comBola) {
+    if (J.atleta) return this.animarAtleta(J, dt, calmo, carregando, comBola);
     if (J.animado) return this.animarModelo(J, dt, calmo, carregando, comBola);
     var v = J.vel, corre = clamp(v / 7, 0, 1);
     J.fase += dt * (4 + v * 1.25);

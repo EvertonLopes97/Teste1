@@ -3,7 +3,7 @@
  * Mostra o boneco do jogo (o mesmo do campo) girando, com o uniforme do time, o cabelo, os acessórios
  * (inclusive os "só fora de campo") e a foto moldada no rosto. Arrasta pra girar.
  * Só carrega o 3D quando a pessoa pede (three.js 0.170 pelo CDN, o mesmo do jogo; o boneco é o modelo
- * Quaternius "Animated Men", CC0, que já vem no projeto). Se o aparelho não aguentar, avisa e o resto segue.
+ * Quaternius "Universal Base Characters", CC0, que já vem no projeto). Se o aparelho não aguentar, avisa e o resto segue.
  * Código original deste projeto.
  */
 (function (raiz) {
@@ -22,13 +22,14 @@
       var THREE = await import('three');
       raiz.THREE = THREE;
       await script('visao3d.js');
+      await script('atleta3d.js');
       if (!raiz.LIGA_BONECO) {
         try {
-          await script('modelos/boneco-quaternius.js');
+          if (!raiz.LIGA_ATLETA_GLB) await script('modelos/atleta.js');
           var mods = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/utils/SkeletonUtils.js')]);
-          var bin = Uint8Array.from(atob(raiz.LIGA_BONECO_GLB), function (c) { return c.charCodeAt(0); });
+          var bin = Uint8Array.from(atob(raiz.LIGA_ATLETA_GLB), function (c) { return c.charCodeAt(0); });
           var gltf = await new Promise(function (ok, erro) { new mods[0].GLTFLoader().parse(bin.buffer, '', ok, erro); });
-          raiz.LIGA_BONECO = { cena: gltf.scene, clipes: gltf.animations, clonar: mods[1].clone };
+          raiz.LIGA_BONECO = { cena: gltf.scene, clipes: gltf.animations, clonar: mods[1].clone, tipo: 'atleta' };
         } catch (e) { /* sem o boneco animado: usa o simples */ }
       }
       return THREE;
@@ -86,7 +87,7 @@
         self.J.g.rotation.y = self.giro;
         if (self.J.mixer) self.J.mixer.update(dt);
       }
-      var alvoY = 1.05 + self.zoom * 0.6, dist = 4.6 - self.zoom * 3.2;
+      var alvoY = 1.0 + self.zoom * 0.62, dist = 4.4 - self.zoom * 3.5;
       self.camera.position.set(0, alvoY + 0.15, dist); self.camera.lookAt(0, alvoY, 0);
       self.render.render(self.cena, self.camera);
     }
@@ -103,13 +104,15 @@
     var v = this.v || (this.v = Object.create(V3.prototype));
     v.T = T; v.hc = false; v.vitrine = true; v.info = { n: 1, times: [time, outro] };
     var g = new T.Group();
-    v.jogadores(g, v.info);
-    var J = v.jog[0];
-    g.remove(v.jog[1].g);
+    if (!v.geo) v.jogadores(new T.Group(), { n: 0, times: [time, outro] }); // só as peças; o jogador vem abaixo
+    // goleiro só quem é goleiro (antes a vitrine vestia todo mundo de goleiro)
+    var J = v.montarBoneco(g, time, 0, jog, jog.pos === 'GOL', VV, false);
+    v.jog = [J];
     J.marcador.visible = false; J.cartao.visible = false;
     if (J.A) { ['anda', 'corre'].forEach(function (k) { if (J.A[k]) J.A[k].setEffectiveWeight(0); }); if (J.A.parado) J.A.parado.setEffectiveWeight(1); }
     // rosto: a foto moldada no rosto (ou o desenho, no boneco simples)
-    if (dados.foto || !J.animado) { J.mRosto.map = v.rostoTextura(jog, time.cores, dados.foto || null); J.mRosto.needsUpdate = true; if (J.rosto) J.rosto.visible = true; }
+    if (J.atleta) J.definirFoto(dados.foto || null);
+    else if (dados.foto || !J.animado) { J.mRosto.map = v.rostoTextura(jog, time.cores, dados.foto || null); J.mRosto.needsUpdate = true; if (J.rosto) J.rosto.visible = true; }
     J.g.position.set(0, 0, 0);
     this.cena.add(J.g);
     this.J = J;

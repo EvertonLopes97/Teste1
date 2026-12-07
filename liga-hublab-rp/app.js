@@ -13,7 +13,7 @@
   function lerp(a, b, t) { return a + (b - a) * t; }
 
   // ===================== preferências =====================
-  var PREF_PADRAO = { anuncios: 'importantes', voz: false, vozVel: 1.1, sons: true, bolaSonora: false, contraste: false,
+  var PREF_PADRAO = { anuncios: 'importantes', voz: false, vozPatro: true, vozVel: 1.1, sons: true, bolaSonora: false, contraste: false,
                       textoGrande: false, menosMov: reduzMov, atalhos: true, cartoes: 'todos', visao: '3d', camera: 'tv',
                       ceu: 'noite', efeitos: 'completo' };
   var pref = (function () {
@@ -40,7 +40,7 @@
     extras: [], artes: {}, v3d: null, v2d: null, legenda: '', legendaAte: 0, tituloExtra: '',
     ultimoGol: null, golsLista: [], gravando: null, replay: null, es: null, servidor: '', ultimoAria: 0, ultimaSituacao: 0,
     proxBola: 0, fimAnunciado: false,
-    eventosTodos: [], pausaAte: 0, entrevista: null, subAte: 0, intervaloSeg: 300, proxNotas: 0, proxPatro: 0, patroIdx: 0, ultimaVozPasse: 0, minutoPatro: 0
+    eventosTodos: [], pausaAte: 0, entrevista: null, subAte: 0, intervaloSeg: 300, proxNotas: 0, proxPatro: 0, patroIdx: 0, ultimaVozPasse: 0, minutoPatro: -1
   };
   // patrocinadores DA LIGA (provisórios, trocar quando o Everton fechar): placas, faixa e narração
   function patroConfig() { return window.LIGA_PATROCINIOS_CONFIG || []; }
@@ -80,8 +80,9 @@
       var vs = speechSynthesis.getVoices();
       Voz.voz = vs.filter(function (v) { return /^pt[-_]BR/i.test(v.lang); })[0] || vs.filter(function (v) { return /^pt/i.test(v.lang); })[0] || null;
     },
-    falar: function (texto, prio, forcar) {
-      if ((!pref.voz && !forcar) || !window.speechSynthesis || !texto) return;
+    falar: function (texto, prio, forcar, patro) {
+      // patrocínio: fala mesmo com a narração desligada (opção "Ouvir os patrocinadores", ligada de fábrica) e entra na fila, sem ser engolido
+      if ((!pref.voz && !forcar && !(patro && pref.vozPatro)) || !window.speechSynthesis || !texto) return;
       if (prio >= 3 || forcar) speechSynthesis.cancel();
       else if (speechSynthesis.speaking || speechSynthesis.pending) { if (prio < 2) return; }
       var u = new SpeechSynthesisUtterance(texto);
@@ -90,6 +91,12 @@
     }
   };
   if (window.speechSynthesis) { Voz.escolher(); speechSynthesis.onvoiceschanged = Voz.escolher; }
+  // patrocínio: a gravação com o NOME do patrocinador, se você gravou; senão a voz do aparelho fala o nome (a gravação genérica não diz o nome)
+  function falarPatrocinio(texto, nome, semente) {
+    var VG = window.LigaVozGravada;
+    if (pref.voz && VG && VG.pronto() && VG.tem && VG.tem('patro:' + nome) && VG.tocar(['patro:' + nome], semente, 2)) return;
+    Voz.falar(texto, 2, false, true);
+  }
   // voz GRAVADA (a sua, do VoiceStudio): cobre os lances principais; o resto segue na voz do aparelho
   function vozGravada(grupos, semente, prio) {
     if (!pref.voz || !window.LigaVozGravada || !window.LigaVozGravada.pronto() || !grupos.length) return false;
@@ -390,7 +397,7 @@
     app.fA = app.fB = app.partida.frames[0];
     app.acum = 0; app.vistos = 0; app.fila = []; app.placar = [0, 0]; app.golsLista = []; app.ultimoGol = null; app.fimAnunciado = false;
     app.rodando = false; app.comecou = false;
-    app.eventosTodos = []; app.pausaAte = 0; app.minutoPatro = 0; app.proxNotas = 0;
+    app.eventosTodos = []; app.pausaAte = 0; app.minutoPatro = -1; app.proxNotas = 0;
     fecharEntrevista(true); $('tv-sub').hidden = true; app.subAte = 0;
     app.intervaloSeg = parseInt(op.intervalo || ($('sel-intervalo') ? $('sel-intervalo').value : 300), 10) || 0;
     app.trava = op.trava || null; aplicarTrava();
@@ -484,13 +491,15 @@
       if (gp.length && agora() - app.ultimaVozPasse > 6000) { app.ultimaVozPasse = agora(); vozGravada(gp, ev.k, 1); } // fala gravada de passe: enfeite, só com o narrador livre
       else if (pref.anuncios === 'todos' && agora() - app.ultimaVozPasse > 4000) { app.ultimaVozPasse = agora(); Voz.falar(fala, 1); }
     } else if (!vozGravada(window.LigaVozGravada ? window.LigaVozGravada.grupos(ev, app.info && app.info.times) : [], ev.k, ev.tipo === 'gol' || ev.tipo === 'inicio' || ev.tipo === 'fim' ? 3 : ev.prio)) Voz.falar(fala, ev.prio);
-    var marco = Math.floor(ev.min / 15) * 15;
-    if (marco > 0 && marco !== 45 && marco < 90 && marco > app.minutoPatro && window.LigaNarrador) {
+    // chamadas dos patrocinadores: na saída de bola, aos 15, 30, no intervalo, aos 60 e 75
+    var marco = ev.tipo === 'inicio' ? 0 : ev.tipo === 'intervalo' ? 45 : Math.floor(ev.min / 15) * 15;
+    var chamaAgora = ev.tipo === 'inicio' ? app.minutoPatro < 0 : ev.tipo === 'intervalo' ? app.minutoPatro < 45 : (marco > 0 && marco !== 45 && marco < 90 && marco > app.minutoPatro);
+    if (chamaAgora && window.LigaNarrador) {
       app.minutoPatro = marco;
       var ctxP = { patrocinios: patrocinios(), config: patroConfig() };
       var cp = window.LigaNarrador.chamadaPatrocinio(marco, ctxP);
       linhaLance(ev.min, cp, 'p1 patro');
-      if (!vozGravada(window.LigaVozGravada ? window.LigaVozGravada.gruposPatrocinio(ctxP.escolhido) : [], 'p' + marco, 1)) Voz.falar(cp, 1);
+      falarPatrocinio(cp, ctxP.escolhido, 'p' + marco);
     }
     if (ev.tipo === 'gol') Som.gol();
     else if (ev.tipo === 'inicio' || ev.tipo === 'intervalo' || ev.tipo === 'fim') Som.apito();
@@ -805,6 +814,7 @@
   function aplicarPref() {
     document.body.classList.toggle('alto-contraste', pref.contraste);
     document.body.classList.toggle('texto-grande', pref.textoGrande);
+    if ($('chk-vozpatro')) $('chk-vozpatro').checked = pref.vozPatro !== false;
     $('chk-voz').checked = pref.voz; $('btn-voz').setAttribute('aria-pressed', String(pref.voz));
     $('chk-sons').checked = pref.sons; $('chk-bola').checked = pref.bolaSonora;
     $('chk-contraste').checked = pref.contraste; $('chk-texto').checked = pref.textoGrande;
@@ -849,6 +859,8 @@
     $('btn-pular-intervalo').addEventListener('click', function () { if (app.pausaAte && !app.trava) app.pausaAte = agora(); });
     $('btn-tela-cheia').addEventListener('click', alternarTelaCheia);
     $('ent-enviar').addEventListener('click', function () { responderEntrevista($('ent-texto').value, false); });
+    $('ent-texto').addEventListener('input', function () { if (app.entrevista && !app.entrevista.fechaEm) app.entrevista.digitouAte = agora() + 10000; });
+    $('ent-texto').addEventListener('keydown', function (ev) { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); responderEntrevista(this.value, false); } });
     $('sel-formacao').addEventListener('change', function () {
       var f = this.value; if (!Sim.FORMACOES[f]) return;
       form.pos = Sim.FORMACOES[f].map(function (sl) { return [sl[1], sl[2]]; }); desenharCampoFormacao();
@@ -868,6 +880,7 @@
     $('btn-sortear').addEventListener('click', function () { $('in-semente').value = novaSemente(); });
     $('sel-anuncios').addEventListener('change', function () { mudarPref('anuncios', this.value); });
     $('chk-voz').addEventListener('change', function () { mudarPref('voz', this.checked); });
+    if ($('chk-vozpatro')) $('chk-vozpatro').addEventListener('change', function () { mudarPref('vozPatro', this.checked); });
     $('rng-vozvel').addEventListener('change', function () { mudarPref('vozVel', parseFloat(this.value)); Voz.falar('Velocidade da voz ajustada.', 3, true); });
     $('chk-sons').addEventListener('change', function () { Som.garantir(); mudarPref('sons', this.checked); });
     $('chk-bola').addEventListener('change', function () { Som.garantir(); mudarPref('bolaSonora', this.checked); });
@@ -929,7 +942,7 @@
   }
 
   // ===================== entrevista no intervalo e no fim =====================
-  var PRAZO_ENTREVISTA = 30;
+  var PRAZO_ENTREVISTA = 45; // e o relógio para enquanto você escreve
   function abrirEntrevista(momento) {
     if (!window.LigaEntrevista || !app.info || app.modo !== 'local') return;
     var notas = null;
@@ -944,7 +957,7 @@
     $('ent-titulo').textContent = (momento === 'fim' ? 'Entrevista no fim de jogo' : 'Entrevista no intervalo') + ' • ' + E.reporter;
     $('ent-pergunta').textContent = E.pergunta;
     var jg = E.jogador;
-    $('ent-quem').textContent = 'Se você é ' + E.nome + (jg && jg.criado ? ' (jogador da torcida)' : '') + ', responda. Em ' + PRAZO_ENTREVISTA + ' segundos vai a resposta automática.';
+    $('ent-quem').textContent = 'Se você é ' + E.nome + (jg && jg.criado ? ' (jogador da torcida)' : '') + ', responda. Em ' + PRAZO_ENTREVISTA + ' segundos vai a resposta automática; enquanto você escreve, o relógio para.';
     var box = $('ent-opcoes'); box.innerHTML = '';
     E.opcoes.forEach(function (txt, k) {
       var b = document.createElement('button'); b.type = 'button'; b.className = 'op'; b.textContent = txt;
@@ -956,7 +969,7 @@
     Voz.falar(E.pergunta, 3);
   }
   function dadosCena(e, T) {
-    return { jogador: e.dados.jogador || { nome: e.dados.nome }, time: { nome: T.nome, sigla: T.sigla, cores: T.cores }, reporter: e.dados.reporter,
+    return { jogador: e.dados.jogador || { nome: e.dados.nome }, time: { nome: T.nome, sigla: T.sigla, cores: T.cores, uniforme: T.uniforme || {} }, reporter: e.dados.reporter,
              patrocinios: patroConfig(), quemFala: e.quemFala, legenda: e.legenda, t: (agora() - e.t0) / 1000, foto: e.foto, contraste: !!pref.contraste };
   }
   function tickEntrevista() {
@@ -965,8 +978,10 @@
       try { window.LigaCenaEntrevista.desenhar($('ent-cena'), dadosCena(e, app.info.times[e.dados.time] || app.info.times[0])); } catch (er) { /* cena é só enfeite */ }
     }
     if (e.fechaEm) { if (agora() >= e.fechaEm) fecharEntrevista(false); return; }
+    var cx = $('ent-texto'), escrevendo = cx && document.activeElement === cx && cx.value.trim().length > 0;
+    if (escrevendo || (e.digitouAte && agora() < e.digitouAte)) e.ate = Math.max(e.ate, agora() + 15000); // escrevendo: não corta a resposta
     var falta = Math.ceil((e.ate - agora()) / 1000);
-    var txt = falta > 0 ? 'Resposta automática em ' + falta + ' s' : '';
+    var txt = escrevendo ? 'Relógio parado enquanto você escreve' : falta > 0 ? 'Resposta automática em ' + falta + ' s' : '';
     if ($('ent-conta').textContent !== txt) $('ent-conta').textContent = txt;
     if (falta <= 0) responderEntrevista(e.dados.opcoes[e.dados.automatica], true);
   }

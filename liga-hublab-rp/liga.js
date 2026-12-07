@@ -1166,9 +1166,12 @@
   var COR = /^#[0-9a-fA-F]{6}$/;
   // os mesmos modelos de uniformes.js (lista aqui pra o servidor validar sem depender do desenho)
   var MODELOS_CAMISA = ['lisa', 'listras', 'listrasFinas', 'listrasLargas', 'aros', 'arosFinos', 'faixa', 'faixaPeito', 'faixaCentral', 'metade',
-                        'quartos', 'xadrez', 'degrade', 'vPeito', 'ombros', 'laterais', 'pinceladas', 'gola', 'cruz', 'diagonalDupla'];
+                        'quartos', 'xadrez', 'degrade', 'vPeito', 'ombros', 'laterais', 'pinceladas', 'gola', 'cruz', 'diagonalDupla',
+                        'losangos', 'bolinhas', 'zigueZague', 'chevrons', 'faixaDupla', 'duasVerticais', 'faixaInvertida', 'ondas', 'camuflado',
+                        'pixel', 'barra', 'metadeCima', 'listrasSomem', 'xadrezGrande', 'raios', 'tresListras', 'lateralLarga'];
   var DESENHOS_BANDEIRA = ['listras', 'verticais', 'diagonal', 'cruz', 'escudo', 'estrela', 'metade', 'xadrez', 'triangulo', 'faixaLateral',
-                           'arosFinos', 'quartos', 'moldura', 'sol'];
+                           'arosFinos', 'quartos', 'moldura', 'sol', 'verticaisFinas', 'tricolor', 'tricolorDeitada', 'circulo', 'losango',
+                           'diagonalDupla', 'chevron', 'ondas', 'estrelas', 'bordaDupla', 'cantoSuperior'];
   function editarIdentidade(liga, sigla, p) {
     var c = liga.clubes[sigla]; if (!c) return erro('Clube não existe.');
     c.identidade = c.identidade || {};
@@ -1176,7 +1179,9 @@
     if (p.uniforme) {
       var u = p.uniforme, MODELOS = MODELOS_CAMISA;
       if (MODELOS.indexOf(u.modelo) >= 0) c.uniforme.modelo = u.modelo;
-      Object.assign(c.uniforme, cores(u, ['calcao', 'meiao', 'goleiro', 'detalhe']));
+      Object.assign(c.uniforme, cores(u, ['calcao', 'meiao', 'goleiro', 'detalhe', 'numero']));
+      if (u.gola === 'v' || u.gola === 'redonda') c.uniforme.gola = u.gola;
+      if (u.mangaTipo === 'longa' || u.mangaTipo === 'curta') c.uniforme.mangaTipo = u.mangaTipo;
       if (u.patrocinio !== undefined) c.uniforme.patrocinio = nomeLimpo(u.patrocinio, 20);
       if (u.reserva) c.identidade.reserva = Object.assign({ modelo: MODELOS.indexOf(u.reserva.modelo) >= 0 ? u.reserva.modelo : 'lisa' }, cores(u.reserva, ['primaria', 'secundaria', 'calcao', 'meiao']));
     }

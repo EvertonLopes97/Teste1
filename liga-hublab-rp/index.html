@@ -32,9 +32,15 @@
   body.alto-contraste .palco { background: #000; }
   .palco canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   .palco canvas[hidden] { display: none; }
-  .legenda-tela { position: absolute; left: 50%; bottom: .8rem; transform: translateX(-50%); max-width: 92%; background: rgba(0,0,0,.82); color: #fff; padding: .4rem .8rem; border-radius: .4rem; font-weight: 700; font-size: 1.05em; text-align: center; pointer-events: none; }
+  .legenda-tela { align-self: center; max-width: 100%; background: rgba(0,0,0,.82); color: #fff; padding: .4rem .8rem; border-radius: .4rem; font-weight: 700; font-size: 1.05em; text-align: center; pointer-events: none; }
   .legenda-tela:empty { display: none; }
-  .aviso-palco { position: absolute; left: .6rem; top: .6rem; background: rgba(0,0,0,.8); color: #fff; padding: .3rem .6rem; border-radius: .4rem; font-size: .9em; }
+  /* faixas da TV: em cima o placar e o patrocínio (se não couber, o patrocínio desce uma linha);
+     embaixo, empilhados, cartão, substituição e legenda, longe do botão de tela cheia. Nada fica por cima de nada. */
+  .tv-topo { position: absolute; left: .8rem; right: .8rem; top: .7rem; display: flex; flex-wrap: wrap; align-items: flex-start; gap: .4rem .6rem; pointer-events: none; z-index: 2; }
+  .tv-baixo { position: absolute; left: .8rem; right: 7.6rem; bottom: .7rem; display: flex; flex-direction: column; align-items: flex-start; gap: .4rem; pointer-events: none; z-index: 2; }
+  .tv-avisos { position: absolute; left: .8rem; right: .8rem; top: 3.6rem; display: flex; flex-direction: column; pointer-events: none; z-index: 2; }
+  @media (max-width: 560px) { .tv-baixo { right: .8rem; bottom: 3rem; } .tv-patrocinio { max-width: 100%; margin-left: 0; } }
+  .aviso-palco { align-self: flex-start; background: rgba(0,0,0,.8); color: #fff; padding: .3rem .6rem; border-radius: .4rem; font-size: .9em; }
   .aviso-palco:empty { display: none; }
   .situacao { margin: .5rem 0 0; color: var(--texto2); min-height: 3em; }
   .placar { background: var(--painel); border: 1px solid var(--borda); border-radius: .6rem; padding: .75rem 1rem; }
@@ -88,7 +94,7 @@
   th, td { text-align: left; padding: .35rem .4rem; border-bottom: 1px solid var(--borda); vertical-align: top; }
   kbd { border: 1px solid var(--borda); border-radius: .25rem; padding: 0 .35rem; background: var(--fundo); font-family: inherit; }
   /* transmissão: placar de TV, faixa de patrocínio, intervalo e tela cheia */
-  .tv-placar { position: absolute; left: .8rem; top: .7rem; display: flex; align-items: stretch; font-weight: 800; font-size: clamp(.7rem, 1.6vw, 1.05rem); color: #fff; border-radius: .35rem; overflow: hidden; box-shadow: 0 .3rem 1rem rgba(0,0,0,.45); pointer-events: none; }
+  .tv-placar { display: flex; flex: 0 1 auto; min-width: 0; align-items: stretch; font-weight: 800; font-size: clamp(.7rem, 1.6vw, 1.05rem); color: #fff; border-radius: .35rem; overflow: hidden; box-shadow: 0 .3rem 1rem rgba(0,0,0,.45); pointer-events: none; }
   .tv-placar > * { display: flex; align-items: center; padding: .25em .55em; }
   .tv-placar .tv-liga { background: linear-gradient(135deg, #7c3aed, #0ea5e9); letter-spacing: .04em; }
   .tv-placar .tv-time { background: #0b1220; gap: .35em; }
@@ -96,9 +102,9 @@
   .tv-placar .tv-gols { background: #f8fafc; color: #0b1220; font-size: 1.15em; min-width: 3.6em; justify-content: center; }
   .tv-placar .tv-relogio { background: #111827; color: #facc15; font-variant-numeric: tabular-nums; }
   .tv-placar.gol .tv-gols { background: #facc15; }
-  .tv-patrocinio { position: absolute; right: .8rem; top: .7rem; background: rgba(11,18,32,.88); color: #fff; padding: .3em .7em; border-radius: .35rem; font-weight: 700; font-size: clamp(.65rem, 1.3vw, .95rem); border-left: .3rem solid #facc15; pointer-events: none; }
+  .tv-patrocinio { margin-left: auto; max-width: 45%; background: rgba(11,18,32,.88); color: #fff; padding: .3em .7em; border-radius: .35rem; font-weight: 700; font-size: clamp(.65rem, 1.3vw, .95rem); border-left: .3rem solid #facc15; pointer-events: none; }
   .tv-patrocinio:empty { display: none; }
-  .tv-intervalo { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; background: rgba(2,6,23,.72); color: #fff; font-weight: 800; font-size: clamp(1rem, 3vw, 2rem); gap: .6rem; }
+  .tv-intervalo { position: absolute; inset: 0; z-index: 5; display: grid; place-content: center; text-align: center; background: rgba(2,6,23,.72); color: #fff; font-weight: 800; font-size: clamp(1rem, 3vw, 2rem); gap: .6rem; }
   .tv-intervalo[hidden] { display: none; }
   .tv-noticias { list-style: none; margin: .2rem auto; padding: 0; max-width: 46rem; font-size: clamp(.7rem, 1.6vw, 1rem); font-weight: 600; text-align: left; display: grid; gap: .35rem; }
   .tv-noticias:empty { display: none; }
@@ -106,10 +112,10 @@
   .btn-tela-cheia { position: absolute; right: .6rem; bottom: .6rem; background: rgba(0,0,0,.7); color: #fff; border: 1px solid rgba(255,255,255,.5); border-radius: .4rem; padding: .3rem .6rem; font: inherit; cursor: pointer; }
   .palco:fullscreen { aspect-ratio: auto; width: 100vw; height: 100vh; border-radius: 0; border: 0; }
   body.tela-grande .palco { position: fixed; inset: 0; z-index: 50; aspect-ratio: auto; width: 100vw; height: 100vh; border-radius: 0; }
-  .tv-sub { position: absolute; left: .8rem; bottom: 3.2rem; background: rgba(11,18,32,.92); color: #fff; border-radius: .4rem; padding: .4em .8em; font-weight: 700; font-size: clamp(.7rem, 1.5vw, 1rem); border-left: .35rem solid #22c55e; pointer-events: none; display: grid; gap: .15em; }
+  .tv-sub { position: relative; align-self: flex-start; background: rgba(11,18,32,.92); color: #fff; border-radius: .4rem; padding: .4em .8em; font-weight: 700; font-size: clamp(.7rem, 1.5vw, 1rem); border-left: .35rem solid #22c55e; pointer-events: none; display: grid; gap: .15em; }
   .tv-sub[hidden] { display: none; }
   .tv-sub .sai { color: #f87171; } .tv-sub .entra { color: #4ade80; }
-  .tv-entrevista { position: absolute; inset: .5rem; background: rgba(2,6,23,.96); color: #fff; border-radius: .6rem; padding: .6rem .8rem; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(14rem, 1fr); gap: .4rem .9rem; align-content: start; border-top: .3rem solid #facc15; overflow: auto; }
+  .tv-entrevista { position: absolute; inset: .5rem; z-index: 6; background: rgba(2,6,23,.96); color: #fff; border-radius: .6rem; padding: .6rem .8rem; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(14rem, 1fr); gap: .4rem .9rem; align-content: start; border-top: .3rem solid #facc15; overflow: auto; }
   .tv-entrevista .ent-cena-box { grid-row: span 6; }
   .tv-entrevista canvas#ent-cena { width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: .4rem; display: block; background: #f1f5f9; }
   .tv-entrevista.respondido .ent-form { display: none; }
@@ -161,7 +167,7 @@
   .cartao-ico.amar { background: #facc15; } .cartao-ico.verm { background: #dc2626; }
   .tv-placar .tv-acrescimo { background: #16a34a; color: #fff; }
   .tv-placar .tv-acrescimo[hidden] { display: none; }
-  .tv-cartao { position: absolute; left: .8rem; bottom: 3.2rem; background: rgba(11,18,32,.92); color: #fff; border-radius: .4rem; padding: .4em .8em .4em 2.2em; font-weight: 700; font-size: clamp(.7rem, 1.5vw, 1rem); pointer-events: none; display: grid; gap: .15em; }
+  .tv-cartao { position: relative; align-self: flex-start; background: rgba(11,18,32,.92); color: #fff; border-radius: .4rem; padding: .4em .8em .4em 2.2em; font-weight: 700; font-size: clamp(.7rem, 1.5vw, 1rem); pointer-events: none; display: grid; gap: .15em; }
   .tv-cartao::before { content: ''; position: absolute; left: .7em; top: 50%; width: .9em; height: 1.3em; transform: translateY(-50%) rotate(-8deg); border-radius: .15em; background: #facc15; }
   .tv-cartao.verm::before { background: #dc2626; }
   .tv-cartao[hidden] { display: none; }
@@ -207,8 +213,8 @@
     <div class="palco" id="palco">
       <canvas id="tela3d" role="img" aria-label="Campo em 3D carregando."></canvas>
       <canvas id="tela2d" role="img" aria-label="Campo visto de cima, com bolinhas." hidden></canvas>
-      <div id="legenda-tela" class="legenda-tela" aria-hidden="true"></div>
-      <div id="aviso-palco" class="aviso-palco" aria-hidden="true"></div>
+      <div class="tv-avisos"><div id="aviso-palco" class="aviso-palco" aria-hidden="true"></div></div>
+      <div class="tv-topo">
       <div id="tv-placar" class="tv-placar" aria-hidden="true">
         <span class="tv-liga">LIGA HUBLAB</span>
         <span class="tv-time"><img id="tv-esc-casa" alt=""><span id="tv-sig-casa">CAS</span></span>
@@ -218,9 +224,13 @@
         <span class="tv-acrescimo" id="tv-acrescimo" hidden></span>
       </div>
       <div id="tv-patrocinio" class="tv-patrocinio" aria-hidden="true"></div>
+      </div>
       <div id="tv-intervalo" class="tv-intervalo" hidden><span>INTERVALO</span><span id="tv-intervalo-conta"></span><ul id="tv-intervalo-noticias" class="tv-noticias" aria-label="Notícias da liga"></ul><button type="button" id="btn-pular-intervalo">Pular intervalo</button></div>
+      <div class="tv-baixo">
       <div id="tv-cartao" class="tv-cartao" aria-hidden="true" hidden><span id="tv-cartao-tipo">CARTÃO</span><span id="tv-cartao-nome"></span></div>
       <div id="tv-sub" class="tv-sub" aria-hidden="true" hidden><span id="tv-sub-time">SUBSTITUIÇÃO</span><span class="sai" id="tv-sub-sai"></span><span class="entra" id="tv-sub-entra"></span></div>
+      <div id="legenda-tela" class="legenda-tela" aria-hidden="true"></div>
+      </div>
       <div id="tv-entrevista" class="tv-entrevista" role="dialog" aria-labelledby="ent-titulo" hidden>
         <div class="ent-cena-box"><canvas id="ent-cena" width="960" height="540" role="img" aria-label="Entrevista na beira do campo"></canvas></div>
         <strong id="ent-titulo">Entrevista</strong>
@@ -228,7 +238,7 @@
         <div class="ent-form">
           <p class="ajuda" id="ent-quem"></p>
           <div id="ent-opcoes" class="grupo-botoes"></div>
-          <label for="ent-texto">Ou escreva a sua resposta</label>
+          <label for="ent-texto">Ou escreva a sua resposta (Ctrl + Enter envia)</label>
           <textarea id="ent-texto" maxlength="280"></textarea>
           <div class="grupo-botoes"><button type="button" id="ent-enviar">Responder</button><span id="ent-conta" aria-live="off"></span></div>
         </div>
@@ -459,6 +469,7 @@
           <option value="nenhum">Nada, eu pergunto com Situação agora</option>
         </select>
         <label class="inline"><input type="checkbox" id="chk-voz"> Narração por voz (a sua voz gravada nos lances principais, quando houver; o resto na voz do aparelho)</label>
+        <label class="inline"><input type="checkbox" id="chk-vozpatro"> Ouvir os patrocinadores (a chamada é falada na saída de bola, aos 15, 30, no intervalo, aos 60 e 75, mesmo com a narração desligada)</label>
         <label for="rng-vozvel">Velocidade da voz</label>
         <input type="range" id="rng-vozvel" min="0.7" max="1.8" step="0.1" value="1.1" aria-valuetext="1,1">
         <label class="inline"><input type="checkbox" id="chk-sons"> Sons do jogo (apito, chute, gol)</label>
@@ -519,12 +530,14 @@
 <script src="narrador.js"></script>
 <script src="entrevista.js"></script>
 <script src="cena-entrevista.js"></script>
+<script src="entrevista3d.js"></script>
 <script src="vozgravada.js"></script>
 <script src="audio/narracao/manifesto.js" onerror="this.remove()"></script>
-<script src="modelos/boneco-quaternius.js" onerror="this.remove()"></script>
+<script src="modelos/atleta.js" onerror="this.remove()"></script>
 <script src="uniformes.js"></script>
 <script src="estadio-pecas.js"></script>
 <script src="visao3d.js"></script>
+<script src="atleta3d.js"></script>
 <script src="app.js"></script>
 <script type="module">
   import * as THREE from 'three';
@@ -535,13 +548,14 @@
       import('three/addons/postprocessing/UnrealBloomPass.js'), import('three/addons/postprocessing/OutputPass.js')]);
     window.THREE_ADDONS = { EffectComposer: a.EffectComposer, RenderPass: b.RenderPass, UnrealBloomPass: c.UnrealBloomPass, OutputPass: d.OutputPass };
   } catch (e) { /* segue sem brilho */ }
-  try { // bonecos animados (modelo Quaternius, CC0). Se falhar, o jogo usa os bonecos simples.
-    if (window.LIGA_BONECO_GLB) {
+  try { // atleta 3D (modelos Quaternius, CC0). Se falhar, o jogo usa os bonecos simples.
+    const dado = window.LIGA_ATLETA_GLB || window.LIGA_BONECO_GLB;
+    if (dado) {
       const [{ GLTFLoader }, SkeletonUtils] = await Promise.all([
         import('three/addons/loaders/GLTFLoader.js'), import('three/addons/utils/SkeletonUtils.js')]);
-      const bin = Uint8Array.from(atob(window.LIGA_BONECO_GLB), c => c.charCodeAt(0));
+      const bin = Uint8Array.from(atob(dado), c => c.charCodeAt(0));
       const gltf = await new Promise((ok, erro) => new GLTFLoader().parse(bin.buffer, '', ok, erro));
-      window.LIGA_BONECO = { cena: gltf.scene, clipes: gltf.animations, clonar: SkeletonUtils.clone };
+      window.LIGA_BONECO = { cena: gltf.scene, clipes: gltf.animations, clonar: SkeletonUtils.clone, tipo: window.LIGA_ATLETA_GLB ? 'atleta' : 'antigo' };
       window.dispatchEvent(new Event('boneco-pronto'));
     }
   } catch (e) { console.warn('Bonecos animados não carregaram, seguindo com os simples.', e); }

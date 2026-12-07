@@ -60,8 +60,8 @@
     // número e sigla no peito
     x.fillStyle = corTexto(cor.primaria); x.textAlign = 'center'; x.textBaseline = 'middle';
     x.font = '800 ' + (H * 0.09) + 'px system-ui, Arial, sans-serif';
-    if (j.numero) x.fillText(String(j.numero), cx + W * 0.1, H * 0.82 + respira);
-    if (d.time && d.time.sigla) { x.font = '800 ' + (H * 0.045) + 'px system-ui, Arial, sans-serif'; x.fillText(d.time.sigla, cx - W * 0.1, H * 0.76 + respira); }
+    if (j.numero) x.fillText(String(j.numero), cx + W * 0.1, H * 0.73 + respira); // acima da tarja, nada por cima de nada
+    if (d.time && d.time.sigla) { x.font = '800 ' + (H * 0.045) + 'px system-ui, Arial, sans-serif'; x.fillText(d.time.sigla, cx - W * 0.1, H * 0.72 + respira); }
     // pescoço
     x.fillStyle = '#8d5524'; x.fillRect(cx - W * 0.03, H * 0.53 + respira, W * 0.06, H * 0.1);
     // rosto
@@ -102,17 +102,55 @@
     x.fillStyle = '#e0ac69'; x.beginPath(); x.arc(bx, H * 0.47, H * 0.12, 0, Math.PI * 2); x.fill();
     x.fillStyle = '#3b2412'; x.beginPath(); x.arc(bx - H * 0.02, H * 0.42, H * 0.12, Math.PI * 1.05, Math.PI * 1.95); x.fill();
     if (falando) { x.fillStyle = 'rgba(60,10,10,.85)'; x.beginPath(); x.ellipse(bx + H * 0.09, H * 0.52, H * 0.015, (Math.sin(t * 15) * 0.5 + 0.5) * H * 0.014 + H * 0.004, 0, 0, Math.PI * 2); x.fill(); }
-    // braço e microfone
-    var mx = W * 0.4, my = H * 0.56 + Math.sin(t * 1.5) * 3;
-    x.strokeStyle = d.contraste ? '#fff' : '#1f2937'; x.lineWidth = H * 0.05; x.lineCap = 'round';
-    x.beginPath(); x.moveTo(bx + W * 0.04, H * 0.7); x.lineTo(mx - W * 0.05, my + H * 0.04); x.stroke();
-    x.fillStyle = '#e0ac69'; x.beginPath(); x.arc(mx - W * 0.05, my + H * 0.04, H * 0.03, 0, Math.PI * 2); x.fill();
-    x.strokeStyle = '#111'; x.lineWidth = H * 0.025; x.beginPath(); x.moveTo(mx - W * 0.05, my + H * 0.04); x.lineTo(mx, my); x.stroke();
-    // canopla (cubo com a marca) e a espuma do microfone
-    x.fillStyle = '#facc15'; rr(x, mx - W * 0.03, my - H * 0.045, W * 0.05, H * 0.07, 4); x.fill();
-    x.fillStyle = '#111'; x.font = '800 ' + (H * 0.028) + 'px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
-    x.fillText('HUB', mx - W * 0.005, my - H * 0.012); x.fillText('LAB', mx - W * 0.005, my + H * 0.014);
-    x.fillStyle = '#334155'; x.beginPath(); x.arc(mx + W * 0.03, my - H * 0.01, H * 0.035, 0, Math.PI * 2); x.fill();
+    // braço estendido e a mão segurando o microfone
+    var mx = W * 0.405, my = H * 0.53 + Math.sin(t * 1.5) * 3, ang = -0.42; // cabeça do microfone, inclinada pra boca do jogador
+    var hx = mx - Math.cos(ang) * H * 0.2, hy = my - Math.sin(ang) * H * 0.2;  // onde a mão segura (cabo)
+    var manga = d.contraste ? '#fff' : '#1f2937';
+    x.strokeStyle = manga; x.lineWidth = H * 0.055; x.lineCap = 'round';
+    x.beginPath(); x.moveTo(bx + W * 0.03, H * 0.7); x.quadraticCurveTo(bx + W * 0.1, H * 0.7, hx - W * 0.01, hy + H * 0.02); x.stroke();
+    microfone(x, H, hx, hy, mx, my, ang, d);
+    // dedos por cima do cabo
+    x.fillStyle = '#e0ac69'; x.strokeStyle = 'rgba(80,40,20,.35)'; x.lineWidth = 1;
+    for (var f = 0; f < 4; f++) { var px = hx + Math.cos(ang) * (f - 1.5) * H * 0.016, py = hy + Math.sin(ang) * (f - 1.5) * H * 0.016;
+      x.beginPath(); x.ellipse(px, py + H * 0.008, H * 0.011, H * 0.02, ang, 0, Math.PI * 2); x.fill(); x.stroke(); }
+    x.beginPath(); x.ellipse(hx - Math.cos(ang) * H * 0.045, hy - Math.sin(ang) * H * 0.045 - H * 0.01, H * 0.024, H * 0.03, ang, 0, Math.PI * 2); x.fill();
+  }
+
+  // microfone de mão de TV: cabo preto fosco, anel metálico, globo de tela prateada com brilho, e a canopla (cubo) com a marca
+  function microfone(x, H, hx, hy, mx, my, ang, d) {
+    var L = Math.hypot(mx - hx, my - hy) + H * 0.07, r = H * 0.022;
+    x.save(); x.translate(hx, hy); x.rotate(ang);
+    // fio saindo do cabo
+    x.strokeStyle = '#0b0b0b'; x.lineWidth = H * 0.008; x.beginPath(); x.moveTo(-H * 0.09, 0); x.bezierCurveTo(-H * 0.16, H * 0.05, -H * 0.12, H * 0.2, -H * 0.2, H * 0.35); x.stroke();
+    // cabo afinando pra trás, com brilho no meio
+    var g = x.createLinearGradient(0, -r, 0, r); g.addColorStop(0, '#050505'); g.addColorStop(0.35, '#4b4b4b'); g.addColorStop(0.55, '#1a1a1a'); g.addColorStop(1, '#000');
+    x.fillStyle = g; x.beginPath(); x.moveTo(-H * 0.09, -r * 0.7); x.lineTo(L - H * 0.075, -r); x.lineTo(L - H * 0.075, r); x.lineTo(-H * 0.09, r * 0.7); x.closePath(); x.fill();
+    // anel metálico entre o cabo e o globo
+    var gA = x.createLinearGradient(0, -r * 1.2, 0, r * 1.2); gA.addColorStop(0, '#6b7280'); gA.addColorStop(0.4, '#f3f4f6'); gA.addColorStop(1, '#374151');
+    x.fillStyle = gA; x.fillRect(L - H * 0.078, -r * 1.15, H * 0.016, r * 2.3);
+    // canopla: cubo com duas faces aparecendo (frente amarela com a marca, lado mais escuro)
+    var cx0 = L - H * 0.16, cw = H * 0.075;
+    x.fillStyle = d.contraste ? '#fff' : '#b48a0a'; x.beginPath(); x.moveTo(cx0 + cw, -cw / 2); x.lineTo(cx0 + cw + cw * 0.28, -cw / 2 - cw * 0.18); x.lineTo(cx0 + cw + cw * 0.28, cw / 2 - cw * 0.18); x.lineTo(cx0 + cw, cw / 2); x.closePath(); x.fill();
+    x.fillStyle = d.contraste ? '#fff' : '#e3b20c'; x.beginPath(); x.moveTo(cx0, -cw / 2); x.lineTo(cx0 + cw * 0.28, -cw / 2 - cw * 0.18); x.lineTo(cx0 + cw + cw * 0.28, -cw / 2 - cw * 0.18); x.lineTo(cx0 + cw, -cw / 2); x.closePath(); x.fill();
+    var gC = x.createLinearGradient(cx0, -cw / 2, cx0 + cw, cw / 2); gC.addColorStop(0, '#fde047'); gC.addColorStop(1, '#facc15');
+    x.fillStyle = d.contraste ? '#fff' : gC; rr(x, cx0, -cw / 2, cw, cw, 3); x.fill();
+    x.save(); x.translate(cx0 + cw / 2, 0); x.rotate(-ang); // a marca fica de pé, legível
+    x.fillStyle = '#0b1220'; x.font = '900 ' + (cw * 0.34) + 'px system-ui, Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillText('HUB', 0, -cw * 0.17); x.fillText('LAB', 0, cw * 0.19);
+    x.restore();
+    // globo: tela de metal (degradê esférico + trama) e o brilho da luz
+    var R = H * 0.042, gx = L - H * 0.03;
+    var gG = x.createRadialGradient(gx - R * 0.35, -R * 0.4, R * 0.1, gx, 0, R); gG.addColorStop(0, '#f8fafc'); gG.addColorStop(0.45, '#9ca3af'); gG.addColorStop(1, '#374151');
+    x.fillStyle = gG; x.beginPath(); x.arc(gx, 0, R, 0, Math.PI * 2); x.fill();
+    x.save(); x.beginPath(); x.arc(gx, 0, R, 0, Math.PI * 2); x.clip();
+    x.strokeStyle = 'rgba(31,41,55,.45)'; x.lineWidth = 1;
+    for (var k = -6; k <= 6; k++) { var o = k * R / 6;
+      x.beginPath(); x.moveTo(gx + o - R, -R); x.lineTo(gx + o + R, R); x.stroke();
+      x.beginPath(); x.moveTo(gx + o - R, R); x.lineTo(gx + o + R, -R); x.stroke(); }
+    x.fillStyle = 'rgba(255,255,255,.55)'; x.beginPath(); x.ellipse(gx - R * 0.35, -R * 0.45, R * 0.32, R * 0.18, -0.6, 0, Math.PI * 2); x.fill();
+    x.restore();
+    x.strokeStyle = 'rgba(17,24,39,.8)'; x.lineWidth = 1.5; x.beginPath(); x.arc(gx, 0, R, 0, Math.PI * 2); x.stroke();
+    x.restore();
   }
 
   // tarja embaixo: nome, time e o que está sendo dito
@@ -137,9 +175,11 @@
   function desenhar(canvas, d) {
     var x = canvas.getContext('2d'), W = canvas.width, H = canvas.height;
     x.save(); x.clearRect(0, 0, W, H);
-    backdrop(x, W, H, d);
-    reporter(x, W, H, d);
-    jogador(x, W, H, d);
+    // com o 3D carregado: o atleta de verdade, a foto no rosto e o microfone na mão do repórter (entrevista3d.js)
+    var q3 = null;
+    try { q3 = raiz.LigaEntrevista3D ? raiz.LigaEntrevista3D.quadro(W, H, d) : null; } catch (e) { q3 = null; }
+    if (q3) x.drawImage(q3, 0, 0, W, H);
+    else { backdrop(x, W, H, d); reporter(x, W, H, d); jogador(x, W, H, d); }
     tarja(x, W, H, d);
     x.restore();
   }
@@ -149,7 +189,7 @@
     return 'Entrevista na beira do campo: ' + (j.nome || 'o jogador') + (d.time && d.time.nome ? ', do ' + d.time.nome : '') +
       ', parado na frente do painel de patrocinadores' + (pats ? ' (' + pats + ')' : '') + ', e o repórter ' + (d.reporter || '') + ' com o microfone.';
   }
-  var api = { desenhar: desenhar, descrever: descrever };
+  var api = { desenhar: desenhar, descrever: descrever, painel: backdrop };
   if (raiz) raiz.LigaCenaEntrevista = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : null);
