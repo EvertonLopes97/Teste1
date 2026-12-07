@@ -112,9 +112,58 @@ BLOCO="	@ligahublab path /liga /liga/*
 		reverse_proxy 127.0.0.1:$PORTA
 	}"
 
-if [ -z "$CADDYFILE" ]; then
-  aviso "Não achei o Caddyfile. A liga está ligada, mas ainda não aparece no site.
-Mande pro Claude o resultado deste comando:  ls /etc/caddy; ps aux | grep -i -E 'caddy|nginx' | head"
+NGINXCONF=""
+if [ -z "$CADDYFILE" ] && command -v nginx >/dev/null 2>&1; then
+  NGINXCONF="$($SUDO grep -l -E "server_name[[:space:]]+([^;]*[[:space:]])?$(echo "$DOMINIO" | sed 's/\./\\./g')[[:space:];]" /etc/nginx/sites-enabled/* 2>/dev/null | head -n1)"
+fi
+
+if [ -z "$CADDYFILE" ] && [ -n "$NGINXCONF" ]; then
+  # Servidor com nginx (é o caso do bot hoje): põe /liga e /liga-aovivo no bloco 443 do bot.hublab.agency,
+  # logo antes do "location / { return 404; }". Guarda cópia fora do nginx e volta sozinho se o nginx não aceitar.
+  REAL="$(readlink -f "$NGINXCONF")"
+  if $SUDO grep -q 'liga-hublab (inicio)' "$REAL"; then
+    ok "O nginx já manda /liga e /liga-aovivo pra liga ($REAL)."
+  else
+    COPIA="$HOME/nginx-$(basename "$REAL").antes-da-liga-$(date +%Y%m%d-%H%M%S)"
+    $SUDO cp "$REAL" "$COPIA" || erro "Não consegui guardar a cópia do nginx."
+    TMP="$(mktemp)"
+    if $SUDO cat "$REAL" | python3 -c '
+import re, sys
+t = sys.stdin.read()
+alvo = re.compile(r"^([ \t]*)location[ \t]+/[ \t]*\{[ \t]*return[ \t]+404;[ \t]*\}[ \t]*$", re.M)
+achados = alvo.findall(t)
+if len(achados) != 1:
+    sys.exit(3)
+cab = ("proxy_http_version 1.1; proxy_set_header Host $host; proxy_set_header X-Real-IP $remote_addr; "
+       "proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for; proxy_set_header X-Forwarded-Proto $scheme; "
+       "proxy_buffering off; proxy_read_timeout 1h; client_max_body_size 5m;")
+def bloco(m):
+    e = m.group(1)
+    return "\n".join([
+        e + "# liga-hublab (inicio)",
+        e + "location = /liga { proxy_pass http://127.0.0.1:" + sys.argv[1] + "; " + cab + " }",
+        e + "location /liga/ { proxy_pass http://127.0.0.1:" + sys.argv[1] + "; " + cab + " }",
+        e + "location = /liga-aovivo { return 302 /liga-aovivo/assistir; }",
+        e + "location /liga-aovivo/ { proxy_pass http://127.0.0.1:" + sys.argv[1] + "/; " + cab + " }",
+        e + "# liga-hublab (fim)",
+        m.group(0)])
+sys.stdout.write(alvo.sub(bloco, t))
+' "$PORTA" > "$TMP"; then
+      $SUDO cp "$TMP" "$REAL"; rm -f "$TMP"
+      if $SUDO nginx -t >/dev/null 2>&1 && $SUDO systemctl reload nginx; then
+        ok "nginx atualizado: https://$DOMINIO/liga (liga oficial) e https://$DOMINIO/liga-aovivo/assistir (jogo ao vivo 24h). Cópia antiga em $COPIA"
+      else
+        $SUDO cp "$COPIA" "$REAL"; $SUDO nginx -t >/dev/null 2>&1 && $SUDO systemctl reload nginx
+        aviso "O nginx não aceitou a mudança, então voltei como estava. Mande esta tela pro Claude, com o resultado de:  sudo nginx -t"
+      fi
+    else
+      rm -f "$TMP"
+      aviso "Não achei um lugar único pra encaixar a liga no nginx ($REAL). Nada foi mudado. Mande esta tela pro Claude."
+    fi
+  fi
+elif [ -z "$CADDYFILE" ]; then
+  aviso "Não achei o Caddyfile nem o nginx do $DOMINIO. A liga está ligada, mas ainda não aparece no site.
+Mande pro Claude o resultado deste comando:  ls /etc/caddy /etc/nginx/sites-enabled; ps aux | grep -i -E 'caddy|nginx' | head"
 elif $SUDO grep -q '@ligahublab' "$CADDYFILE"; then
   ok "O Caddy já manda /liga e /liga-aovivo pra liga ($CADDYFILE)."
 else
