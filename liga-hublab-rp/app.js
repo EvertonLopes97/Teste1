@@ -1438,7 +1438,7 @@
       app.fA = app.fB = d.quadro; app.rodando = true; app.comecou = true; app.acum = 0;
       $('lances').innerHTML = '';
       (d.eventos || []).forEach(function (ev) { tratarEvento(ev, true); });
-      montarVisual(); atualizarTreinador(); atualizarBotaoPlay(); atualizarPlacar();
+      montarVisual(); atualizarEscudosTV(); atualizarTreinador(); atualizarBotaoPlay(); atualizarPlacar();
       $('btn-desconectar').disabled = false;
       setStatus('status-vivo', 'Ao vivo: ' + d.info.times[0].nome + ' contra ' + d.info.times[1].nome + '.', 'ok');
       anunciar('Conectado ao jogo ao vivo. ' + placarTexto() + '.', true);
@@ -1447,7 +1447,7 @@
     es.addEventListener('evento', function (e) { app.fila.push(JSON.parse(e.data)); });
     es.addEventListener('escalacao', function (e) {
       var info = JSON.parse(e.data); if (!app.info) return;
-      app.info.times = info.times; prepararArtes(app.info, function () { if (app.v3d) app.v3d.atualizarArtes(); });
+      app.info.times = info.times; atualizarEscudosTV(); prepararArtes(app.info, function () { if (app.v3d) app.v3d.atualizarArtes(); });
       if (app.v3d) app.v3d.atualizarArtes(); atualizarTreinador();
     });
     es.addEventListener('intervalo-entre-jogos', function (e) {
