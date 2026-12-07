@@ -26,7 +26,7 @@ set "PACOTE=%TEMP%\liga-hublab-rp.tgz"
 echo.
 echo  1/3 Empacotando a pasta da liga...
 if exist "%PACOTE%" del "%PACOTE%"
-tar -czf "%PACOTE%" --exclude=*dados-servidor* --exclude=*.bat -C "%~dp0." .
+tar -czf "%PACOTE%" --exclude=*dados-servidor* --exclude=*.env-nuvem* --exclude=*.bat -C "%~dp0." .
 if errorlevel 1 (
   echo  Nao consegui empacotar. Mande esta tela pro Claude.
   pause

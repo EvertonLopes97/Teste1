@@ -16,6 +16,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const NUVEM = require('./nuvem.js');
 const crypto = require('crypto');
 
 // ---------- códigos de acesso ----------
@@ -36,6 +37,7 @@ function gravarJson(arq, obj) {
   const tmp = arq + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(obj));
   fs.renameSync(tmp, arq);
+  NUVEM.espelhar(arq, obj); // cópia no Supabase
 }
 
 function Contas(arq) {

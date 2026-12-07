@@ -437,6 +437,10 @@ A liga oficial mora no mesmo servidor da internet que roda o bot (o do `bot.hubl
 4. no Caddy, faz `https://bot.hublab.agency/liga` apontar pra liga, guardando cópia do Caddyfile antes e voltando a cópia sozinho se o Caddy não aceitar;
 5. testa por dentro e por fora.
 
-Não mexe no bot, nos dados da liga que já estão no servidor, nem abre porta nova. Os dados ficam em `~/liga-hublab-rp/servidor/dados-servidor` no servidor.
+Não mexe no bot, nos dados da liga que já estão no servidor, nem abre porta nova. Os dados ficam em `~/liga-hublab-rp/servidor/dados-servidor` no servidor **e no Supabase**.
+
+**Tudo salvo no Supabase:** a liga, as contas (só o código embaralhado), o estado do ao vivo, o histórico das partidas, os jogadores da torcida e os áudios das coletivas vão pra tabela `hublab_dados` do bot (a mesma que ele já usa), com chaves que começam por `liga_rp:`. O instalador copia só `SUPABASE_URL` e `SUPABASE_KEY` do `.env` do bot pra `servidor/.env-nuvem` (que não vai pro Git). Quando a liga liga, ela puxa a versão do Supabase; se o servidor perder o disco ou for trocado, nada se perde. `node servidor/nuvem.js --testar` confere se está gravando.
+
+**Ao vivo 24h:** o jogo ao vivo roda junto, no mesmo servidor: `https://bot.hublab.agency/liga-aovivo/assistir`.
 
 No servidor: `pm2 logs liga-hublab` mostra o que está acontecendo, `pm2 restart liga-hublab` reinicia e `node servidor/contas.js nova "Nome"` (dentro de `~/liga-hublab-rp`) cria o código de um amigo.

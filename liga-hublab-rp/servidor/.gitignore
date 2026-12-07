@@ -1,2 +1,3 @@
 # dados do servidor (liga, códigos de acesso, histórico): ficam só na máquina, nunca no Git
 dados-servidor/
+.env-nuvem

@@ -36,6 +36,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const NUVEM = require('./nuvem.js');
 const crypto = require('crypto');
 
 const Sim = require('../sim.js');
@@ -75,6 +76,7 @@ function gravarJson(arq, obj) {
   const tmp = arq + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(obj, null, 1));
   fs.renameSync(tmp, arq);
+  NUVEM.espelhar(arq, obj); // cópia no Supabase
 }
 
 // ---------------- tabela de jogos (todos contra todos, ida e volta) ----------------
@@ -425,7 +427,7 @@ async function ligaAudio(req, res, ip) {
   if (!buf.length) return responder(res, 400, { erro: 'Áudio vazio.' });
   if (buf.length > 1200 * 1024) return responder(res, 413, { erro: 'Áudio grande demais (máximo 1 minuto).' });
   const nome = col.sigla.replace(/[^\w-]/g, '') + '-' + crypto.randomBytes(9).toString('hex') + '.' + ext;
-  try { fs.mkdirSync(PASTA_AUDIOS, { recursive: true }); fs.writeFileSync(path.join(PASTA_AUDIOS, nome), buf); } catch (e) { log('Não gravei o áudio:', e.message); return responder(res, 500, { erro: 'Não consegui guardar o áudio.' }); }
+  try { fs.mkdirSync(PASTA_AUDIOS, { recursive: true }); fs.writeFileSync(path.join(PASTA_AUDIOS, nome), buf); NUVEM.espelhar(path.join(PASTA_AUDIOS, nome)); } catch (e) { log('Não gravei o áudio:', e.message); return responder(res, 500, { erro: 'Não consegui guardar o áudio.' }); }
   log('Áudio de coletiva:', quem.pessoa, col.sigla, Math.round(buf.length / 1024) + 'KB');
   responder(res, 201, { ok: true, ref: 'audio/' + nome });
 }
@@ -471,7 +473,8 @@ const servidor = http.createServer((req, res) => {
       intervalo: emIntervalo ? infoIntervalo() : null,
     }, CORS);
   }
-  if (req.method === 'GET' && (p === '/assistir' || p === '/assistir/')) { res.writeHead(302, { Location: '/index.html?tv=1&aovivo=/' }); return res.end(); }
+  // endereço relativo: funciona direto (/assistir) e atrás do Caddy (bot.hublab.agency/liga-aovivo/assistir)
+  if (req.method === 'GET' && (p === '/assistir' || p === '/assistir/')) { res.writeHead(302, { Location: p === '/assistir' ? 'index.html?tv=1&aovivo=./' : '../index.html?tv=1&aovivo=../' }); return res.end(); }
   if (req.method === 'POST' && p === '/chat') return chatPost(req, res, ip).catch(e => responder(res, 500, { erro: 'falhou' }));
   if (req.method === 'POST' && p === '/presenca') return presenca(req, res, ip);
   if (req.method === 'GET' && p === '/liga/info') return responder(res, 200, { modo: 'servidor', versao: LIGA.versao(), automatico: LIGA_AUTO });
@@ -493,5 +496,11 @@ servidor.listen(CFG.porta, CFG.host, () => {
   if (!CFG.tokenTreinador && !fs.existsSync(ARQ_TREINADORES)) log('Aviso: sem TOKEN_TREINADOR nem treinadores.json, ninguém consegue comandar time.');
   comecarPartida();
 });
-function desligar() { log('Desligando…'); if (relogio) clearInterval(relogio); for (const r of clientes) { try { r.end(); } catch (e) { /* ok */ } } servidor.close(() => process.exit(0)); setTimeout(() => process.exit(0), 2000).unref(); }
+function desligar() {
+  log('Desligando…'); if (relogio) clearInterval(relogio);
+  for (const r of clientes) { try { r.end(); } catch (e) { /* ok */ } }
+  // antes de sair, manda pro Supabase o que ainda estiver na fila
+  const sair = () => NUVEM.descarregar().catch(() => {}).then(() => process.exit(0));
+  servidor.close(sair); setTimeout(() => process.exit(0), 6000).unref();
+}
 process.on('SIGINT', desligar); process.on('SIGTERM', desligar);

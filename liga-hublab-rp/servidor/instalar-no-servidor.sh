@@ -2,15 +2,17 @@
 # Instala (ou atualiza) a Liga HubLab RP oficial no servidor do bot, ligada 24 horas.
 #
 # O que ele faz, nesta ordem:
-#   1. confere o Node e o pm2 (os mesmos que já rodam o bot);
-#   2. liga a liga no pm2 com o nome "liga-hublab" (porta 8787, só pra dentro da máquina) e salva,
+#   1. confere o Node e o pm2 (os mesmos que já rodam o bot) e liga o Supabase do bot na liga
+#      (copia só SUPABASE_URL e SUPABASE_KEY do .env do bot pra servidor/.env-nuvem, que não vai pro Git);
+#   2. na primeira vez cria a sua conta de administrador e mostra o código UMA vez;
+#      depois liga a liga no pm2 com o nome "liga-hublab" (porta 8787, só pra dentro da máquina) e salva,
 #      pra ela voltar sozinha se o servidor reiniciar;
-#   3. na primeira vez, cria a sua conta de administrador e mostra o código UMA vez;
-#   4. no Caddy, faz https://bot.hublab.agency/liga... apontar pra liga (guarda cópia do Caddyfile antes
+#   3. no Caddy, faz https://bot.hublab.agency/liga... apontar pra liga (guarda cópia do Caddyfile antes
 #      e volta a cópia sozinho se o Caddy não aceitar);
-#   5. testa por dentro e por fora.
+#   4. testa por dentro e por fora.
 #
 # Não mexe no bot, nem nos dados da liga (servidor/dados-servidor), nem abre porta nova.
+# Tudo da liga fica salvo também no Supabase, na tabela hublab_dados do bot (ver servidor/nuvem.js).
 # Rodar de novo é seguro: só atualiza.
 
 set -u
@@ -36,6 +38,48 @@ ok "Node $(node -v) e pm2 encontrados."
 node --check servidor/servidor.js || erro "O arquivo servidor/servidor.js veio quebrado. Mande essa tela pro Claude."
 mkdir -p servidor/dados-servidor
 
+# 1b. Supabase: usa o mesmo do bot (copia só SUPABASE_URL e SUPABASE_KEY do .env do bot) ------
+ENV_NUVEM="servidor/.env-nuvem"
+if [ -s "$ENV_NUVEM" ]; then
+  ok "Supabase já configurado pra liga ($ENV_NUVEM)."
+else
+  ENV_BOT="$(pm2 jlist 2>/dev/null | node -e '
+    let t = ""; process.stdin.on("data", c => t += c).on("end", () => {
+      let l = []; try { l = JSON.parse(t); } catch (e) {}
+      const fs = require("fs"), path = require("path");
+      for (const p of l) {
+        const cwd = p && p.pm2_env && p.pm2_env.pm_cwd; if (!cwd || p.name === "liga-hublab") continue;
+        const arq = path.join(cwd, ".env");
+        try { if (/^\s*SUPABASE_URL\s*=/m.test(fs.readFileSync(arq, "utf8"))) { console.log(arq); return; } } catch (e) {}
+      }
+    });' 2>/dev/null)"
+  if [ -n "$ENV_BOT" ]; then
+    ( umask 077; grep -E '^[[:space:]]*(SUPABASE_URL|SUPABASE_KEY)[[:space:]]*=' "$ENV_BOT" > "$ENV_NUVEM" )
+    chmod 600 "$ENV_NUVEM"
+    ok "Copiei o endereço e a chave do Supabase do bot ($ENV_BOT) pra $ENV_NUVEM."
+  else
+    aviso "Não achei o .env do bot com SUPABASE_URL. A liga liga mesmo assim, salvando só no disco do servidor.
+Mande essa tela pro Claude."
+  fi
+fi
+if [ -s "$ENV_NUVEM" ]; then
+  node servidor/nuvem.js --testar || aviso "O Supabase não aceitou gravar na tabela hublab_dados. A liga liga mesmo assim, salvando no disco. Mande essa tela pro Claude."
+fi
+
+# 2a. conta de administrador (só na primeira vez; antes de ligar, pros times nascerem no seu nome)
+LISTA="$(node servidor/contas.js lista 2>&1 || true)"
+case "$LISTA" in
+  *"Ninguém tem código"*)
+    echo
+    echo "================================================================"
+    echo " SUA CONTA DE ADMINISTRADOR DA LIGA (aparece só agora, anote):"
+    node servidor/contas.js nova "Everton" --admin
+    echo " É com esse código que você entra na liga oficial no site."
+    echo "================================================================"
+    ;;
+  *) ok "Contas que já existem:"; echo "$LISTA";;
+esac
+
 # 2. pm2 ----------------------------------------------------------------------
 pm2 startOrReload servidor/liga.pm2.config.js --update-env || erro "O pm2 não conseguiu ligar a liga."
 pm2 save >/dev/null 2>&1 || aviso "O pm2 não salvou a lista. Rode 'pm2 save' depois."
@@ -52,35 +96,27 @@ case "$INFO" in
   *) pm2 logs liga-hublab --lines 30 --nostream; erro "A liga não respondeu na porta $PORTA. Mande esta tela pro Claude.";;
 esac
 
-# 3. conta de administrador (só na primeira vez) ------------------------------
-LISTA="$(node servidor/contas.js lista 2>&1 || true)"
-case "$LISTA" in
-  *"Ninguém tem código"*)
-    echo
-    echo "================================================================"
-    echo " SUA CONTA DE ADMINISTRADOR DA LIGA (aparece só agora, anote):"
-    node servidor/contas.js nova "Everton" --admin
-    echo " É com esse código que você entra na liga oficial no site."
-    echo "================================================================"
-    ;;
-  *) ok "Contas que já existem:"; echo "$LISTA";;
-esac
-
 # 4. Caddy --------------------------------------------------------------------
 CADDYFILE=""
 for f in /etc/caddy/Caddyfile "$HOME/Caddyfile" /root/Caddyfile; do
   if $SUDO test -f "$f"; then CADDYFILE="$f"; break; fi
 done
 
-BLOCO="	handle /liga* {
+# /liga e /liga/... = a liga oficial que o site usa; /liga-aovivo/... = o jogo ao vivo 24h (assistir: /liga-aovivo/assistir)
+BLOCO="	@ligahublab path /liga /liga/*
+	handle @ligahublab {
+		reverse_proxy 127.0.0.1:$PORTA
+	}
+	redir /liga-aovivo /liga-aovivo/assistir
+	handle_path /liga-aovivo/* {
 		reverse_proxy 127.0.0.1:$PORTA
 	}"
 
 if [ -z "$CADDYFILE" ]; then
   aviso "Não achei o Caddyfile. A liga está ligada, mas ainda não aparece no site.
 Mande pro Claude o resultado deste comando:  ls /etc/caddy; ps aux | grep -i -E 'caddy|nginx' | head"
-elif $SUDO grep -q 'handle /liga\*' "$CADDYFILE"; then
-  ok "O Caddy já manda /liga pra liga ($CADDYFILE)."
+elif $SUDO grep -q '@ligahublab' "$CADDYFILE"; then
+  ok "O Caddy já manda /liga e /liga-aovivo pra liga ($CADDYFILE)."
 else
   LINHAS="$($SUDO grep -n -E "^[[:space:]]*([^#]*[ ,])?(https?://)?$(echo "$DOMINIO" | sed 's/\./\\./g')([ ,:][^{]*)?\{[[:space:]]*$" "$CADDYFILE" | cut -d: -f1)"
   QTD="$(printf '%s\n' "$LINHAS" | grep -c . || true)"
@@ -98,7 +134,7 @@ Mande pro Claude o resultado deste comando:  $SUDO cat $CADDYFILE"
       aviso "O Caddy não aceitou a mudança, então voltei o Caddyfile como estava. Mande essa tela pro Claude."
     else
       if $SUDO systemctl reload caddy 2>/dev/null || $SUDO caddy reload --config "$CADDYFILE" --adapter caddyfile 2>/dev/null; then
-        ok "Caddy atualizado: https://$DOMINIO/liga agora leva pra liga. Cópia antiga em $COPIA"
+        ok "Caddy atualizado: https://$DOMINIO/liga (liga oficial) e https://$DOMINIO/liga-aovivo/assistir (jogo ao vivo 24h). Cópia antiga em $COPIA"
       else
         $SUDO cp "$COPIA" "$CADDYFILE"
         aviso "Não consegui recarregar o Caddy, então voltei o Caddyfile como estava. Mande essa tela pro Claude."
@@ -111,7 +147,7 @@ fi
 sleep 2
 FORA="$(curl -s --max-time 8 "https://$DOMINIO/liga/info" || true)"
 case "$FORA" in
-  *servidor*) ok "Tudo certo: https://$DOMINIO/liga/info responde. Pode avisar o Claude que a liga está no ar.";;
+  *servidor*) ok "Tudo certo: https://$DOMINIO/liga/info responde. Ao vivo 24h: https://$DOMINIO/liga-aovivo/assistir . Pode avisar o Claude que a liga está no ar.";;
   *) aviso "Por fora ainda não respondeu (veio: ${FORA:-nada}). Mande esta tela pro Claude.";;
 esac
 
