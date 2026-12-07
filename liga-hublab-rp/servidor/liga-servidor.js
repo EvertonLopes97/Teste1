@@ -42,9 +42,17 @@ function gravarJson(arq, obj) {
 
 function Contas(arq) {
   function todas() { const l = lerJson(arq, []); return Array.isArray(l) ? l : []; }
+  // uma conta da liga pode ter mais de um login do site (ex.: Google e Discord da mesma pessoa)
+  function uidsDe(c) { return [c.siteUid].concat(Array.isArray(c.sitesExtras) ? c.sitesExtras : []).filter(Boolean).map(String); }
+  function temUid(c, uid) { return uidsDe(c).indexOf(uid) >= 0; }
+  function tirarUid(c, uid) {
+    const resto = uidsDe(c).filter(x => x !== uid);
+    if (resto.length) c.siteUid = resto[0]; else delete c.siteUid;
+    if (resto.length > 1) c.sitesExtras = resto.slice(1); else delete c.sitesExtras;
+  }
   return {
     todas: () => todas().map(c => ({ pessoa: c.pessoa, admin: !!c.admin, criada: c.criada, site: !!c.siteUid, codigo: !!c.hash })),
-    todasCompletas: () => todas().map(c => ({ pessoa: c.pessoa, admin: !!c.admin, siteUid: c.siteUid || '' })),
+    todasCompletas: () => todas().map(c => ({ pessoa: c.pessoa, admin: !!c.admin, siteUid: c.siteUid || '', siteUids: uidsDe(c) })),
     criar(pessoa, admin) {
       pessoa = nomePessoa(pessoa);
       if (pessoa.length < 2) throw new Error('Nome curto demais.');
@@ -77,7 +85,7 @@ function Contas(arq) {
       uid = String(uid || '').slice(0, 80);
       if (!uid) throw new Error('Login do site inválido.');
       const l = todas();
-      let c = l.filter(x => x.siteUid === uid)[0], nova = false;
+      let c = l.filter(x => temUid(x, uid))[0], nova = false;
       if (!c) {
         nova = true;
         const base = nomePessoa(nome).replace(/[()]/g, '').trim() || 'Jogador';
@@ -102,19 +110,25 @@ function Contas(arq) {
       let l = todas();
       const c = l.filter(x => x.pessoa === pessoa)[0];
       if (!c) throw new Error('Conta não encontrada.');
-      const outra = l.filter(x => x.siteUid === uid && x !== c)[0];
+      const outra = l.filter(x => temUid(x, uid) && x !== c)[0];
       let juntou = '';
       if (outra) {
         const vazia = !outra.admin && typeof podeJuntar === 'function' && podeJuntar(outra.pessoa);
         if (!vazia && !(forcar && !outra.admin)) throw new Error('Esse login do site já tem conta na liga, como ' + outra.pessoa + '. Peça pra quem organiza tirar ela antes.');
         c.sessoes = (Array.isArray(c.sessoes) ? c.sessoes : []).concat(Array.isArray(outra.sessoes) ? outra.sessoes : []).slice(-10);
-        if (vazia) { l = l.filter(x => x !== outra); juntou = outra.pessoa; } else { delete outra.siteUid; delete outra.sessoes; juntou = outra.pessoa + ' (ficou sem o login)'; }
+        if (vazia) { l = l.filter(x => x !== outra); juntou = outra.pessoa; }
+        else { tirarUid(outra, uid); delete outra.sessoes; juntou = outra.pessoa + ' (ficou sem o login)'; }
       }
-      c.siteUid = uid;
+      // o login novo entra junto com os que a conta já tinha (não troca um pelo outro)
+      if (!temUid(c, uid)) {
+        if (!c.siteUid) c.siteUid = uid;
+        else c.sitesExtras = (Array.isArray(c.sitesExtras) ? c.sitesExtras : []).concat(uid).slice(-5);
+      }
       gravarJson(arq, l);
       return { ok: true, juntou };
     },
-    temSite: (pessoa) => todas().some(x => x.pessoa === pessoa && !!x.siteUid)
+    temSite: (pessoa) => todas().some(x => x.pessoa === pessoa && uidsDe(x).length > 0),
+    quantosSite: (pessoa) => { const c = todas().filter(x => x.pessoa === pessoa)[0]; return c ? uidsDe(c).length : 0; }
   };
 }
 
@@ -315,10 +329,16 @@ function LigaServidor(op) {
     uid = String(uid || '');
     const cfg = donosSite();
     if (cfg.organizador.indexOf(uid) < 0 || !liga.organizador) return;
-    const jaTem = contas.todasCompletas().some(x => x.pessoa === liga.organizador && x.siteUid === uid);
+    const jaTem = contas.todasCompletas().some(x => x.pessoa === liga.organizador && x.siteUids.indexOf(uid) >= 0);
     if (jaTem) return;
     try { const r = contas.vincularSite(liga.organizador, uid, contaVazia, true); log('Liga: login do site', uid, 'ligado em', liga.organizador + (r.juntou ? ' (antes era ' + r.juntou + ')' : '')); }
     catch (e) { log('Liga: não liguei o login do site em quem organiza:', e.message); }
+  }
+  // ao ligar o servidor: todo login do site que é de quem organiza vai pra conta de quem organiza,
+  // junto com as sessões abertas (quem já estava logado numa conta comum vira organizador sem sair)
+  function ajustarOrganizador() {
+    if (!liga.organizador) return;
+    donosSite().organizador.forEach(uid => antesDoLoginSite(uid));
   }
   // chamado depois do login pelo site: quem tem time reservado já fica dono dele
   function depoisDoLoginSite(uid, pessoa) {
@@ -334,7 +354,7 @@ function LigaServidor(op) {
 
   return {
     contas,
-    contaVazia, antesDoLoginSite, depoisDoLoginSite,
+    contaVazia, antesDoLoginSite, depoisDoLoginSite, ajustarOrganizador,
     liga: () => liga,
     ligaPara,
     criarConvidado, refazerConvite, usarConvite,

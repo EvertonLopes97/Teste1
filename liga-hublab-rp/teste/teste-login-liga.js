@@ -50,6 +50,26 @@ L.liga().clubes[L.liga().ordem[0]].gestor = 'Cheia';
 assert.throws(() => L.contas.vincularSite('Org Dois', 'uid-cheia', L.contaVazia));
 delete L.liga().clubes[L.liga().ordem[0]].gestor;
 L.contas.tirar('Cheia'); L.contas.tirar('Org Dois');
+// 2c) a mesma conta guarda mais de um login do site (Google e Discord): ligar o segundo não tira o primeiro
+const disc = L.contas.entrarPeloSite('uid-disc', 'evis');
+L.liga().clubes[L.liga().ordem[1]].gestor = 'evis'; // tem coisa na liga: comum não junta, mas quem organiza pode trazer
+assert.throws(() => L.contas.vincularSite('Ana', 'uid-disc', L.contaVazia));
+assert.strictEqual(L.contas.vincularSite('Everton', 'uid-disc', L.contaVazia, true).juntou, 'evis (ficou sem o login)');
+delete L.liga().clubes[L.liga().ordem[1]].gestor; L.contas.tirar('evis');
+assert.strictEqual(L.contas.quantosSite('Everton'), 2);
+assert.deepStrictEqual(L.quem(L.contas.entrarPeloSite('uid-everton', 'G').codigo), { pessoa: 'Everton', admin: true });
+assert.deepStrictEqual(L.quem(L.contas.entrarPeloSite('uid-disc', 'D').codigo), { pessoa: 'Everton', admin: true });
+assert.deepStrictEqual(L.quem(disc.codigo), { pessoa: 'Everton', admin: true }, 'a sessão aberta no Discord vira de quem organiza');
+// 2d) ao ligar o servidor: o id de quem organiza (donos-site.json) que ficou numa conta comum, mesmo com time, vai pra quem organiza
+fs.writeFileSync(path.join(pasta, 'donos-site.json'), JSON.stringify({ organizador: ['uid-org-site'] }));
+const comum = L.contas.entrarPeloSite('uid-org-site', 'Everton Lopes');
+L.liga().clubes[L.liga().ordem[2]].gestor = 'Everton Lopes'; L.salvar && L.salvar();
+const L3 = LigaServidor({ G, arqLiga: path.join(pasta, 'liga.json'), arqContas: arqC });
+L3.ajustarOrganizador();
+assert.deepStrictEqual(L3.quem(comum.codigo), { pessoa: 'Everton', admin: true }, 'quem já estava logado vira organizador sem sair');
+assert.deepStrictEqual(L3.quem(L3.contas.entrarPeloSite('uid-everton', 'G').codigo), { pessoa: 'Everton', admin: true }, 'o login que já tinha continua');
+fs.unlinkSync(path.join(pasta, 'donos-site.json'));
+delete L.liga().clubes[L.liga().ordem[2]].gestor; L.contas.tirar('Everton Lopes');
 
 // 3) pedido de time: quem não organiza não pega time direto; pede e o administrador aprova
 const ana = L.quem(L.contas.entrarPeloSite('uid-ana', 'Ana').codigo);

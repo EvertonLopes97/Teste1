@@ -70,6 +70,7 @@ fs.mkdirSync(PASTA_HIST, { recursive: true });
 
 function log() { console.log(new Date().toISOString(), '-', Array.prototype.join.call(arguments, ' ')); }
 const LIGA = LigaServidor({ G, arqLiga: path.join(CFG.pastaDados, 'liga.json'), arqContas: path.join(CFG.pastaDados, 'contas.json'), log });
+try { LIGA.ajustarOrganizador(); } catch (e) { log('Liga: não deu pra ajustar a conta de quem organiza:', e.message); }
 const LIGA_AUTO = process.env.LIGA_AUTO !== '0';
 function lerJson(arq, padrao) {
   try { return JSON.parse(fs.readFileSync(arq, 'utf8')); } catch (e) { return padrao; }
@@ -397,7 +398,7 @@ function ligaGet(req, res, ip) {
   if (!quem) return responder(res, 401, { erro: 'Código de acesso inválido.' });
   const extra = { convitesTime: LIGA.convitesTimeDe(quem) };
   if (quem.admin) extra.convites = LIGA.convitesAbertos();
-  responder(res, 200, Object.assign({ pessoa: quem.pessoa, admin: quem.admin, site: LIGA.contas.temSite(quem.pessoa), versao: LIGA.versao(), liga: LIGA.ligaPara(quem) }, extra));
+  responder(res, 200, Object.assign({ pessoa: quem.pessoa, admin: quem.admin, site: LIGA.contas.temSite(quem.pessoa), logins: LIGA.contas.quantosSite(quem.pessoa), versao: LIGA.versao(), liga: LIGA.ligaPara(quem) }, extra));
 }
 // ---------- entrar com o login do site (Google ou Discord), sem código ----------
 // O painel no hublab.agency pede ao site um bilhete curto (5 min, só serve pra liga) e manda pra cá.
@@ -440,7 +441,7 @@ async function ligaVincular(req, res, ip) { // quem já entra com código liga o
   let corpo; try { corpo = await lerCorpo(req, 4096); } catch (e) { return responder(res, 400, { erro: e.message }); }
   const u = await conferirNoSite(corpo.bilhete);
   if (!u) return responder(res, 401, { erro: 'Não deu pra confirmar o seu login no site. Entre no site e tente de novo.' });
-  try { const r = LIGA.contas.vincularSite(quem.pessoa, u.uid, LIGA.contaVazia); log('Liga:', quem.pessoa, 'ligou o login do site' + (r.juntou ? ' (tirou a conta vazia ' + r.juntou + ')' : '')); responder(res, 200, { ok: true, juntou: r.juntou }); }
+  try { const r = LIGA.contas.vincularSite(quem.pessoa, u.uid, LIGA.contaVazia, !!quem.admin); /* quem organiza pode trazer um login seu que já tinha conta comum */ log('Liga:', quem.pessoa, 'ligou o login do site' + (r.juntou ? ' (tirou a conta vazia ' + r.juntou + ')' : '')); responder(res, 200, { ok: true, juntou: r.juntou }); }
   catch (e) { responder(res, 409, { erro: e.message }); }
 }
 async function ligaConvite(req, res, ip) { // jogador pra seguidor: { usar } / { criar } / { refazer }; link do time: { criarTime } / { desligarTime } / { verTime } / { entrarTime, jogador }

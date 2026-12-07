@@ -77,7 +77,7 @@
       }
       if (!r.liga) { aviso(r.erro || 'O servidor não respondeu direito.', true); return false; }
       guardarTreino();
-      liga = r.liga; servidor = { pessoa: r.pessoa, admin: !!r.admin, site: !!r.site, convites: r.convites || [], convitesTime: r.convitesTime || [] }; oficialFora = false;
+      liga = r.liga; servidor = { pessoa: r.pessoa, admin: !!r.admin, site: !!r.site, logins: r.logins || 0, convites: r.convites || [], convitesTime: r.convitesTime || [] }; oficialFora = false;
       pref.dono = r.pessoa; if (!pref.sigla || !liga.clubes[pref.sigla]) pref.sigla = liga.ordem[0]; salvarPref();
       try { localStorage.setItem(CHAVE, JSON.stringify(liga)); localStorage.setItem('ligaHubLab.servidor', '1'); } catch (e) { /* cópia só pro 3D */ }
       render(); processarConvites(); return true;
@@ -505,7 +505,7 @@
   }
   function telaContas() {
     $('menu').open = false;
-    if (servidor) return aviso('Na liga oficial, cada pessoa entra com a própria conta. Pra trocar, saia (em Ajuda) e entre com a outra.', true);
+    if (servidor) { sairDoServidor(); return; } // liga oficial: sai daqui e mostra os botões de Google, Discord e código
     var contas = lerContas(), atual = pessoa(), dlg = $('dlg-jogador'), corpo = $('dlg-corpo');
     if (atual) contas[atual] = pref;
     corpo.textContent = '';
@@ -2037,15 +2037,30 @@
     st.addEventListener('change', mostra);
     m.appendChild(cartao('Links de convite dos times', h('p', { class: 'ajuda' }, 'O dono de cada time faz o link dele em Treinador e dono. Aqui você faz de qualquer time.'), h('div', { class: 'campos' }, campo('Time', st)), lt));
     mostra();
-    // ligar o login do site na conta (quem entrou com o código)
-    if (!servidor.site) m.appendChild(cartao('Entrar com o Google ou o Discord',
-      h('p', {}, 'Você entrou com o código. Ligando o seu login do site nesta conta, da próxima vez você entra direto com o Google ou o Discord, como organizador. O código continua valendo.'),
-      NO_SITE ? h('div', { class: 'botoes' }, botao('Ligar meu login do site', function () {
+    // ligar o login do site na conta: quem entrou com o código, ou quem organiza ligando o outro login (Google e Discord)
+    if (!servidor.site || souAdmin()) {
+      var ligarAgora = function () {
         fetch('/api/usuario?tipo=liga-token', { credentials: 'same-origin', cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
-          if (!j || !j.bilhete) { aviso('Entre no site primeiro (Google ou Discord) e depois volte aqui.', true); location.href = linkLogin(true); return; }
-          return pedir('POST', urlOficial('liga/vincular'), { bilhete: j.bilhete }).then(function (r) { if (!r.ok) return aviso(r.erro || 'Não deu certo.', true); servidor.site = true; aviso('Pronto: agora você entra com o login do site.'); render(); });
+          if (!j || !j.bilhete) { aviso('Não achei login do site neste navegador. Entre com o Google ou o Discord e volte aqui.', true); return; }
+          var antes = servidor.logins || 0;
+          return pedir('POST', urlOficial('liga/vincular'), { bilhete: j.bilhete }).then(function (r) {
+            if (!r.ok) return aviso(r.erro || 'Não deu certo.', true);
+            baixarDoServidor().then(function () {
+              aviso((servidor.logins || 0) > antes ? 'Pronto: esse login agora entra nesta conta.' : 'Esse login do site já era desta conta. Pra ligar o outro, entre com ele primeiro.');
+            });
+          });
         }).catch(function () { aviso('Sem conexão.', true); });
-      }, 'principal')) : h('p', { class: 'ajuda' }, 'Abra a liga pelo site (hublab.agency) pra ligar.')));
+      };
+      m.appendChild(cartao('Entrar com o Google e o Discord',
+        servidor.site
+          ? h('p', {}, 'Logins do site ligados nesta conta: ' + (servidor.logins || 1) + '. Pra entrar aqui também pelo outro: aperte o botão dele, entre e, quando voltar pra esta tela, aperte "Ligar o login que está no site". Você continua nesta conta o tempo todo.')
+          : h('p', {}, 'Você entrou com o código. Ligando o seu login do site nesta conta, da próxima vez você entra direto com o Google ou o Discord. O código continua valendo.'),
+        NO_SITE ? h('div', { class: 'botoes' },
+          h('a', { class: 'botao', href: linkLogin(true) }, 'Entrar com Google'),
+          h('a', { class: 'botao', href: linkLogin(false) }, 'Entrar com Discord'),
+          botao('Ligar o login que está no site', ligarAgora, 'principal'))
+          : h('p', { class: 'ajuda' }, 'Abra a liga pelo site (hublab.agency) pra ligar.')));
+    }
   }
   function telaGestao(m) {
     m.appendChild(h('h2', {}, 'Gestão da liga'));
