@@ -140,6 +140,53 @@ assert.ok(L.desligarConviteTime(ana, s1).ok); assert.strictEqual(L.verConviteTim
 // o administrador também faz link de qualquer time
 assert.ok(L.criarConviteTime(ev, s2).ok);
 
+// 4) link pra dono de time: amigo pega um time sem dono; reservado não aparece; com tudo cheio, cria time novo (acesso)
+{
+  const Lx = L, LG = () => Lx.liga();
+  LG().reservas = { [LG().ordem[7]]: true }; // um time reservado pra um sócio
+  const ruim = Lx.criarConviteDono(ana, 1); assert.strictEqual(ruim.ok, false); // só quem organiza
+  const um = Lx.criarConviteDono(ev, 1); assert.ok(um.ok && um.codigo);
+  const ver = Lx.verConviteDono(um.codigo); assert.ok(ver.ok);
+  assert.ok(!ver.vagas.some(v => v.sigla === LG().ordem[7]), 'reservado não é vaga');
+  assert.ok(!ver.podeCriar);
+  const bia = Lx.quem(Lx.contas.entrarPeloSite('uid-bia', 'Bia').codigo);
+  assert.strictEqual(Lx.usarConviteDono(bia, um.codigo, { novo: { nome: 'Falcões', sigla: 'FAL' } }).ok, false, 'com vaga, não cria time novo');
+  const alvo = ver.vagas[0].sigla;
+  const r1 = Lx.usarConviteDono(bia, um.codigo, { sigla: alvo });
+  assert.ok(r1.ok, JSON.stringify(r1)); assert.strictEqual(LG().clubes[alvo].dono, 'Bia');
+  assert.strictEqual(Lx.verConviteDono(um.codigo).ok, false, 'link de uma pessoa só vale uma vez');
+  assert.strictEqual(Lx.usarConviteDono(ev, Lx.criarConviteDono(ev, 0).codigo, { sigla: LG().ordem[1] }).ok, false, 'quem organiza não usa');
+  // enche a liga: todo time livre ganha dono
+  const grupo = Lx.criarConviteDono(ev, 0);
+  Lx.verConviteDono(grupo.codigo).vagas.forEach((v, i) => { const q = Lx.quem(Lx.contas.entrarPeloSite('uid-amigo' + i, 'Amigo ' + i).codigo); assert.ok(Lx.usarConviteDono(q, grupo.codigo, { sigla: v.sigla }).ok); });
+  const v2 = Lx.verConviteDono(grupo.codigo); assert.ok(v2.ok && v2.podeCriar && !v2.vagas.length);
+  const caio = Lx.quem(Lx.contas.entrarPeloSite('uid-caio', 'Caio').codigo);
+  assert.strictEqual(Lx.usarConviteDono(caio, grupo.codigo, { novo: { nome: 'Falcões', sigla: LG().ordem[0] } }).ok, false, 'sigla repetida');
+  const nv = Lx.usarConviteDono(caio, grupo.codigo, { novo: { nome: 'Falcões do Norte', sigla: 'fal', cor1: '#112233', cor2: '#ffffff' } });
+  assert.ok(nv.ok && nv.novo, JSON.stringify(nv));
+  const fal = LG().clubes.FAL; assert.ok(fal && fal.acesso && fal.dono === 'Caio' && fal.elenco.length >= 11);
+  assert.ok(!G.tabela(LG()).some(t => t.sigla === 'FAL'), 'time de acesso fica fora da tabela da liga em andamento');
+  assert.strictEqual(Lx.usarConviteDono(caio, grupo.codigo, { novo: { nome: 'Outro', sigla: 'OUT' } }).ok, false, 'um time por pessoa');
+  assert.ok(Lx.convitesDono(ev).length >= 2 && Lx.convitesDono(ana).length === 0);
+  // devolve tudo pros testes de baixo
+  Lx.verConviteDono; { const g = LG(); g.ordem = g.ordem.filter(s => s !== 'FAL'); } delete LG().clubes.FAL;
+  LG().ordem.forEach(s => { const c = LG().clubes[s]; if (c.dono && /^(Bia|Amigo \d)$/.test(c.dono)) { c.dono = null; delete c.gestor; } });
+  delete LG().reservas;
+}
+// 5) reservas do donos-site.json: o time de quem organiza fica com ele, o do sócio espera e não é vaga; o sócio entra e ganha o time
+{
+  fs.writeFileSync(path.join(pasta, 'donos-site.json'), JSON.stringify({ organizador: ['uid-everton'], donos: { 'uid-everton': { time: 'GAR' }, 'uid-socio': { time: 'MAR' } } }));
+  L.aplicarReservas();
+  const g = L.liga();
+  assert.strictEqual(g.clubes.GAR.dono, 'Everton'); assert.ok(g.reservas.MAR);
+  assert.ok(G.timesVagos(g).indexOf('GAR') < 0 && G.timesVagos(g).indexOf('MAR') < 0);
+  assert.strictEqual(G.pedirTime(g, 'Zé', 'MAR', { insta: '@ze' }).ok, false, 'reservado não dá pra pedir');
+  const so = L.contas.entrarPeloSite('uid-socio', 'Sócio');
+  L.depoisDoLoginSite('uid-socio', so.pessoa);
+  assert.strictEqual(L.liga().clubes.MAR.dono, 'Sócio'); assert.ok(!L.liga().reservas.MAR);
+  fs.unlinkSync(path.join(pasta, 'donos-site.json'));
+  L.liga().clubes.MAR.dono = null; delete L.liga().clubes.MAR.gestor; L.contas.tirar('Sócio');
+}
 // tudo continua depois de reabrir
 const L2 = LigaServidor({ G, arqLiga: path.join(pasta, 'liga.json'), arqContas: arqC });
 assert.strictEqual(L2.liga().clubes[s1].dono, 'Ana');

@@ -70,6 +70,7 @@ fs.mkdirSync(PASTA_HIST, { recursive: true });
 
 function log() { console.log(new Date().toISOString(), '-', Array.prototype.join.call(arguments, ' ')); }
 const LIGA = LigaServidor({ G, arqLiga: path.join(CFG.pastaDados, 'liga.json'), arqContas: path.join(CFG.pastaDados, 'contas.json'), log });
+try { LIGA.aplicarReservas(); } catch (e) { log('Liga: não deu pra aplicar as reservas de time:', e.message); }
 try { LIGA.ajustarOrganizador(); } catch (e) { log('Liga: não deu pra ajustar a conta de quem organiza:', e.message); }
 const LIGA_AUTO = process.env.LIGA_AUTO !== '0';
 function lerJson(arq, padrao) {
@@ -398,6 +399,7 @@ function ligaGet(req, res, ip) {
   if (!quem) return responder(res, 401, { erro: 'Código de acesso inválido.' });
   const extra = { convitesTime: LIGA.convitesTimeDe(quem) };
   if (quem.admin) extra.convites = LIGA.convitesAbertos();
+  if (quem.admin) extra.convitesDono = LIGA.convitesDono(quem);
   responder(res, 200, Object.assign({ pessoa: quem.pessoa, admin: quem.admin, site: LIGA.contas.temSite(quem.pessoa), logins: LIGA.contas.quantosSite(quem.pessoa), versao: LIGA.versao(), liga: LIGA.ligaPara(quem) }, extra));
 }
 // ---------- entrar com o login do site (Google ou Discord), sem código ----------
@@ -457,6 +459,10 @@ async function ligaConvite(req, res, ip) { // jogador pra seguidor: { usar } / {
   else if (corpo.desligarTime !== undefined) r = LIGA.desligarConviteTime(quem, corpo.desligarTime);
   else if (corpo.verTime !== undefined) r = LIGA.verConviteTime(corpo.verTime);
   else if (corpo.entrarTime !== undefined) r = LIGA.entrarPeloConviteTime(quem, corpo.entrarTime, corpo.jogador);
+  else if (corpo.criarDono !== undefined) r = LIGA.criarConviteDono(quem, corpo.criarDono);
+  else if (corpo.desligarDono !== undefined) r = LIGA.desligarConviteDono(quem, corpo.desligarDono);
+  else if (corpo.verDono !== undefined) r = LIGA.verConviteDono(corpo.verDono);
+  else if (corpo.usarDono !== undefined) r = LIGA.usarConviteDono(quem, corpo.usarDono, corpo.escolha);
   else r = { ok: false, erro: 'Pedido inválido.', status: 400 };
   responder(res, r.ok ? 200 : (r.status || 422), Object.assign(r, { versao: LIGA.versao() }));
 }

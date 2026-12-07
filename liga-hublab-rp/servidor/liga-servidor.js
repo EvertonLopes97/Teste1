@@ -298,6 +298,66 @@ function LigaServidor(op) {
       return { ok: true, entrou, aviso, clube: sigla, nome: liga.clubes[sigla].nome, jogador: { nome: m.j.nome } };
     } catch (e) { liga = JSON.parse(copia); log('Convite do time quebrou:', e.message); return { ok: false, erro: 'Não deu certo (erro no servidor).' }; }
   }
+  // ---------- link pra dono de time: quem abre escolhe um time sem dono, ou cria um novo quando os da liga já têm dono ----------
+  // Só quem organiza faz. max = quantas pessoas podem usar (1 = um amigo; 0 = sem limite, pra mandar num grupo).
+  function criarConviteDono(quem, max) {
+    if (!quem || !quem.admin) return { ok: false, erro: 'Só quem organiza a liga faz esse link.', status: 403 };
+    max = Math.max(0, Math.min(50, Number(max) | 0));
+    const lista = convites(), codigo = novoCodigo(), id = idNovo();
+    lista.push({ tipo: 'dono', id, hash: hashCodigo(codigo), criado: new Date().toISOString(), por: quem.pessoa, usos: 0, max, quem: [] });
+    gravarJson(arqConvites, lista);
+    log('Liga:', quem.pessoa, 'fez link pra dono de time', max ? '(' + max + ' pessoa' + (max > 1 ? 's' : '') + ')' : '(sem limite)');
+    return { ok: true, codigo, id, max };
+  }
+  function desligarConviteDono(quem, id) {
+    if (!quem || !quem.admin) return { ok: false, erro: 'Só quem organiza a liga.', status: 403 };
+    gravarJson(arqConvites, convites().filter(x => !(x.tipo === 'dono' && x.id === String(id || ''))));
+    return { ok: true };
+  }
+  function achaConviteDono(codigo) {
+    if (limparCodigo(codigo).length < 16) return null;
+    const h = Buffer.from(hashCodigo(codigo), 'hex'), lista = convites();
+    const c = lista.filter(x => x.tipo === 'dono' && Buffer.from(String(x.hash), 'hex').length === h.length && crypto.timingSafeEqual(Buffer.from(String(x.hash), 'hex'), h))[0];
+    if (!c || (c.max && (c.usos | 0) >= c.max)) return null;
+    return { c, lista };
+  }
+  function vagasDono() { return G.timesVagos(liga).map(s => ({ sigla: s, nome: liga.clubes[s].nome, cidade: liga.clubes[s].cidade || '', cores: liga.clubes[s].cores })); }
+  function verConviteDono(codigo) {
+    if (!achaConviteDono(codigo)) return { ok: false, erro: 'Esse link pra dono de time não vale mais. Peça outro pra quem organiza.' };
+    const vagas = vagasDono();
+    return { ok: true, vagas, podeCriar: vagas.length === 0 };
+  }
+  function usarConviteDono(quem, codigo, p) {
+    if (!quem) return { ok: false, erro: 'Entre na liga antes.', status: 401 };
+    if (quem.admin) return { ok: false, erro: 'Você organiza a liga: esse link é pros seus amigos.' };
+    const a = achaConviteDono(codigo);
+    if (!a) return { ok: false, erro: 'Esse link pra dono de time não vale mais. Peça outro pra quem organiza.' };
+    if (liga.ordem.some(s => liga.clubes[s].dono === quem.pessoa)) return { ok: false, erro: 'Você já é dono de um time.' };
+    p = p || {};
+    const copia = JSON.stringify(liga); let r;
+    try {
+      if (p.sigla) {
+        const c = liga.clubes[String(p.sigla).toUpperCase()];
+        if (!c || !G.vagaDeTime(liga, c)) return { ok: false, erro: 'Esse time não está mais livre. Escolha outro.' };
+        c.dono = quem.pessoa; c.gestor = quem.pessoa;
+        (liga.pedidosTime || []).forEach(x => { if (x.status === 'pendente' && (x.clube === c.sigla || x.dono === quem.pessoa)) x.status = 'recusado'; });
+        G.noticia(liga, c.nome + ' agora é de ' + quem.pessoa + '.');
+        r = { ok: true, clube: c.sigla, nome: c.nome, novo: false };
+      } else {
+        r = G.criarTimeNovo(liga, quem.pessoa, p.novo || {});
+        if (r && r.ok) r.novo = true;
+      }
+    } catch (e) { liga = JSON.parse(copia); log('Link de dono quebrou:', e.message); return { ok: false, erro: 'Não deu certo (erro no servidor).' }; }
+    if (!r || r.ok === false) { liga = JSON.parse(copia); return { ok: false, erro: (r && r.erro) || 'Não deu certo.' }; }
+    a.c.usos = (a.c.usos | 0) + 1; a.c.quem = (a.c.quem || []).concat({ pessoa: quem.pessoa, clube: r.clube, quando: new Date().toISOString() }).slice(-50);
+    gravarJson(arqConvites, a.lista); salvar();
+    log('Liga:', quem.pessoa, r.novo ? 'criou o time ' + r.clube + ' (acesso)' : 'pegou o ' + r.clube, 'pelo link de dono');
+    return r;
+  }
+  function convitesDono(quem) {
+    if (!quem || !quem.admin) return [];
+    return convites().filter(x => x.tipo === 'dono').map(x => ({ id: x.id, criado: x.criado, usos: x.usos | 0, max: x.max | 0, quem: (x.quem || []).map(q => q.pessoa + ' (' + q.clube + ')') }));
+  }
   function convitesTimeDe(quem) {
     return convites().filter(x => x.tipo === 'time' && podeNoTime(quem, x.sigla)).map(x => ({ sigla: x.sigla, criado: x.criado, usos: x.usos | 0 }));
   }
@@ -340,21 +400,37 @@ function LigaServidor(op) {
     if (!liga.organizador) return;
     donosSite().organizador.forEach(uid => antesDoLoginSite(uid));
   }
+  // times reservados (donos-site.json): o de quem organiza fica com ele; o de sócio espera a pessoa entrar.
+  // Reservado não aparece como vaga no link de dono nem no "Pedir um time".
+  function aplicarReservas() {
+    const cfg = donosSite(), res = {};
+    Object.keys(cfg.donos).forEach(uid => {
+      const s = String((cfg.donos[uid] || {}).time || '').toUpperCase(), c = liga.clubes[s];
+      if (!c) return;
+      if (cfg.organizador.indexOf(uid) >= 0 && liga.organizador) { if (!c.dono || c.dono === liga.organizador) { c.dono = liga.organizador; c.gestor = liga.organizador; res[s] = true; } return; }
+      if (!c.dono || c.dono === liga.organizador) res[s] = true;
+    });
+    const antes = JSON.stringify(liga.reservas || {});
+    liga.reservas = res;
+    if (antes !== JSON.stringify(res)) salvar();
+  }
   // chamado depois do login pelo site: quem tem time reservado já fica dono dele
   function depoisDoLoginSite(uid, pessoa) {
     const d = donosSite().donos[String(uid || '')];
     if (!d || !d.time || !liga.clubes[d.time]) return;
     const c = liga.clubes[d.time];
     if (c.dono === pessoa) return;
-    if (!G.vagaDeTime(liga, c) || liga.ordem.some(s => liga.clubes[s].dono === pessoa)) return;
+    if ((c.dono && c.dono !== liga.organizador) || liga.ordem.some(s => liga.clubes[s].dono === pessoa)) return;
     c.dono = pessoa; c.gestor = pessoa;
+    if (liga.reservas) delete liga.reservas[d.time];
     salvar();
     log('Liga:', c.nome, 'ficou com', pessoa, '(time reservado pro login do site', uid + ')');
   }
 
   return {
     contas,
-    contaVazia, antesDoLoginSite, depoisDoLoginSite, ajustarOrganizador,
+    contaVazia, antesDoLoginSite, depoisDoLoginSite, ajustarOrganizador, aplicarReservas,
+    criarConviteDono, desligarConviteDono, verConviteDono, usarConviteDono, convitesDono,
     liga: () => liga,
     ligaPara,
     criarConvidado, refazerConvite, usarConvite,

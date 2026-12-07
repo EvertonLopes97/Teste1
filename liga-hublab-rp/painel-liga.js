@@ -30,7 +30,7 @@
   var SITE_LIGA = 'https://hublab.agency', PAGINA_LIGA = SITE_LIGA + '/liga-rp/liga';
   var NO_SITE = /^https:$/.test(location.protocol) && /(^|\.)hublab\.agency$/.test(location.hostname) && location.hostname !== 'bot.hublab.agency';
   var PARAMS = (function () { try { return new URLSearchParams(location.search); } catch (e) { return { get: function () { return null; } }; } })();
-  var conviteJogador = PARAMS.get('convite') || '', conviteTime = PARAMS.get('time') || '', timeDoConvite = null, tentouSite = false, convitesFeitos = false;
+  var conviteDono = PARAMS.get('dono') || '', conviteJogador = PARAMS.get('convite') || '', conviteTime = PARAMS.get('time') || '', timeDoConvite = null, tentouSite = false, convitesFeitos = false;
 
   // ---------- liga no servidor: cada ação vai pro servidor, que confere quem pode e guarda ----------
 
@@ -77,7 +77,7 @@
       }
       if (!r.liga) { aviso(r.erro || 'O servidor não respondeu direito.', true); return false; }
       guardarTreino();
-      liga = r.liga; servidor = { pessoa: r.pessoa, admin: !!r.admin, site: !!r.site, logins: r.logins || 0, convites: r.convites || [], convitesTime: r.convitesTime || [] }; oficialFora = false;
+      liga = r.liga; servidor = { pessoa: r.pessoa, admin: !!r.admin, site: !!r.site, logins: r.logins || 0, convites: r.convites || [], convitesTime: r.convitesTime || [], convitesDono: r.convitesDono || [] }; oficialFora = false;
       pref.dono = r.pessoa; if (!pref.sigla || !liga.clubes[pref.sigla]) pref.sigla = liga.ordem[0]; salvarPref();
       try { localStorage.setItem(CHAVE, JSON.stringify(liga)); localStorage.setItem('ligaHubLab.servidor', '1'); } catch (e) { /* cópia só pro 3D */ }
       render(); processarConvites(); return true;
@@ -104,7 +104,7 @@
   }
   // só os parâmetros de convite seguem pro login (o resto do endereço fica de fora)
   function paramsConvite() {
-    var q = []; if (conviteJogador) q.push('convite=' + encodeURIComponent(conviteJogador)); if (conviteTime) q.push('time=' + encodeURIComponent(conviteTime));
+    var q = []; if (conviteJogador) q.push('convite=' + encodeURIComponent(conviteJogador)); if (conviteTime) q.push('time=' + encodeURIComponent(conviteTime)); if (conviteDono) q.push('dono=' + encodeURIComponent(conviteDono));
     return q.length ? '?' + q.join('&') : '';
   }
   function linkLogin(google) {
@@ -120,6 +120,12 @@
       if (!r.ok) return aviso(r.erro || 'O convite não deu certo.', true);
       pref.entrou = true; if (!meusClubes().length) pref.modo = 'sozinho'; salvarPref(); abaAtual = 'jogador';
       aviso('Pronto: ' + r.jogador.nome + ' agora é o seu jogador.'); baixarDoServidor();
+    });
+    if (conviteDono) pedir('POST', urlOficial('liga/convite'), { verDono: conviteDono }).then(function (r) {
+      if (!r.ok) { limparParam('dono'); conviteDono = ''; return aviso(r.erro || 'Esse link não vale mais.', true); }
+      if (servidor.admin) { limparParam('dono'); conviteDono = ''; return aviso('Esse é o seu link pra dono de time: mande pros amigos. Você já organiza a liga.'); }
+      if (meusClubes().length) { limparParam('dono'); conviteDono = ''; return aviso('Você já é dono de um time na liga.'); }
+      telaConviteDono(r);
     });
     if (conviteTime) pedir('POST', urlOficial('liga/convite'), { verTime: conviteTime }).then(function (r) {
       if (!r.ok) { limparParam('time'); conviteTime = ''; return aviso(r.erro || 'Esse link de convite não vale mais.', true); }
@@ -147,6 +153,66 @@
     }, 'principal');
     return h('div', { class: 'pilha' }, campo(rotulo || 'Link', inp), h('div', { class: 'botoes' }, b),
       h('p', { class: 'ajuda' }, 'O link só aparece agora. Se perder, é só fazer outro (o antigo para de valer).'));
+  }
+  // chegou pelo link pra dono de time: escolhe um time sem dono, ou cria um novo quando todos já têm dono
+  function telaConviteDono(r) {
+    var m = $('conteudo'); m.textContent = ''; m.focus && m.focus();
+    var usar = function (escolha) {
+      pedir('POST', urlOficial('liga/convite'), { usarDono: conviteDono, escolha: escolha }).then(function (x) {
+        if (!x.ok) return aviso(x.erro || 'Não deu certo.', true);
+        limparParam('dono'); conviteDono = '';
+        pref.entrou = true; pref.modo = 'time'; pref.sigla = x.clube; salvarPref(); abaAtual = 'clube';
+        aviso(x.novo ? 'Pronto! O ' + x.nome + ' é seu. Ele joga a próxima disputa da liga de acesso.' : 'Pronto! O ' + x.nome + ' agora é seu.');
+        baixarDoServidor();
+      }).catch(function () { aviso('Sem conexão com o servidor.', true); });
+    };
+    m.appendChild(h('h2', {}, 'Escolha o seu time'));
+    if (r.vagas && r.vagas.length) {
+      m.appendChild(h('p', {}, 'Você foi convidado pra ser dono de um time da liga. Escolha um dos times sem dono: ele passa a ser seu na hora, e depois você muda nome, escudo, uniforme e elenco em Clube.'));
+      var grade = h('div', { class: 'pilha' });
+      r.vagas.forEach(function (v) {
+        grade.appendChild(h('div', { class: 'cartao botoes', role: 'group', 'aria-label': v.nome },
+          escudoCanvas(v.sigla, 64), h('span', {}, h('strong', {}, v.nome), v.cidade ? ' • ' + v.cidade : ''),
+          botao('Quero esse', function () { if (confirmar('Ficar com o ' + v.nome + '?')) usar({ sigla: v.sigla }); }, 'principal')));
+      });
+      m.appendChild(grade);
+      return;
+    }
+    var nome = entrada('text', '', { maxlength: 40 }), sig = entrada('text', '', { maxlength: 3, placeholder: 'FAL', style: 'text-transform:uppercase' });
+    var cidade = entrada('text', '', { maxlength: 40 }), insta = entrada('text', '', { maxlength: 31, placeholder: '@dotime' });
+    var c1 = entrada('color', '#1d4ed8'), c2 = entrada('color', '#ffffff');
+    m.appendChild(cartao('Criar o seu time',
+      h('p', {}, 'Os times da liga já têm dono, então você cria um time novo. Ele entra na liga de acesso: joga a próxima disputa que a organização montar (Série B ou torneio de acesso). O elenco vem pronto e você troca pelos seus jogadores quando quiser.'),
+      h('div', { class: 'campos' }, campo('Nome do time', nome), campo('Sigla (3 letras)', sig), campo('Cidade', cidade), campo('@ do time (opcional)', insta)),
+      h('div', { class: 'campos' }, campo('Cor principal', c1), campo('Segunda cor', c2)),
+      h('div', { class: 'botoes' }, botao('Criar meu time', function () {
+        usar({ novo: { nome: nome.value, sigla: sig.value, cidade: cidade.value, insta: insta.value, cor1: c1.value, cor2: c2.value } });
+      }, 'principal'))));
+    nome.focus();
+  }
+  // Gestão: link pra amigo virar dono de time
+  function cartaoLinkDono() {
+    var lugar = h('div', {}), qtd = selecao([[1, 'Uma pessoa (link de um amigo só)'], [0, 'Sem limite (pra mandar num grupo)']], 1);
+    var lista = h('ul', {});
+    (servidor.convitesDono || []).forEach(function (x) {
+      lista.appendChild(h('li', {}, 'Feito em ' + new Date(x.criado).toLocaleDateString('pt-BR') + ' • ' + (x.max ? x.usos + ' de ' + x.max + ' uso' : x.usos + ' uso' + (x.usos === 1 ? '' : 's') + ', sem limite') +
+        (x.quem && x.quem.length ? ' • ' + x.quem.join(', ') : '') + ' ',
+        botao('Desligar', function () { pedir('POST', urlOficial('liga/convite'), { desligarDono: x.id }).then(function (r) { if (!r.ok) return aviso(r.erro || 'Não deu certo.', true); aviso('Link desligado.'); baixarDoServidor(); }); })));
+    });
+    var vagas = G.timesVagos ? G.timesVagos(liga) : [];
+    return cartao('Link pra dono de time',
+      h('p', {}, 'Quem abrir o link entra com o Google ou o Discord e escolhe um time sem dono, que passa a ser dele na hora. Quando todos os times tiverem dono, o link deixa criar um time novo, que vai pra liga de acesso.'),
+      h('p', { class: 'ajuda' }, vagas.length ? 'Times livres agora: ' + vagas.map(function (s) { return liga.clubes[s].nome; }).join(', ') + '. Os reservados (o seu e o do seu sócio) não aparecem.' : 'Todos os times da liga têm dono: quem entrar pelo link cria um time novo.'),
+      h('div', { class: 'campos' }, campo('Quem pode usar', qtd)), lugar,
+      h('div', { class: 'botoes' }, botao('Fazer o link', function () {
+        pedir('POST', urlOficial('liga/convite'), { criarDono: +qtd.value }).then(function (r) {
+          if (!r.ok) return aviso(r.erro || 'Não deu certo.', true);
+          lugar.textContent = ''; lugar.appendChild(caixaLink(PAGINA_LIGA + '?dono=' + encodeURIComponent(r.codigo), 'Link pra dono de time'));
+          aviso('Link pronto. Copie e mande pro seu amigo.');
+          pedir('GET', urlOficial('liga')).then(function (x) { if (x.convitesDono) servidor.convitesDono = x.convitesDono; });
+        });
+      }, 'principal')),
+      (servidor.convitesDono || []).length ? h('h4', {}, 'Links feitos') : null, (servidor.convitesDono || []).length ? lista : null);
   }
   // link de convite do time: quem abre cai direto na criação do jogador e já entra no time
   function cartaoLinkTime(sigla) {
@@ -177,8 +243,9 @@
     try { $('abas').hidden = true; if ($('barra-abas')) $('barra-abas').hidden = true; document.body.classList.remove('com-abas'); $('caixa-clube').hidden = true; } catch (e) { /* ok */ }
     var limpaSaiu = function () { try { localStorage.removeItem('ligaHubLab.saiu'); } catch (e) { /* ok */ } };
     m.appendChild(h('h2', {}, 'Entrar na liga'));
-    if (conviteJogador || conviteTime) m.appendChild(cartao('Você recebeu um convite',
-      h('p', {}, conviteTime ? 'Entre com a sua conta e você cai direto na criação do seu jogador, já no time que te chamou.'
+    if (conviteJogador || conviteTime || conviteDono) m.appendChild(cartao('Você recebeu um convite',
+      h('p', {}, conviteDono ? 'Entre com a sua conta e escolha o seu time na liga: um que ainda não tem dono, ou um time novo seu.'
+                 : conviteTime ? 'Entre com a sua conta e você cai direto na criação do seu jogador, já no time que te chamou.'
                              : 'Entre com a sua conta e o jogador que criaram pra você passa a ser seu.')));
     var bGoogle = h('a', { class: 'botao principal', href: linkLogin(true), onclick: limpaSaiu }, NO_SITE ? 'Entrar com Google' : 'Entrar pelo site do HubLab');
     m.appendChild(cartao('Entre com a sua conta',
@@ -636,14 +703,15 @@
     var c = clube(), r = resumo();
     var prox = G.proximaRodada(liga).filter(function (j) { return j.casa === c.sigla || j.fora === c.sigla; })[0];
     var tab = G.tabela(liga), pos = 0; tab.forEach(function (t, i) { if (t.sigla === c.sigla) pos = i + 1; });
-    var hero = h('section', { class: 'hero', 'aria-labelledby': 't-hero' }, h('p', { class: 'rotulo', id: 't-hero' }, prox ? 'Próximo jogo do ' + c.nome + ' • rodada ' + prox.rodada : c.nome + ': temporada encerrada'));
+    var hero = h('section', { class: 'hero', 'aria-labelledby': 't-hero' }, h('p', { class: 'rotulo', id: 't-hero' }, prox ? 'Próximo jogo do ' + c.nome + ' • rodada ' + prox.rodada : c.acesso ? c.nome + ': na fila da liga de acesso' : c.nome + ': temporada encerrada'));
+    if (c.acesso && !prox) hero.appendChild(h('p', {}, 'O seu time já é seu: monte o elenco, o uniforme e o escudo. Ele joga a próxima disputa que a organização montar (liga de acesso ou Série B).'));
     if (prox) {
       hero.appendChild(confronto(prox));
       hero.appendChild(h('p', { style: 'text-align:center;margin:0' }, G.horaLocal(prox.inicio, liga.config.fuso)));
       hero.appendChild(h('div', { class: 'botoes', style: 'justify-content:center' }, botaoAssistir(prox, 'principal')));
     }
     hero.appendChild(h('div', { class: 'chips' },
-      h('span', { class: 'chip' }, h('b', {}, pos + 'º'), ' lugar'), h('span', { class: 'chip' }, h('b', {}, String(tab[pos - 1].pts)), ' pontos'),
+      pos ? h('span', { class: 'chip' }, h('b', {}, pos + 'º'), ' lugar') : null, pos ? h('span', { class: 'chip' }, h('b', {}, String(tab[pos - 1].pts)), ' pontos') : null,
       h('span', { class: 'chip' }, 'Caixa ', h('b', {}, dinheiro(c.caixa))), h('span', { class: 'chip' }, h('b', {}, String(G.pontosTreino(liga, c))), ' treinos sobrando')));
     var ul = h('ul', {});
     G.metas(liga, c.sigla).forEach(function (mt) { ul.appendChild(h('li', {}, h('span', { class: 'pill ' + (mt.ok ? 'ok' : 'ruim') }, mt.ok ? 'em dia' : 'atrasada'), ' ' + mt.texto + ': ' + mt.atual)); });
@@ -2031,6 +2099,7 @@
         });
       }, 'principal')), lugar,
       (servidor.convites || []).length ? h('h3', {}, 'Esperando entrar') : null, (servidor.convites || []).length ? lista : null));
+    m.appendChild(cartaoLinkDono());
     // link de convite de qualquer time
     var st = selecao(liga.ordem.map(function (x) { return [x, liga.clubes[x].nome]; }), pref.sigla), lt = h('div', {});
     function mostra() { lt.textContent = ''; var c = cartaoLinkTime(st.value); if (c) lt.appendChild(c); }

@@ -350,7 +350,7 @@
 
   function tabela(liga) {
     var t = {};
-    liga.ordem.forEach(function (s) { t[s] = { sigla: s, nome: liga.clubes[s].nome, j: 0, v: 0, e: 0, d: 0, gp: 0, gc: 0, sg: 0, pts: 0, forma: [] }; });
+    liga.ordem.forEach(function (s) { if (!liga.clubes[s].acesso) t[s] = { sigla: s, nome: liga.clubes[s].nome, j: 0, v: 0, e: 0, d: 0, gp: 0, gc: 0, sg: 0, pts: 0, forma: [] }; });
     liga.jogos.slice().sort(function (x, y) { return Date.parse(x.inicio) - Date.parse(y.inicio); }).forEach(function (j) {
       if (!j.placar) return;
       var a = t[j.casa], b = t[j.fora], ga = j.placar[0], gb = j.placar[1];
@@ -1232,7 +1232,29 @@
   // ===================== pedir um time (quem organiza analisa e aprova) =====================
   // Vaga: time que ainda está sem dono ou com quem organiza a liga. A pessoa pede, com o nome e o @ do time;
   // quem organiza aprova (o time passa pra ela, com o nome novo) ou recusa. Um pedido por pessoa de cada vez.
-  function vagaDeTime(liga, c) { return !!c && (!c.dono || (!!liga.organizador && c.dono === liga.organizador)); }
+  // time reservado (liga.reservas[sigla]: o de quem organiza ou o de um sócio) não é vaga pra ninguém pedir
+  function vagaDeTime(liga, c) { return !!c && !c.acesso && !(liga.reservas && liga.reservas[c.sigla]) && (!c.dono || (!!liga.organizador && c.dono === liga.organizador)); }
+  // time novo, quando os times da liga já têm dono: entra na fila de acesso (não joga a liga em andamento,
+  // joga a próxima disputa que quem organiza montar, como uma Série B / liga de acesso)
+  function criarTimeNovo(liga, dono, p) {
+    dono = nomeLimpo(dono, 40); p = p || {};
+    if (dono.length < 2) return erro('Entre na liga antes de criar um time.');
+    if (liga.ordem.some(function (s) { return liga.clubes[s].dono === dono; })) return erro('Você já cuida de um time.');
+    if (!p.forcar && timesVagos(liga).length) return erro('Ainda tem time sem dono na liga: escolha um deles.');
+    var nome = nomeLimpo(p.nome, 40); if (nome.length < 3) return erro('Põe o nome do time.');
+    var sigla = String(p.sigla || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3);
+    if (sigla.length !== 3) return erro('A sigla tem 3 letras (ex.: FAL).');
+    if (liga.clubes[sigla]) return erro('A sigla ' + sigla + ' já é de outro time. Escolha outra.');
+    var insta = handleInsta(p.insta); if (insta === null) return erro('@ do Instagram inválido.');
+    var cor1 = COR.test(p.cor1 || '') ? p.cor1 : '#1d4ed8', cor2 = COR.test(p.cor2 || '') ? p.cor2 : '#ffffff';
+    var base = LT.gerarTime({ nome: nome, sigla: sigla, estado: '', cidade: nomeLimpo(p.cidade, 40), formacao: '4-4-2',
+      cores: { primaria: cor1, secundaria: cor2 }, uniforme: { modelo: 'lisa', calcao: cor2, meiao: cor1, goleiro: '#f97316' },
+      estadio: 'Estádio do ' + nome });
+    var c = adicionarClube(liga, base, dono);
+    c.gestor = dono; c.insta = insta || ''; c.acesso = true; c.gerado = true;
+    noticia(liga, 'O ' + nome + ' chega pra liga de acesso, de ' + dono + '.');
+    return { ok: true, clube: c.sigla, nome: c.nome, acesso: true };
+  }
   function timesVagos(liga) { return liga.ordem.filter(function (s) { return vagaDeTime(liga, liga.clubes[s]); }); }
   function pedirTime(liga, dono, sigla, p) {
     dono = nomeLimpo(dono, 40); if (dono.length < 2) return erro('Entre na liga antes de pedir um time.');
@@ -1701,7 +1723,7 @@
     editarClube: editarClube, handleInsta: handleInsta,
     proporAmistoso: proporAmistoso, responderAmistoso: responderAmistoso,
     pedirClube: pedirClube, entrarNoTime: entrarNoTime, substituirTime: substituirTime, substituirJogador: substituirJogador,
-    checarRegraTime: checarRegraTime, passarTime: passarTime, vagaDeTime: vagaDeTime, timesVagos: timesVagos, pedirTime: pedirTime, responderPedidoTime: responderPedidoTime, assumirJogador: assumirJogador, treinarMeuJogador: treinarMeuJogador, treinosProprios: treinosProprios,
+    checarRegraTime: checarRegraTime, passarTime: passarTime, vagaDeTime: vagaDeTime, timesVagos: timesVagos, criarTimeNovo: criarTimeNovo, noticia: noticia, pedirTime: pedirTime, responderPedidoTime: responderPedidoTime, assumirJogador: assumirJogador, treinarMeuJogador: treinarMeuJogador, treinosProprios: treinosProprios,
     inscreverSeguidor: inscreverSeguidor, usarInscritos: usarInscritos,
     fantasiaDe: fantasiaDe, abrirPacote: abrirPacote, montarFantasia: montarFantasia, jogoNaoOficial: jogoNaoOficial,
     FOCOS: FOCOS, pontosTreino: pontosTreino, treinar: treinar, treinarJogador: treinarJogador, treinarPosicao: treinarPosicao,
