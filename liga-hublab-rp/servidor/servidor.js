@@ -430,7 +430,7 @@ async function ligaEntrar(req, res, ip) {
   let corpo; try { corpo = await lerCorpo(req, 4096); } catch (e) { return responder(res, 400, { erro: e.message }); }
   const u = await conferirNoSite(corpo.bilhete);
   if (!u) return responder(res, 401, { erro: 'Não deu pra confirmar o seu login no site. Entre de novo.' });
-  try { const r = LIGA.contas.entrarPeloSite(u.uid, u.nome); log('Liga: entrou pelo site', r.pessoa + (r.nova ? ' (conta nova)' : '')); responder(res, 200, { ok: true, codigo: r.codigo, pessoa: r.pessoa, admin: r.admin, nova: r.nova }); }
+  try { LIGA.antesDoLoginSite(u.uid); const r = LIGA.contas.entrarPeloSite(u.uid, u.nome); LIGA.depoisDoLoginSite(u.uid, r.pessoa); log('Liga: entrou pelo site', r.pessoa + (r.nova ? ' (conta nova)' : '')); responder(res, 200, { ok: true, codigo: r.codigo, pessoa: r.pessoa, admin: r.admin, nova: r.nova }); }
   catch (e) { responder(res, 400, { erro: e.message }); }
 }
 async function ligaVincular(req, res, ip) { // quem já entra com código liga o login do site na conta dele

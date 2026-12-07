@@ -44,6 +44,7 @@ function Contas(arq) {
   function todas() { const l = lerJson(arq, []); return Array.isArray(l) ? l : []; }
   return {
     todas: () => todas().map(c => ({ pessoa: c.pessoa, admin: !!c.admin, criada: c.criada, site: !!c.siteUid, codigo: !!c.hash })),
+    todasCompletas: () => todas().map(c => ({ pessoa: c.pessoa, admin: !!c.admin, siteUid: c.siteUid || '' })),
     criar(pessoa, admin) {
       pessoa = nomePessoa(pessoa);
       if (pessoa.length < 2) throw new Error('Nome curto demais.');
@@ -95,7 +96,7 @@ function Contas(arq) {
     // quem já tem conta (ex.: o administrador com o código) liga o login do site nela; depois entra só com o login
     // podeJuntar(pessoa): diz se a outra conta com esse login está vazia (sem time, jogador nem pedido); aí ela some
     // e o login passa pra esta conta (ex.: o organizador entrou com o Google antes de ligar o login na conta dele)
-    vincularSite(pessoa, uid, podeJuntar) {
+    vincularSite(pessoa, uid, podeJuntar, forcar) {
       uid = String(uid || '').slice(0, 80);
       if (!uid) throw new Error('Login do site inválido.');
       let l = todas();
@@ -104,9 +105,10 @@ function Contas(arq) {
       const outra = l.filter(x => x.siteUid === uid && x !== c)[0];
       let juntou = '';
       if (outra) {
-        if (outra.admin || typeof podeJuntar !== 'function' || !podeJuntar(outra.pessoa)) throw new Error('Esse login do site já tem conta na liga, como ' + outra.pessoa + '. Peça pra quem organiza tirar ela antes.');
+        const vazia = !outra.admin && typeof podeJuntar === 'function' && podeJuntar(outra.pessoa);
+        if (!vazia && !(forcar && !outra.admin)) throw new Error('Esse login do site já tem conta na liga, como ' + outra.pessoa + '. Peça pra quem organiza tirar ela antes.');
         c.sessoes = (Array.isArray(c.sessoes) ? c.sessoes : []).concat(Array.isArray(outra.sessoes) ? outra.sessoes : []).slice(-10);
-        l = l.filter(x => x !== outra); juntou = outra.pessoa;
+        if (vazia) { l = l.filter(x => x !== outra); juntou = outra.pessoa; } else { delete outra.siteUid; delete outra.sessoes; juntou = outra.pessoa + ' (ficou sem o login)'; }
       }
       c.siteUid = uid;
       gravarJson(arq, l);
@@ -298,9 +300,41 @@ function LigaServidor(op) {
     return JSON.stringify(liga).indexOf(alvo) < 0;
   }
 
+  // donos-site.json (na pasta do servidor; a pasta de dados pode ter outro que vale por cima):
+  //   { "organizador": ["1"], "donos": { "11": { "time": "SIGLA" } } }
+  // "organizador": ids de conta do site que entram direto como quem organiza (Google e Discord da mesma pessoa).
+  // "donos": id da conta do site -> time que fica com essa pessoa assim que ela entra (se o time estiver vago).
+  function donosSite() {
+    const base = lerJson(path.join(__dirname, 'donos-site.json'), {}) || {};
+    const extra = lerJson(path.join(path.dirname(arqLiga), 'donos-site.json'), {}) || {};
+    const org = [].concat(base.organizador || [], extra.organizador || []).map(String);
+    return { organizador: org, donos: Object.assign({}, base.donos || {}, extra.donos || {}) };
+  }
+  // chamado antes do login pelo site: se o id é de quem organiza, o login vai pra conta de quem organiza
+  function antesDoLoginSite(uid) {
+    uid = String(uid || '');
+    const cfg = donosSite();
+    if (cfg.organizador.indexOf(uid) < 0 || !liga.organizador) return;
+    const jaTem = contas.todasCompletas().some(x => x.pessoa === liga.organizador && x.siteUid === uid);
+    if (jaTem) return;
+    try { const r = contas.vincularSite(liga.organizador, uid, contaVazia, true); log('Liga: login do site', uid, 'ligado em', liga.organizador + (r.juntou ? ' (antes era ' + r.juntou + ')' : '')); }
+    catch (e) { log('Liga: não liguei o login do site em quem organiza:', e.message); }
+  }
+  // chamado depois do login pelo site: quem tem time reservado já fica dono dele
+  function depoisDoLoginSite(uid, pessoa) {
+    const d = donosSite().donos[String(uid || '')];
+    if (!d || !d.time || !liga.clubes[d.time]) return;
+    const c = liga.clubes[d.time];
+    if (c.dono === pessoa) return;
+    if (!G.vagaDeTime(liga, c) || liga.ordem.some(s => liga.clubes[s].dono === pessoa)) return;
+    c.dono = pessoa; c.gestor = pessoa;
+    salvar();
+    log('Liga:', c.nome, 'ficou com', pessoa, '(time reservado pro login do site', uid + ')');
+  }
+
   return {
     contas,
-    contaVazia,
+    contaVazia, antesDoLoginSite, depoisDoLoginSite,
     liga: () => liga,
     ligaPara,
     criarConvidado, refazerConvite, usarConvite,
