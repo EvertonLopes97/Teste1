@@ -42,7 +42,7 @@ if errorlevel 1 (
 )
 
 echo  3/3 Instalando e ligando no servidor...
-ssh -t -i "%CHAVE%" %USUARIO%@%SERVIDOR% "mkdir -p ~/liga-hublab-rp && tar -xzf ~/liga-hublab-rp.tgz -C ~/liga-hublab-rp && rm -f ~/liga-hublab-rp.tgz && bash ~/liga-hublab-rp/servidor/instalar-no-servidor.sh"
+ssh -t -i "%CHAVE%" %USUARIO%@%SERVIDOR% "mkdir -p ~/liga-hublab-rp && tar -xzf ~/liga-hublab-rp.tgz -C ~/liga-hublab-rp && rm -f ~/liga-hublab-rp.tgz && sed -i 's/\r$//' ~/liga-hublab-rp/servidor/*.sh && bash ~/liga-hublab-rp/servidor/instalar-no-servidor.sh"
 
 del "%PACOTE%" 2>nul
 echo.
