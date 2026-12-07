@@ -25,7 +25,7 @@
       await script('atleta3d.js');
       if (!raiz.LIGA_BONECO) {
         try {
-          if (!raiz.LIGA_ATLETA_GLB) await script('modelos/atleta.js');
+          if (!raiz.LIGA_ATLETA_GLB) await script(/[?&]boneco=antigo\b/.test(location.search) ? 'modelos/atleta-antigo.js' : 'modelos/atleta.js');
           var mods = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/utils/SkeletonUtils.js')]);
           var bin = Uint8Array.from(atob(raiz.LIGA_ATLETA_GLB), function (c) { return c.charCodeAt(0); });
           var gltf = await new Promise(function (ok, erro) { new mods[0].GLTFLoader().parse(bin.buffer, '', ok, erro); });

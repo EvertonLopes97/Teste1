@@ -44,6 +44,34 @@
   };
   // patrocinadores DA LIGA (provisórios, trocar quando o Everton fechar): placas, faixa e narração
   function patroConfig() { return window.LIGA_PATROCINIOS_CONFIG || []; }
+  // números das camisas de quem sai e de quem entra (procura no time todo, titulares e reservas)
+  // gols, assistências e cartões de cada jogador na partida: viram ícones na frente do nome (placa em cima da cabeça)
+  function anotarMarca(ev) {
+    if (!app.marcas) app.marcas = {};
+    function m(id) { return app.marcas[id] || (app.marcas[id] = { gols: 0, assist: 0, amar: 0, verm: 0 }); }
+    if (ev.tipo === 'gol') {
+      var feito = false;
+      if (ev.id && !ev.contra) { m(ev.id).gols++; feito = true; }
+      if (ev.assistId) { m(ev.assistId).assist++; feito = true; }
+      return feito;
+    }
+    if (ev.tipo === 'cartao' && ev.id) {
+      if (ev.cor === 'vermelho') m(ev.id).verm = 1; else m(ev.id).amar++;
+      return true;
+    }
+    return false;
+  }
+  function iconeLanceEl(tipo) {
+    var c = document.createElement('canvas'); c.width = 44; c.height = 44; c.className = 'lance-ico'; c.setAttribute('aria-hidden', 'true');
+    if (window.LigaSimbolo) window.LigaSimbolo.iconeLance(c.getContext('2d'), tipo, 2, 22, 40);
+    return c;
+  }
+  function numerosDaTroca(ev) {
+    var Tm = app.info && app.info.times && app.info.times[ev.time]; if (!Tm) return { time: ev.time };
+    var todos = [].concat(Tm.escalacao || [], Tm.reservas || [], Tm.saíram || []);
+    function num(nome) { for (var i = 0; i < todos.length; i++) if (todos[i] && todos[i].nome === nome) return todos[i].numero; return ''; }
+    return { time: ev.time, sai: num(ev.nome), entra: num(ev.outro) };
+  }
   function patroFaixa(nome) { var c = patroConfig().filter(function (x) { return x.nome === nome; })[0]; return c && c.faixa ? c.faixa : nome; }
   function patrocinios() { return window.LIGA_PATROCINIOS && window.LIGA_PATROCINIOS.length ? window.LIGA_PATROCINIOS : ['Seu anúncio aqui', 'Patrocinador oficial', 'HubLab Agency']; }
 
@@ -397,7 +425,7 @@
     app.fA = app.fB = app.partida.frames[0];
     app.acum = 0; app.vistos = 0; app.fila = []; app.placar = [0, 0]; app.golsLista = []; app.ultimoGol = null; app.fimAnunciado = false;
     app.rodando = false; app.comecou = false;
-    app.eventosTodos = []; app.pausaAte = 0; app.minutoPatro = -1; app.proxNotas = 0;
+    app.eventosTodos = []; app.marcas = {}; app.pausaAte = 0; app.minutoPatro = -1; app.proxNotas = 0;
     fecharEntrevista(true); $('tv-sub').hidden = true; app.subAte = 0;
     app.intervaloSeg = parseInt(op.intervalo || ($('sel-intervalo') ? $('sel-intervalo').value : 300), 10) || 0;
     app.trava = op.trava || null; aplicarTrava();
@@ -446,11 +474,13 @@
   function tratarEvento(ev, silencioso) {
     if (ev.placar) app.placar = ev.placar.slice();
     app.eventosTodos.push(ev);
+    if (anotarMarca(ev) && app.v3d) app.v3d.atualizarArtes();
     var fala = narrar(ev);
     var li = document.createElement('li');
     li.className = 'p' + ev.prio;
     var min = document.createElement('span'); min.className = 'min'; min.textContent = (ev.minTexto || ev.min) + "'";
     li.appendChild(min);
+    if (ev.tipo === 'gol' && !ev.contra) { li.appendChild(iconeLanceEl('gol')); if (ev.assistId) li.appendChild(iconeLanceEl('assist')); }
     if (ev.tipo === 'cartao') { var ct = document.createElement('span'); ct.className = 'cartao-ico ' + (ev.cor === 'vermelho' ? 'verm' : 'amar'); ct.setAttribute('aria-hidden', 'true'); li.appendChild(ct); }
     li.appendChild(document.createTextNode(' ' + fala + (ev.criado ? ' ★' : '')));
     var lista = $('lances'); lista.insertBefore(li, lista.firstChild);
@@ -462,6 +492,9 @@
       var tv = $('tv-placar'); tv.classList.add('gol'); setTimeout(function () { tv.classList.remove('gol'); }, 4000);
       if (app.v3d && !silencioso) app.v3d.comemorar(ev.time);
     }
+    // substituição: o quarto árbitro levanta a placa com os números (e a TV mostra)
+    if (ev.tipo === 'aviso_troca' && app.v3d && app.v3d.avisarTroca && !silencioso) app.v3d.avisarTroca(numerosDaTroca(ev));
+    if (ev.tipo === 'substituicao' && app.v3d && app.v3d.trocaFeita && !silencioso) app.v3d.trocaFeita(ev);
     if ((ev.tipo === 'trave' || ev.tipo === 'espalmada' || ev.tipo === 'penalti') && app.v3d && app.v3d.reagir && !silencioso) app.v3d.reagir();
     if (ev.tipo === 'intervalo' && app.trava && app.modo === 'local') { // ao vivo: o intervalo acaba no relógio de parede
       app.trava.t1 = ev.k;
@@ -1255,6 +1288,7 @@
     ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(0, 0, W, H);
     ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = '#c4b5fd'; ctx.font = 'bold 44px system-ui, sans-serif'; ctx.fillText('LIGA HUBLAB RP', W / 2, 92);
+    if (window.LigaSimbolo) window.LigaSimbolo.selo(ctx, 92, 92, 66);
     ctx.fillStyle = '#e5e7eb'; ctx.font = '28px system-ui, sans-serif'; ctx.fillText('Jogo simulado por IA • personagens fictícios', W / 2, 136);
     // placar
     ctx.fillStyle = 'rgba(0,0,0,.75)'; roundRect(ctx, 40, 170, W - 80, 180, 28); ctx.fill();
@@ -1362,6 +1396,7 @@
     var g = x.createLinearGradient(0, 0, W, H); g.addColorStop(0, T[0].cores.primaria); g.addColorStop(1, T[1].cores.primaria);
     x.fillStyle = g; x.fillRect(0, 0, W, H); x.fillStyle = 'rgba(0,0,0,.62)'; x.fillRect(0, 0, W, H);
     x.textAlign = 'center'; x.fillStyle = '#c4b5fd'; x.font = 'bold 52px system-ui, sans-serif'; x.fillText('LIGA HUBLAB RP', W / 2, 100);
+    if (window.LigaSimbolo) { window.LigaSimbolo.selo(x, 100, 100, 74); x.textAlign = 'center'; }
     x.fillStyle = '#e5e7eb'; x.font = '30px system-ui, sans-serif';
     x.fillText(app.fimAnunciado ? 'Resultado final' : ('Parcial • ' + relogioDe(tickAtual())), W / 2, 150);
     x.fillStyle = '#fff'; x.font = 'bold 60px system-ui, sans-serif';
@@ -1436,7 +1471,7 @@
     if (app.v3d || !window.THREE) return;
     try {
       if (!window.LigaVisao3D) throw new Error('visao3d.js não carregou');
-      app.v3d = new window.LigaVisao3D($('tela3d'), { pref: function () { return pref; }, arteDe: arteDe, placar: placarTelao, direcaoAtaque: direcaoAtaque });
+      app.v3d = new window.LigaVisao3D($('tela3d'), { pref: function () { return pref; }, arteDe: arteDe, marcasDe: function (id) { return app.marcas ? app.marcas[id] : null; }, placar: placarTelao, direcaoAtaque: direcaoAtaque });
     }
     catch (e) { app.v3d = null; $('aviso-palco').textContent = 'Seu aparelho não abriu o 3D. Mostrando bolinhas.'; }
     if (app.v3d && app.info) { app.v3d.montar(app.info); }

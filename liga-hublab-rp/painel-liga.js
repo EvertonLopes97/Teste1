@@ -28,7 +28,8 @@
         'darVitamina', 'comprarLivre', 'venderParaLiga', 'anunciar', 'comprarAnunciado', 'fazerProposta', 'melhorarProposta',
         'cancelarProposta', 'responderProposta', 'renovarContrato', 'responderEntrada', 'melhorarEstadio', 'personalizarEstadio',
         'editarClube', 'editarIdentidade', 'editarTreinador', 'editarJogador', 'responderComoJogador', 'pedirEntrada', 'treinarMeuJogador',
-        'criarMeuJogador', 'substituirTime', 'passarTime', 'simularJogo', 'editarAgenda', 'abrirColetiva', 'responderColetiva', 'publicarColetiva'];
+        'criarMeuJogador', 'substituirTime', 'passarTime', 'simularJogo', 'editarAgenda', 'abrirColetiva', 'responderColetiva', 'publicarColetiva',
+        'proporAmistoso', 'responderAmistoso'];
     var g = Object.create(base);
     ACOES_SERVIDOR.forEach(function (fn) {
       if (typeof base[fn] !== 'function') return;
@@ -250,11 +251,24 @@
     $('link-escudo').href = 'escudo.html?time=' + encodeURIComponent(c.sigla);
     $('in-pessoa').value = pessoa();
     var nav = $('abas'); nav.textContent = ''; nav.hidden = !pref.entrou;
-    ABAS.forEach(function (a) {
-      var b = h('button', { type: 'button', role: 'tab', id: 'aba-' + a[0], 'aria-selected': a[0] === abaAtual ? 'true' : 'false', 'aria-controls': 'conteudo',
-                           tabindex: a[0] === abaAtual ? '0' : '-1', onclick: function () { irPara(a[0]); } }, a[1]);
+    // layout aplicativo: no celular as 4 primeiras abas ficam na barra de baixo e o resto no "Mais"
+    var barra = $('barra-abas'), mais = $('btn-mais-abas'), atualExtra = false;
+    if (barra) { barra.hidden = !pref.entrou; barra.classList.remove('aberta'); document.body.classList.toggle('com-abas', !!pref.entrou); }
+    // na barra de baixo ficam as 4 mais usadas (Início, Jogos, Escalação ou Meu jogador, Mercado); o resto vai pro "Mais"
+    var PRIOR = ['inicio', 'jogos', 'elenco', 'jogador', 'mercado', 'noticias'];
+    var naBarra = ABAS.map(function (a) { return a[0]; }).sort(function (x, y) { var px = PRIOR.indexOf(x), py = PRIOR.indexOf(y); return (px < 0 ? 99 : px) - (py < 0 ? 99 : py); }).slice(0, 4);
+    ABAS.forEach(function (a, i) {
+      var extra = ABAS.length > 5 && naBarra.indexOf(a[0]) < 0;
+      if (extra && a[0] === abaAtual) atualExtra = true;
+      var b = h('button', { type: 'button', role: 'tab', id: 'aba-' + a[0], 'aria-selected': a[0] === abaAtual ? 'true' : 'false', 'aria-controls': 'conteudo', class: extra ? 'aba-extra' : '', style: ABAS.length > 5 && !extra ? '--ordem:' + naBarra.indexOf(a[0]) : null,
+                           tabindex: a[0] === abaAtual ? '0' : '-1', onclick: function () { irPara(a[0]); } },
+                h('span', { class: 'ic', 'aria-hidden': 'true' }, a[0] === 'inicio' ? '🏠' : (ICONES[a[0]] || '•')), h('span', {}, a[1]));
       nav.appendChild(b);
     });
+    if (mais) {
+      mais.hidden = !(ABAS.length > 5); mais.setAttribute('aria-expanded', 'false'); mais.classList.toggle('tem-atual', atualExtra);
+      mais.onclick = function () { var ab = !barra.classList.contains('aberta'); barra.classList.toggle('aberta', ab); mais.setAttribute('aria-expanded', ab ? 'true' : 'false'); };
+    }
   }
   function irPara(aba, focar) {
     abaAtual = aba; lugarEscolhido = -1; selEsc = null;
@@ -267,7 +281,7 @@
   function render() {
     if (precisaCodigo && !servidor) return telaCodigo('');
     var main = $('conteudo');
-    if (!pref.entrou) { main.textContent = ''; $('abas').hidden = true; $('caixa-clube').hidden = true; return telaEntrada(main); }
+    if (!pref.entrou) { main.textContent = ''; $('abas').hidden = true; if ($('barra-abas')) $('barra-abas').hidden = true; document.body.classList.remove('com-abas'); $('caixa-clube').hidden = true; return telaEntrada(main); }
     montarTopo();
     if (abaAtual !== 'ajuda' && !ABAS.some(function (a) { return a[0] === abaAtual; })) abaAtual = 'inicio';
     main.textContent = '';
@@ -398,8 +412,57 @@
     var txt = est === 'aovivo' ? '🔴 Ao vivo agora' : est === 'encerrado' ? 'Ver a reprise' : est === 'antes' ? 'Assistir (começa ' + G.horaLocal(j.inicio, liga.config.fuso) + ')' : 'Assistir em 3D';
     return h('a', { class: 'botao ' + (est === 'aovivo' ? 'principal ' : '') + (cls || ''), href: 'index.html?ligaJogo=' + encodeURIComponent(j.id) }, txt);
   }
+  // faixa de chamada do layout aplicativo: o selo, o nome e os dois botões que mais se usa
+  function bannerApp(m, modo) {
+    var temTime = souAdmin() || meusClubes().length;
+    var prim = modo === 'sozinho' ? ['Meu jogador', 'jogador'] : modo === 'assistir' ? ['Ver jogos', 'jogos'] : temTime ? ['Montar meu time', 'elenco'] : ['Criar meu time', 'inicio'];
+    var sub = modo === 'assistir' ? 'Jogos em 3D com narração, tabela, artilharia e notícias.' : 'Monte seu time ou seu jogador, jogue em 3D e acompanhe a narração ao vivo.';
+    var bts = h('div', { class: 'botoes' });
+    if (prim[1] !== 'inicio') bts.appendChild(botao(prim[0], function () { irPara(prim[1]); }, 'principal'));
+    if (prim[1] !== 'jogos') bts.appendChild(botao('Ver jogos', function () { irPara('jogos'); }, 'vazado'));
+    m.appendChild(h('section', { class: 'banner-app', 'aria-labelledby': 't-banner' },
+      h('img', { src: 'simbolo/selo-128.png', alt: '', width: 128, height: 128 }),
+      h('p', { class: 'marca-app' }, 'LIGA HUBLAB RP', h('span', { class: 'selo-modo ' + (servidor ? 'oficial' : 'treino') }, servidor ? 'Liga oficial' : 'Liga de treino')),
+      h('h2', { id: 't-banner' }, 'O campeonato do RP'), h('p', { class: 'sub' }, sub), bts));
+    if (!servidor) m.appendChild(avisoTreino());
+  }
+  // a liga do aparelho é só pra treinar e simular; a oficial (jogos no horário, pontos e ranking) roda no servidor da liga
+  function avisoTreino() {
+    var url = String(window.LIGA_OFICIAL_URL || '').replace(/\/+$/, '');
+    return h('section', { class: 'cartao aviso-treino', 'aria-labelledby': 't-treino' },
+      h('h3', { id: 't-treino' }, 'Esta é a sua liga de treino'),
+      h('p', {}, 'Ela fica só neste aparelho, pra você simular e testar o time à vontade. Nada daqui vale ponto nem conta no ranking.'),
+      h('p', {}, 'A liga oficial roda no servidor da Liga HubLab: os jogos têm dia e hora marcados, e os jogos da liga e os amistosos valem ponto.'),
+      /^https:\/\//.test(url) ? h('div', { class: 'botoes' }, h('a', { class: 'botao principal', href: url + '/liga.html' }, 'Entrar na liga oficial'))
+        : h('p', { class: 'ajuda' }, 'O endereço da liga oficial aparece aqui quando ela abrir. Quem organiza manda o código de entrada no privado.'));
+  }
+  // linha curta embaixo do nome de cada cartão (o que tem de novo ali)
+  function estadoDaAba(k) {
+    try {
+      var c = clube(), mj;
+      if (k === 'jogos') {
+        var vivo = (liga.jogos || []).filter(function (j) { return G.estadoHorario && G.estadoHorario(liga, j) === 'aovivo'; })[0];
+        if (vivo) return [liga.clubes[vivo.casa].sigla + ' x ' + liga.clubes[vivo.fora].sigla + ' • ao vivo', 'vivo'];
+        var p = G.proximaRodada(liga)[0];
+        return p ? [liga.clubes[p.casa].sigla + ' x ' + liga.clubes[p.fora].sigla + ' • ' + G.horaLocal(p.inicio, liga.config.fuso)] : ['Temporada encerrada'];
+      }
+      if (k === 'elenco' && c) return [(c.formacao || '') + ' • ' + c.elenco.length + ' jogadores', 'ouro'];
+      if (k === 'treino' && c) return [G.pontosTreino(liga, c) + ' treinos sobrando'];
+      if (k === 'mercado' && c) { var n = (liga.propostas || []).filter(function (p) { return p.para === c.sigla && p.status === 'pendente' && !p.aceiteClube; }).length; return [n ? n + (n > 1 ? ' propostas chegando' : ' proposta chegando') : 'Livres e anúncios', n ? 'ouro' : '']; }
+      if (k === 'noticias') { var q = (liga.noticias || []).length; return [q ? q + ' notícias' : 'Sem notícias ainda']; }
+      if (k === 'jogadores') { var est = G.estatisticasJogadores ? G.estatisticasJogadores(liga) : null, art = est && est.artilharia && est.artilharia[0]; return [art ? 'Artilheiro: ' + art.nome + ', ' + art.gols : 'Artilharia e assistências']; }
+      if (k === 'clube' && c) return [c.nome];
+      if (k === 'estadio') return ['Arquibancada, gramado e entorno'];
+      if (k === 'treinador' && c) return ['Caixa ' + dinheiro(c.caixa)];
+      if (k === 'jogador') { mj = pessoa() && G.meuJogador(liga, pessoa()); return [mj ? mj.j.nome + ' • overall ' + G.geral(mj.j) : 'Crie o seu jogador', mj ? '' : 'ouro']; }
+      if (k === 'gestao') return ['Rodadas, regras e times'];
+      if (k === 'ajuda') return ['Passo a passo'];
+    } catch (e) { /* cartão sem linha */ }
+    return [''];
+  }
   function telaInicio(m) {
     var modo = pref.modo || 'time';
+    bannerApp(m, modo);
     var nots = (liga.noticias || []).slice(-10).reverse();
     if (nots.length) {
       var rolo = h('div', { class: 'rolo', 'aria-hidden': 'true' });
@@ -410,10 +473,12 @@
     var pilha = h('div', { class: 'pilha' }); m.appendChild(pilha);
     if (modo === 'sozinho') heroJogador(pilha); else if (modo === 'assistir') heroAssistir(pilha); else heroTime(pilha);
     var pend = blocoPendencias(true); if (pend) pilha.appendChild(pend);
-    var lad = h('div', { class: 'ladrilhos' });
-    if (temAoVivo) lad.appendChild(h('a', { class: 'botao principal', href: 'assistir', style: 'min-height:4.6rem;flex-direction:column;justify-content:center;font-weight:700' }, h('span', { class: 'ic', 'aria-hidden': 'true' }, '🔴'), 'Ao vivo agora'));
+    var lad = h('div', { class: 'cartoes-app' });
+    if (temAoVivo) lad.appendChild(h('a', { class: 'botao principal', href: 'assistir', style: 'min-height:7rem;flex-direction:column;justify-content:center;font-weight:700;border-radius:.8rem' }, h('span', { class: 'ic', 'aria-hidden': 'true' }, '🔴'), 'Ao vivo agora'));
     ABAS.slice(1).forEach(function (x) {
-      lad.appendChild(h('button', { type: 'button', onclick: function () { irPara(x[0]); } }, h('span', { class: 'ic', 'aria-hidden': 'true' }, ICONES[x[0]] || '•'), x[1]));
+      var e = estadoDaAba(x[0]);
+      lad.appendChild(h('button', { type: 'button', onclick: function () { irPara(x[0]); } }, h('span', { class: 'ic', 'aria-hidden': 'true' }, ICONES[x[0]] || '•'),
+        h('span', { class: 'tit' }, x[1]), e[0] ? h('span', { class: 'estado ' + (e[1] || '') }, e[0]) : null));
     });
     m.appendChild(lad);
   }
@@ -986,8 +1051,11 @@
   function telaJogos(m) {
     var c = clube();
     m.appendChild(h('h2', {}, 'Jogos e tabela'));
+    m.appendChild(h('p', { class: 'ajuda' }, servidor ? 'Liga oficial: jogos com dia e hora marcados, que valem ponto.' : 'Liga de treino: só neste aparelho, não vale ponto nem ranking.'));
     if (pref.modo !== 'time') c = { sigla: '', nome: '' };
     m.appendChild(cartaoTabela(c.sigla));
+    m.appendChild(cartaoAmistosos(c));
+    m.appendChild(cartaoRanking(c.sigla));
     var prox = G.proximaRodada(liga);
     if (prox.length) {
       var lista = h('div', { class: 'jogos-lista' });
@@ -1011,13 +1079,61 @@
   // um jogo numa linha: escudo, sigla, placar (ou horário), sigla, escudo e o botão
   function linhaJogo(j) {
     var casa = liga.clubes[j.casa], fora = liga.clubes[j.fora];
-    var meio = j.placar ? h('strong', { class: 'placar' }, j.placar[0] + ' x ' + j.placar[1]) : h('span', { class: 'hora' }, G.horaLocal(j.inicio, liga.config.fuso));
-    return h('div', { class: 'linha-jogo', role: 'group', 'aria-label': 'Rodada ' + j.rodada + ': ' + casa.nome + (j.placar ? ' ' + j.placar[0] + ' x ' + j.placar[1] + ' ' : ' contra ') + fora.nome },
-      h('span', { class: 'rod' }, 'R' + j.rodada),
+    var meio = j.placar ? h('strong', { class: 'placar' }, j.placar[0] + ' x ' + j.placar[1]) : h('span', { class: 'hora' }, j.inicio ? G.horaLocal(j.inicio, liga.config.fuso) : 'sem hora');
+    var am = !j.rodada;
+    return h('div', { class: 'linha-jogo', role: 'group', 'aria-label': (am ? 'Amistoso' : 'Rodada ' + j.rodada) + ': ' + casa.nome + (j.placar ? ' ' + j.placar[0] + ' x ' + j.placar[1] + ' ' : ' contra ') + fora.nome },
+      h('span', { class: 'rod' }, am ? 'AM' : 'R' + j.rodada),
       h('span', { class: 'lado casa' }, h('span', { class: 'nome-time' }, casa.nome), escudoCanvas(j.casa, 48)),
       meio,
       h('span', { class: 'lado fora' }, escudoCanvas(j.fora, 48), h('span', { class: 'nome-time' }, fora.nome)),
       botaoAssistir(j));
+  }
+  // ranking (como o da Conmebol): jogos da liga e amistosos marcados, todos valem
+  function cartaoRanking(minha) {
+    var tb = h('tbody', {}), rk = G.ranking ? G.ranking(liga) : [];
+    rk.forEach(function (t, i) {
+      tb.appendChild(h('tr', { class: t.sigla === minha ? 'meu' : '' },
+        h('td', { class: 'pos' }, h('span', { class: 'pos-n' }, String(i + 1))),
+        h('th', { scope: 'row', class: 'time-col' }, h('span', { class: 'time-cel' }, escudoCanvas(t.sigla, 40), h('span', { class: 'nome-time' }, t.nome))),
+        h('td', { class: 'num pts' }, String(t.pts)), h('td', { class: 'num' }, String(t.j)), h('td', { class: 'num opc' }, String(t.amistosos)),
+        h('td', { class: 'num' }, (t.sg > 0 ? '+' : '') + t.sg)));
+    });
+    var cab = [['Pos', 'pos'], ['Time', ''], ['Pts', 'num'], ['J', 'num'], ['Amist.', 'num opc'], ['SG', 'num']];
+    return cartao('Ranking HubLab', h('div', { class: 'tabela-rolagem' }, h('table', { class: 'classificacao' }, h('caption', { class: 'sr-only' }, 'Ranking com jogos da liga e amistosos'),
+      h('thead', {}, h('tr', {}, cab.map(function (x) { return h('th', { class: x[1], scope: 'col' }, x[0]); }))), tb)),
+      h('p', { class: 'ajuda' }, 'Como o ranking da Conmebol: conta os jogos da liga e os amistosos marcados. Vitória 3, empate 1. A classificação do campeonato continua só com os jogos da liga.'));
+  }
+  // amistosos: marcar com outro time, aceitar ou recusar, e a lista dos que vão acontecer
+  function cartaoAmistosos(c) {
+    var lista = (liga.amistosos || []).filter(function (a) { return a.status === 'aceito' || a.status === 'proposto'; });
+    var corpo = h('div', {});
+    var marcados = lista.filter(function (a) { return a.status === 'aceito'; });
+    if (marcados.length) {
+      var l = h('div', { class: 'jogos-lista' }); marcados.forEach(function (a) { l.appendChild(linhaJogo(a)); }); corpo.appendChild(l);
+    } else corpo.appendChild(h('p', {}, 'Nenhum amistoso marcado ainda.'));
+    lista.filter(function (a) { return a.status === 'proposto'; }).forEach(function (a) {
+      var casa = liga.clubes[a.casa], fora = liga.clubes[a.fora], quando = a.inicio ? G.horaLocal(a.inicio, liga.config.fuso) : 'sem hora';
+      var meu = podeMexer(a.fora) && (c.sigla === a.fora || (servidor && servidor.admin));
+      corpo.appendChild(h('div', { class: 'linha-proposta' }, h('p', {}, casa.nome + ' chamou ' + fora.nome + ' pra um amistoso (' + quando + '). Esperando ' + fora.nome + ' responder.'),
+        meu ? h('div', { class: 'botoes' },
+          botao('Aceitar', function () { acao(G.responderAmistoso(liga, a.id, a.fora, true), 'Amistoso marcado. Ele vale pro ranking.'); }, 'principal'),
+          botao('Recusar', function () { acao(G.responderAmistoso(liga, a.id, a.fora, false), 'Amistoso recusado.'); })) : null));
+    });
+    if (c.sigla && podeMexer(c.sigla)) {
+      var outros = liga.ordem.filter(function (s) { return s !== c.sigla; }).map(function (s) { return [s, liga.clubes[s].nome]; });
+      var adv = selecao(outros, outros[0] && outros[0][0], { id: 'in-amistoso-adv' });
+      var quando2 = entrada('datetime-local', '', { id: 'in-amistoso-hora', required: true });
+      corpo.appendChild(h('div', { class: 'campos' }, campo('Contra quem', adv), campo('Dia e hora', quando2),
+        botao('Chamar pro amistoso', function () {
+          var ms = Date.parse(quando2.value);
+          if (!quando2.value || isNaN(ms)) return aviso('Escolha o dia e a hora do amistoso.', true);
+          if (ms < Date.now() + 10 * 60000) return aviso('Marque o amistoso pra daqui a pelo menos 10 minutos.', true);
+          acao(G.proporAmistoso(liga, c.sigla, adv.value, new Date(ms).toISOString()), function (r) {
+            return r.amistoso && r.amistoso.status === 'aceito' ? 'Amistoso marcado. Ele vale pro ranking.' : r.amistoso && r.amistoso.status === 'recusado' ? 'O outro time recusou. Tente outro.' : 'Convite mandado. Falta o outro time aceitar.';
+          });
+        }, 'principal')));
+    }
+    return cartao('Amistosos', corpo, h('p', { class: 'ajuda' }, 'Os dois times precisam aceitar. O amistoso passa no horário, ao vivo, e conta pro Ranking HubLab (não entra na classificação do campeonato).'));
   }
   // tabela de classificação: posição, escudo, pontos em destaque, últimos 5 jogos
   function cartaoTabela(minha) {

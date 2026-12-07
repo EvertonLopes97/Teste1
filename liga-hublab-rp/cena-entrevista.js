@@ -35,6 +35,8 @@
         var cx = col * cel + (linha % 2 ? cel / 2 : 0), cy = linha * alt;
         var txt = lista[k % lista.length], cor = cores[k % cores.length]; k++;
         x.save(); x.translate(cx + cel / 2, cy + alt / 2);
+        // a liga entra com o monograma HL (o símbolo das peças pequenas)
+        if (txt === 'LIGA HUBLAB RP' && window.LigaSimbolo) { x.globalAlpha = hc ? 1 : 0.92; window.LigaSimbolo.hl(x, -cel * 0.28, -alt * 0.36, cel * 0.56, alt * 0.72, hc); x.restore(); continue; }
         var tam = Math.min(alt * 0.36, cel * 1.5 / Math.max(6, txt.length));
         x.font = '800 ' + tam + 'px system-ui, Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
         x.fillStyle = cor; x.globalAlpha = hc ? 1 : 0.85;

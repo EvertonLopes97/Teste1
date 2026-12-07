@@ -2,8 +2,9 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
+<link rel="icon" type="image/png" href="simbolo/hl-64.png">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Liga HubLab RP — painel do time (protótipo)</title>
+<title>Liga HubLab RP — painel do time</title>
 <meta name="description" content="Painel da Liga HubLab RP: gerir o time, o elenco, o treino, as contratações, o estádio, o uniforme e o seu jogador.">
 <script type="importmap">
   { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
@@ -28,6 +29,7 @@
   .pular:focus { top: .5rem; }
   header.topo { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .6rem 1rem; border-bottom: 1px solid var(--borda); }
   header.topo h1 { margin: 0; font-size: 1.3em; }
+  .simbolo-topo { width: 1.7em; height: 1.7em; vertical-align: middle; margin-right: .3em; }
   .meu-clube { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
   .meu-clube canvas { width: 40px; height: 40px; }
   header .links { margin-left: auto; display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
@@ -297,13 +299,57 @@
   .legenda-coletiva { min-height: 2.6em; font-weight: 600; }
   .dias-treino { border: 1px solid var(--borda); border-radius: .5rem; display: flex; flex-wrap: wrap; gap: .3rem .9rem; margin: .6rem 0; }
   .agenda-lista { list-style: none; padding: 0; display: grid; gap: .3rem; }
+  /* ===== layout "aplicativo" (opção B, escolhida em 07/12): faixa de chamada, cartões grandes e, no celular, abas embaixo ===== */
+  .banner-app { background: linear-gradient(120deg, #4c1d95, #6d28d9 55%, #7c3aed); border-radius: .9rem; padding: 1.1rem 1.2rem; margin: 0 0 1rem; display: grid; grid-template-columns: auto 1fr; gap: .4rem 1rem; align-items: center; }
+  .banner-app img { width: 5.2rem; height: 5.2rem; grid-row: span 3; }
+  .banner-app .marca-app { margin: 0; font-weight: 800; letter-spacing: .04em; font-size: .95em; color: #fff; }
+  .banner-app h2 { margin: 0; font-size: 1.7em; color: #fff; line-height: 1.15; }
+  .banner-app p.sub { margin: 0; color: #ede9fe; }
+  .banner-app .botoes { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .4rem; }
+  .banner-app .botoes button.principal { border-radius: 999px; padding: .5rem 1.3rem; }
+  .banner-app .botoes button.vazado { border-radius: 999px; padding: .5rem 1.3rem; background: transparent; border: 2px solid #fff; color: #fff; font-weight: 700; }
+  body.alto-contraste .banner-app { background: #000; border: 2px solid var(--destaque); }
+  .cartoes-app { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: .8rem; margin: 1rem 0; }
+  .cartoes-app button { min-height: 7rem; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: .25rem; text-align: left; padding: .9rem 1rem; border-radius: .8rem; background: var(--painel); }
+  .cartoes-app button .ic { font-size: 1.5em; line-height: 1; background: var(--painel2); border-radius: .5rem; padding: .3rem .4rem; margin-bottom: auto; }
+  .cartoes-app button .tit { font-weight: 800; font-size: 1.1em; }
+  .cartoes-app button .estado { color: var(--texto2); font-size: .92em; }
+  .cartoes-app button .estado.vivo { color: var(--ok); } .cartoes-app button .estado.ouro { color: var(--destaque); }
+  nav.abas button .ic { margin-right: .3rem; }
+  #btn-mais-abas { display: none; }
+  .barra-abas[hidden], #btn-mais-abas[hidden] { display: none !important; }
+  @media (max-width: 760px) {
+    body.com-abas { padding-bottom: 5.2rem; }
+    .barra-abas { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--painel); border-top: 1px solid var(--borda); display: flex; }
+    .barra-abas nav.abas { position: static; flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; padding: 0; border: 0; overflow: visible; }
+    .barra-abas nav.abas button, #btn-mais-abas { flex-direction: column; justify-content: center; gap: .1rem; min-height: 4.4rem; font-size: .78em; font-weight: 600; padding: .3rem .1rem; border: 0; border-radius: 0; background: transparent; }
+    .barra-abas nav.abas button .ic, #btn-mais-abas .ic { font-size: 1.45em; margin: 0; }
+    .barra-abas nav.abas button[aria-selected="true"] { background: transparent; color: var(--destaque); border: 0; box-shadow: inset 0 3px 0 var(--destaque); }
+    .barra-abas nav.abas button.aba-extra { display: none; }
+    .barra-abas nav.abas button { order: var(--ordem, 0); }
+    .barra-abas.aberta nav.abas { position: absolute; bottom: 100%; left: 0; right: 0; grid-template-columns: repeat(3, 1fr); background: var(--painel); border-top: 2px solid var(--destaque); box-shadow: 0 -10px 30px rgba(0,0,0,.6); }
+    .barra-abas.aberta nav.abas button:not(.aba-extra) { display: none; }
+    .barra-abas.aberta nav.abas button.aba-extra { display: inline-flex; }
+    #btn-mais-abas { display: inline-flex; flex: 0 0 25%; color: var(--texto); }
+    #btn-mais-abas[aria-expanded="true"], #btn-mais-abas.tem-atual { color: var(--destaque); }
+    .banner-app { grid-template-columns: 1fr; text-align: left; }
+    .banner-app img { width: 3.6rem; height: 3.6rem; grid-row: auto; }
+    .banner-app h2 { font-size: 1.4em; }
+    .cartoes-app { grid-template-columns: 1fr 1fr; gap: .6rem; }
+    .cartoes-app button { min-height: 6.2rem; padding: .7rem; }
+  }
+  .selo-modo { display: inline-block; margin-left: .6rem; padding: .1rem .55rem; border-radius: 999px; font-size: .8em; letter-spacing: 0; vertical-align: middle; }
+  .selo-modo.oficial { background: var(--destaque); color: #0f172a; }
+  .selo-modo.treino { border: 2px dashed currentColor; }
+  .aviso-treino { border: 2px dashed var(--destaque); }
+  .linha-proposta { border-top: 1px solid var(--borda); padding-top: .5rem; margin-top: .5rem; }
 </style>
 </head>
 <body>
 <a class="pular" href="#conteudo">Pular para o conteúdo</a>
 <header class="topo">
   <canvas id="escudo-topo" width="80" height="80" aria-hidden="true"></canvas>
-  <h1>Liga HubLab RP</h1>
+  <h1><img class="simbolo-topo" src="simbolo/selo-128.png" alt="" width="128" height="128">Liga HubLab RP</h1>
   <div class="meu-clube" id="caixa-clube">
     <label for="sel-clube" class="linha"><span class="sr-only">Time que estou gerindo</span>
       <select id="sel-clube" aria-label="Time que estou gerindo"></select>
@@ -323,7 +369,10 @@
     </div>
   </details>
 </header>
-<nav class="abas" aria-label="Partes do painel" role="tablist" id="abas"></nav>
+<div class="barra-abas" id="barra-abas">
+  <nav class="abas" aria-label="Partes do painel" role="tablist" id="abas"></nav>
+  <button type="button" id="btn-mais-abas" aria-expanded="false" aria-controls="abas"><span class="ic" aria-hidden="true">☰</span>Mais</button>
+</div>
 <main id="conteudo" tabindex="-1"></main>
 <div id="aviso" role="status" aria-live="polite"></div>
 <dialog id="dlg-jogador" aria-labelledby="dlg-titulo"><div id="dlg-corpo"></div></dialog>
@@ -335,6 +384,7 @@
 <script src="dados/times.js"></script>
 <script src="coletiva.js"></script>
 <script src="liga.js"></script>
+<script src="simbolo-liga.js"></script>
 <script src="uniformes.js"></script>
 <script src="arte-clube.js"></script>
 <script src="artes-time.js"></script>
@@ -344,6 +394,7 @@
 <script src="estadio3d.js"></script>
 <script src="vitrine3d.js"></script>
 <script src="cena-entrevista.js"></script>
+<script src="oficial.js"></script>
 <script src="painel-liga.js"></script>
 </body>
 </html>

@@ -2,9 +2,10 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
+<link rel="icon" type="image/png" href="simbolo/hl-64.png">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Liga HubLab RP — partida (protótipo)</title>
-<meta name="description" content="Protótipo da Liga HubLab RP: futebol simulado com jogadores criados pela torcida, em 3D ou em bolinhas, com narração e acessibilidade.">
+<title>Liga HubLab RP — partida</title>
+<meta name="description" content="Liga HubLab RP: futebol simulado com jogadores criados pela torcida, em 3D ou em bolinhas, com narração e acessibilidade.">
 <style>
   :root {
     --fundo: #0f172a; --painel: #1e293b; --painel2: #273449; --texto: #f8fafc; --texto2: #cbd5e1;
@@ -24,6 +25,8 @@
   .pular:focus { top: .5rem; }
   header.topo { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 1rem; padding: .75rem 1rem; border-bottom: 1px solid var(--borda); }
   header.topo h1 { margin: 0; font-size: 1.4em; }
+  .simbolo-topo { width: 1.6em; height: 1.6em; vertical-align: middle; margin-right: .3em; }
+  .tv-liga .tv-hl { height: 1.05em; width: auto; vertical-align: -.15em; margin-right: .3em; }
   header.topo .paginas { margin-left: auto; display: flex; gap: .8rem; flex-wrap: wrap; }
   .selo { font-size: .6em; vertical-align: middle; background: var(--destaque); color: #000; padding: .1rem .45rem; border-radius: .3rem; font-weight: 700; }
   .aviso-ia { margin: 0; color: var(--texto2); font-size: .9em; }
@@ -165,6 +168,7 @@
   .aba-painel .chat-vivo ol { max-height: none; }
   .cartao-ico { display: inline-block; width: .6em; height: .85em; border-radius: .1em; margin: 0 .2em 0 .1em; vertical-align: -.1em; }
   .cartao-ico.amar { background: #facc15; } .cartao-ico.verm { background: #dc2626; }
+  .lance-ico { width: 1em; height: 1em; vertical-align: -.15em; margin: 0 .15em 0 .1em; }
   .tv-placar .tv-acrescimo { background: #16a34a; color: #fff; }
   .tv-placar .tv-acrescimo[hidden] { display: none; }
   .tv-cartao { position: relative; align-self: flex-start; background: rgba(11,18,32,.92); color: #fff; border-radius: .4rem; padding: .4em .8em .4em 2.2em; font-weight: 700; font-size: clamp(.7rem, 1.5vw, 1rem); pointer-events: none; display: grid; gap: .15em; }
@@ -202,7 +206,7 @@
 <body>
 <a class="pular" href="#placar">Pular para o placar e os controles</a>
 <header class="topo">
-  <h1>Liga HubLab RP <span class="selo">protótipo</span></h1>
+  <h1><img class="simbolo-topo" src="simbolo/selo-128.png" alt="" width="128" height="128">Liga HubLab RP</h1>
   <p class="aviso-ia">Jogo simulado por computador. Times e jogadores são fictícios, alguns criados pela torcida.</p>
   <nav class="paginas" aria-label="Páginas da liga"><a href="liga.html">Painel do time</a> <a href="escudo.html">Escudos dos times</a></nav>
 </header>
@@ -216,7 +220,7 @@
       <div class="tv-avisos"><div id="aviso-palco" class="aviso-palco" aria-hidden="true"></div></div>
       <div class="tv-topo">
       <div id="tv-placar" class="tv-placar" aria-hidden="true">
-        <span class="tv-liga">LIGA HUBLAB</span>
+        <span class="tv-liga"><img class="tv-hl" src="simbolo/hl-faixa-128.png" alt="" width="128" height="90">LIGA HUBLAB</span>
         <span class="tv-time"><img id="tv-esc-casa" alt=""><span id="tv-sig-casa">CAS</span></span>
         <span class="tv-gols" id="tv-gols">0 - 0</span>
         <span class="tv-time"><span id="tv-sig-fora">FOR</span><img id="tv-esc-fora" alt=""></span>
@@ -527,6 +531,8 @@
 <script src="sim.js"></script>
 <script src="dados/times.js"></script>
 <script src="dados/patrocinios.js"></script>
+<script src="icones-marcas.js"></script>
+<script src="simbolo-liga.js"></script>
 <script src="coletiva.js"></script>
 <script src="liga.js"></script>
 <script src="painel-jogo.js"></script>
@@ -536,7 +542,7 @@
 <script src="entrevista3d.js"></script>
 <script src="vozgravada.js"></script>
 <script src="audio/narracao/manifesto.js" onerror="this.remove()"></script>
-<script src="modelos/atleta.js" onerror="this.remove()"></script>
+<script>/* boneco realista por padrão; ?boneco=antigo volta o anterior */ document.write('<script src="modelos/' + (/[?&]boneco=antigo\b/.test(location.search) ? 'atleta-antigo' : 'atleta') + '.js" onerror="this.remove()"><\/script>');</script>
 <script src="uniformes.js"></script>
 <script src="estadio-pecas.js"></script>
 <script src="entorno3d.js"></script>

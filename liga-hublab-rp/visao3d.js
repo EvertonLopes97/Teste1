@@ -182,13 +182,16 @@
     pc.fillStyle = hc ? 'rgba(255,214,10,0.25)' : 'rgba(255,255,255,0.10)';
     for (var k = -1; k < 6; k++) { var bx = x + w * 0.62 + k * h * 0.55; pc.beginPath(); pc.moveTo(bx, h); pc.lineTo(bx + h * 0.5, 0); pc.lineTo(bx + h * 0.72, 0); pc.lineTo(bx + h * 0.22, h); pc.closePath(); pc.fill(); }
     pc.fillStyle = hc ? '#ffd60a' : '#facc15'; pc.fillRect(x, h - 5, w, 5);
-    // bola
+    // selo redondo da liga (o símbolo escolhido); sem ele, a bola de antes
     var r = h * 0.34, bx0 = x + h * 0.55, by = h * 0.5;
+    if (raiz.LigaSimbolo) raiz.LigaSimbolo.selo(pc, bx0, by, h * 0.45, hc);
+    else {
     pc.fillStyle = '#ffffff'; pc.beginPath(); pc.arc(bx0, by, r, 0, Math.PI * 2); pc.fill();
     pc.fillStyle = '#111111'; pc.beginPath();
     for (var i = 0; i < 5; i++) { var an = -Math.PI / 2 + i * Math.PI * 2 / 5; pc[i ? 'lineTo' : 'moveTo'](bx0 + Math.cos(an) * r * 0.42, by + Math.sin(an) * r * 0.42); }
     pc.closePath(); pc.fill();
     pc.strokeStyle = '#111111'; pc.lineWidth = 1.5; pc.beginPath(); pc.arc(bx0, by, r, 0, Math.PI * 2); pc.stroke();
+    }
     // nome
     var tx = x + h * 1.05, livre = w - h * 1.05 - 10, t = 44, txt = 'LIGA HUBLAB RP';
     pc.textAlign = 'left'; pc.textBaseline = 'alphabetic';
@@ -203,12 +206,13 @@
   Visao3D.prototype.placas = function (g, info) {
     var T = this.T, C = this.C, MW = C.w / 2, MH = C.h / 2, hc = this.hc;
     // patrocínios DA LIGA (provisórios: troque em window.LIGA_PATROCINIOS) e os escudos dos dois times
-    var cfg = raiz.LIGA_PATROCINIOS_CONFIG && raiz.LIGA_PATROCINIOS_CONFIG.length ? raiz.LIGA_PATROCINIOS_CONFIG.map(function (c) { return c.placa || c.nome; }) : null;
+    var cfg = raiz.LIGA_PATROCINIOS_CONFIG && raiz.LIGA_PATROCINIOS_CONFIG.length ? raiz.LIGA_PATROCINIOS_CONFIG.map(function (c) { return { txt: c.placa || c.nome, icone: c.icone }; }) : null;
     var patro = (cfg || (raiz.LIGA_PATROCINIOS && raiz.LIGA_PATROCINIOS.length ? raiz.LIGA_PATROCINIOS : ['SEU ANÚNCIO AQUI', 'PATROCINADOR OFICIAL', 'HUBLAB.AGENCY'])).slice(0, 6);
     // a arte da liga ocupa duas placas e aparece duas vezes na volta
     var celulas = [{ esc: 0 }, { liga: true, u: 2 }, { esc: 1 }];
     patro.forEach(function (p, i) {
-      celulas.push({ txt: String(p).toUpperCase().slice(0, 22), cor: ['#22d3ee', '#facc15', '#f472b6', '#4ade80'][i % 4] });
+      var txt = p && p.txt !== undefined ? p.txt : p;
+      celulas.push({ txt: String(txt).toUpperCase().slice(0, 22), icone: p && p.icone, cor: ['#22d3ee', '#facc15', '#f472b6', '#4ade80'][i % 4] });
       if (i === 1 && patro.length > 2) celulas.push({ liga: true, u: 2 });
     });
     // cada placa tem 320 px e a sequência inteira se repete (nunca corta no meio), e o texto encolhe até caber:
@@ -226,6 +230,11 @@
       else if (cel.esc !== undefined && V && V.desenharEscudo) {
         var Tm = info.times[cel.esc]; pc.save(); pc.translate(cx + lw / 2 - 70, 4); V.desenharEscudo(pc, 56, Tm.cores, Tm.sigla, (Tm.uniforme || {}).modelo); pc.restore();
         caber(Tm.sigla, lw / 2 - 10); pc.fillStyle = hc ? '#ffd60a' : '#ffffff'; pc.fillText(Tm.sigla, cx + lw / 2 + 40, 34);
+      } else if (cel.icone && raiz.LigaIcones) {
+        // símbolo da rede (Kick, Instagram) à esquerda e o texto ao lado, os dois centralizados na placa
+        caber(cel.txt, lw - 28 - 56); var tw = pc.measureText(cel.txt).width, x0 = cx + (lw - (44 + 12 + tw)) / 2;
+        var ok = raiz.LigaIcones.desenhar(pc, cel.icone, x0, 10, 44, hc);
+        pc.fillStyle = hc ? '#ffd60a' : '#ffffff'; pc.fillText(cel.txt, ok ? x0 + 56 + tw / 2 : cx + lw / 2, 34);
       } else { caber(cel.txt, lw - 28); pc.fillStyle = hc ? '#ffd60a' : cel.cor; pc.fillText(cel.txt, cx + lw / 2, 34); }
       pc.fillStyle = 'rgba(255,255,255,.12)'; pc.fillRect(cx, 6, 2, 52); // divisória entre as placas
       cx += lw;
@@ -520,6 +529,7 @@
     var x = this.cvTelao.getContext('2d');
     x.fillStyle = '#020617'; x.fillRect(0, 0, 512, 256);
     x.fillStyle = '#a78bfa'; x.font = 'bold 30px system-ui, sans-serif'; x.textAlign = 'center'; x.fillText('LIGA HUBLAB RP', 256, 44);
+    if (raiz.LigaSimbolo) { raiz.LigaSimbolo.hl(x, 12, 10, 64, 46, this.hc); raiz.LigaSimbolo.hl(x, 436, 10, 64, 46, this.hc); }
     x.fillStyle = '#ffffff'; x.font = 'bold 86px system-ui, sans-serif'; x.fillText(texto, 256, 150);
     x.fillStyle = '#facc15'; x.font = 'bold 34px system-ui, sans-serif'; x.fillText(sub, 256, 214);
     this.texTelao.needsUpdate = true;
@@ -1067,7 +1077,7 @@
   };
 
   // plaquinha com número e nome em cima da cabeça: tamanho fixo na tela, então dá pra ler mesmo com a câmera de longe
-  function placaNomeCanvas(j, Tm, img) {
+  function placaNomeCanvas(j, Tm, img, marcas) {
     var cv = document.createElement('canvas'); cv.width = 512; cv.height = 128; var x = cv.getContext('2d');
     var c1 = hexOk(Tm.cores && Tm.cores.primaria, '#1f2937'), c2 = hexOk(Tm.cores && Tm.cores.secundaria, '#ffffff');
     function rr(a, b, w, h, r) { x.beginPath(); x.moveTo(a + r, b); x.arcTo(a + w, b, a + w, b + h, r); x.arcTo(a + w, b + h, a, b + h, r); x.arcTo(a, b + h, a, b, r); x.arcTo(a, b, a + w, b, r); x.closePath(); }
@@ -1090,8 +1100,18 @@
             var w = img.width || img.naturalWidth || 1, h = img.height || img.naturalHeight || 1, k = Math.max(84 / w, 84 / h);
             x.drawImage(img, 178 - w * k / 2, 60 - h * k / 2, w * k, h * k); x.restore(); x0 = 228; } catch (e) { x.restore(); }
     }
+    // ícones de lance na frente do nome: cartão, bola (gol) e chuteira (assistência)
+    var S = raiz.LigaSimbolo, ics = S && marcas ? S.iconesDe(marcas) : [];
+    if (ics.length) {
+      var ti = 50;
+      ics.forEach(function (ic) {
+        if (ic.charAt(0) === '\u00d7') { x.font = '900 38px system-ui, sans-serif'; x.textAlign = 'left'; x.fillStyle = '#ffffff'; x.fillText(ic, x0, 62); x0 += x.measureText(ic).width + 8; }
+        else x0 += S.iconeLance(x, ic, x0, 62, ti) + 4;
+      });
+      x0 += 6;
+    }
     var larg = 496 - x0, t = 66;
-    do { x.font = '900 ' + t + 'px "Arial Black", Impact, system-ui, sans-serif'; } while (x.measureText(nome).width > larg && --t > 26);
+    do { x.font = '900 ' + t + 'px "Arial Black", Impact, system-ui, sans-serif'; } while (x.measureText(nome).width > larg && --t > 20);
     x.textAlign = 'left'; x.lineWidth = 7; x.strokeStyle = '#000000'; x.strokeText(nome, x0, 60);
     x.fillStyle = '#ffffff'; x.fillText(nome, x0, 60);
     return cv;
@@ -1105,10 +1125,12 @@
       J.placa.center.set(0.5, 0); J.placa.renderOrder = 6; J.g.add(J.placa);
     }
     var foto = modo === 'nomefoto' && a && a.img ? a.img : null;
-    var chave = modo + '|' + j.id + '|' + j.numero + '|' + j.nome + '|' + (foto ? a.versao : 0);
+    var marcas = this.ctx.marcasDe ? this.ctx.marcasDe(j.id) : null;
+    var chM = marcas ? [marcas.gols | 0, marcas.assist | 0, marcas.amar | 0, marcas.verm | 0].join('.') : '';
+    var chave = modo + '|' + j.id + '|' + j.numero + '|' + j.nome + '|' + (foto ? a.versao : 0) + '|' + chM;
     if (J.chavePlaca !== chave) {
       if (J.placa.material.map) J.placa.material.map.dispose();
-      J.placa.material.map = this.texturaCanvas(placaNomeCanvas(j, Tm, foto)); J.placa.material.needsUpdate = true; J.chavePlaca = chave;
+      J.placa.material.map = this.texturaCanvas(placaNomeCanvas(j, Tm, foto, marcas)); J.placa.material.needsUpdate = true; J.chavePlaca = chave;
     }
     // tamanho fixo na tela, seja qual for o zoom da câmera
     var tam = (pref.textoGrande ? 0.036 : 0.027) * Math.tan((this.camera ? this.camera.fov : 38) * Math.PI / 360) / Math.tan(19 * Math.PI / 180);
@@ -1219,11 +1241,14 @@
   }
   Visao3D.prototype.arbitragem = function (g, info) {
     var T = this.T, C = this.C, MW = C.w / 2, MH = C.h / 2, hc = this.hc;
-    this.oficiais = null;
+    this.oficiais = null; this.quarto = null;
     if (!info.idxExtras || !info.extras) return; // jogo gravado antes do juiz
     var ix = {}; info.extras.forEach(function (nome, i) { ix[nome] = info.idxExtras + i; });
     var BGa = bonecoGLB();
-    if (BGa && BGa.tipo === 'atleta' && this.arbitragemAtleta) { try { this.arbitragemAtleta(g, info, ix, BGa); return; } catch (e) { if (raiz.console) console.warn('trio 3D novo falhou, usando o simples', e); } }
+    if (BGa && BGa.tipo === 'atleta' && this.arbitragemAtleta) { try { this.arbitragemAtleta(g, info, ix, BGa);
+      // quarto árbitro na linha do meio, com a placa da substituição (sem ele o jogo segue igual)
+      if (this.montarQuarto) { try { this.montarQuarto(g, BGa); } catch (e2) { this.quarto = null; if (raiz.console) console.warn('quarto árbitro falhou', e2); } }
+      return; } catch (e) { if (raiz.console) console.warn('trio 3D novo falhou, usando o simples', e); } }
     var juiz = boneco3D(T, { camisa: hc ? 0xffffff : 0x111111, detalhe: hc ? 0xffffff : 0xfacc15, pele: 0xc68642 });
     g.add(juiz.g);
     // cartão na mão direita (aparece só quando o juiz mostra)
@@ -1342,6 +1367,7 @@
     this.bolaPos = this.bolaPos || new T.Vector3(); this.bolaPos.set(bx, bz, by);
     var ext = this.desenharOficiais(fA, fB, alfa, dt, calmo, bx, by);
     this.extAtual = ext;
+    if (this.quarto && this.desenharQuarto) { try { this.desenharQuarto(dt, calmo); } catch (e) { this.quarto = null; } }
     if (ext && this.jog[0] && this.jog[0].atleta) {
       if (ext.cartao > 0 && !(this._cartaoAnt > 0)) { // falta com cartão: o mais perto da bola cai e levanta
         var melhor = -1, dm = 3.5;
@@ -1493,6 +1519,19 @@
 
   Visao3D.prototype.camera3D = function (fA, fB, bx, by, dt, esc, MW, MH, n, carregador) {
     var T = this.T, pref = this.ctx.pref(), modo = pref.camera, alvo = new T.Vector3(), pos = new T.Vector3();
+    // substituição: a TV corta pro quarto árbitro levantando a placa, com quem sai e quem entra (menos na visão de cima)
+    var Q = this.trocaNaTela ? this.trocaNaTela() : null;
+    if (Q && modo !== 'cima') {
+      var ladoT = Q.fila[0] && Q.fila[0].time === 1 ? 1 : -1;
+      pos.set(ladoT * 4.2, 2.3, Q.zLinha - 8.2); alvo.set(ladoT * 0.5, 1.35, Q.zLinha - 0.4);
+      if (this.camera.fov !== 28) { this.camera.fov = 28; this.camera.updateProjectionMatrix(); this.atualizarArtes(); }
+      if (!this.camTroca) { this.camPos.copy(pos); this.camAlvo.copy(alvo); } // corte seco, como na TV
+      else { var k2 = 1 - Math.exp(-dt * 1.5); this.camPos.lerp(pos, k2); this.camAlvo.lerp(alvo, k2); }
+      this.camTroca = true;
+      this.camera.position.copy(this.camPos); this.camera.lookAt(this.camAlvo);
+      return;
+    }
+    var voltaDaTroca = this.camTroca; this.camTroca = false;
     if (modo === 'cima') {
       var tan = Math.tan(this.camera.fov * Math.PI / 360);
       var h = Math.max((MH + 6) / tan, (MW + 6) / (tan * this.camera.aspect));
@@ -1514,7 +1553,7 @@
     // a TV de perto usa uma lente mais fechada (zoom), como a transmissão de verdade
     var fov = modo === 'tv' ? 28 : 38;
     if (this.camera.fov !== fov) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); this.atualizarArtes(); }
-    var kk = 1 - Math.exp(-dt * (pref.menosMov ? 1.2 : 2.6));
+    var kk = voltaDaTroca ? 1 : 1 - Math.exp(-dt * (pref.menosMov ? 1.2 : 2.6)); // volta pro jogo também em corte seco
     this.camPos.lerp(pos, kk); this.camAlvo.lerp(alvo, kk);
     this.camera.position.copy(this.camPos); this.camera.lookAt(this.camAlvo);
   };

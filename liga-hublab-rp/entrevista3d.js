@@ -78,7 +78,7 @@
     var ptex = new T.CanvasTexture(pcv); ptex.colorSpace = T.SRGBColorSpace; ptex.anisotropy = 4;
     var painel = new T.Mesh(new T.PlaneGeometry(6.4, 3.6), new T.MeshStandardMaterial({ map: ptex, roughness: 0.8 }));
     painel.position.set(-0.1, 1.45, -1.15); cena.add(painel);
-    var mic = montarMicrofone(T); cena.add(mic);
+    var mic = montarMicrofone(T); mic.scale.setScalar(1.25); cena.add(mic); // um pouco maior, pra aparecer bem na TV
     var v = Object.create(raiz.LigaVisao3D.prototype); v.T = T; v.hc = false; v.vitrine = true;
     E = { T: T, cv: cv, r: r, cena: cena, cam: cam, pcv: pcv, ptex: ptex, mic: mic, v: v, chave: '', chavePainel: '', jog: null, rep: null, ultimo: 0, fala: 0, falaRep: 0 };
     return true;
@@ -135,8 +135,11 @@
       J.g.updateMatrixWorld(true); R.g.updateMatrixWorld(true);
       // boca do jogador: um pouco à frente do osso da cabeça
       var frente = new T.Vector3(Math.sin(J.g.rotation.y), 0, Math.cos(J.g.rotation.y));
-      var boca = J.cabeca.getWorldPosition(new T.Vector3()).addScaledVector(frente, 0.1 * (J.escala || 1)); boca.y += 0.025 * (J.escala || 1);
-      var alvo = boca.clone().addScaledVector(frente, 0.1).add(new T.Vector3(0, -0.06, 0));
+      // altura da boca em relação ao osso da cabeça: o boneco realista tem a boca mais baixa (vem nas medidas do modelo)
+      var ro = raiz.LIGA_BONECO && raiz.LIGA_BONECO.cena && raiz.LIGA_BONECO.cena.userData && raiz.LIGA_BONECO.cena.userData.ligaRosto;
+      var dBoca = ro && typeof ro.bocaY === 'number' ? ro.bocaY - 1.6 : 0.025;
+      var boca = J.cabeca.getWorldPosition(new T.Vector3()).addScaledVector(frente, 0.1 * (J.escala || 1)); boca.y += dBoca * (J.escala || 1);
+      var alvo = boca.clone().addScaledVector(frente, 0.34).add(new T.Vector3(0, -0.1, 0)); // a mão fica um palmo à frente, e o globo do microfone para perto da boca
       var br = R.ossosBraco.R;
       apontar(T, br.braco, br.antebraco, alvo);
       apontar(T, br.antebraco, br.mao, alvo);
@@ -147,7 +150,10 @@
       E.mic.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), eixo);
       // câmera de TV: plano americano dos dois, com um respiro leve
       E.cam.aspect = W / H; E.cam.updateProjectionMatrix();
-      E.cam.position.set(0.05 + Math.sin(agora * 0.3) * 0.03, 1.5, 2.7); E.cam.lookAt(-0.1, 1.36, 0);
+      // quando o jogador fala, a câmera chega mais perto (rosto e microfone em destaque); volta quando o repórter pergunta
+      E.perto = (E.perto || 0) + (E.fala - (E.perto || 0)) * (1 - Math.exp(-dt * 0.8));
+      var pz = 2.7 - 0.75 * E.perto, py = 1.5 + 0.05 * E.perto, ay = 1.36 + 0.14 * E.perto, ax = -0.1 + 0.12 * E.perto;
+      E.cam.position.set(0.05 + Math.sin(agora * 0.3) * 0.03, py, pz); E.cam.lookAt(ax, ay, 0);
       if (E.cv.width !== W || E.cv.height !== H) E.r.setSize(W, H, false);
       E.r.render(E.cena, E.cam);
       return E.cv;

@@ -1,6 +1,6 @@
 /*
  * Liga HubLab RP: o atleta 3D (07/12).
- * Corpo atlético de verdade (Quaternius "Universal Base Characters", CC0) com esqueleto completo, olhos, sobrancelha,
+ * Corpo atlético de verdade (boneco realista feito a partir do MakeHuman, CC0, encaixado no esqueleto do Quaternius "Universal Base Characters", CC0; o boneco antigo segue em modelos/atleta-antigo.js) com esqueleto completo, olhos, sobrancelha,
  * 4 cabelos e barba, e 23 movimentos prontos (Quaternius "Universal Animation Library" 1 e 2, CC0): parado, andando,
  * trote, pique, pulo, impulso de cabeceio, carrinho, trombada, derrubado, levantando, arremesso, dança, braços cruzados...
  * O modelo vem de modelos/atleta.js (GLB embutido, abre até com dois cliques no index.html). Ver TERCEIROS.md.
@@ -103,7 +103,7 @@
           .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\troughnessFactor = gZona > 4.5 && gZona < 5.5 ? 0.32 : mix(roughnessFactor, 0.8, gPano);')
           .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n\tnormal = normalize(mix(normal, nonPerturbedNormal, gPano * 0.8));');
     };
-    m.customProgramCacheKey = function () { return 'atleta|' + padrao; };
+    m.customProgramCacheKey = function () { return 'atleta|' + ROSTO.olhoY + '|' + padrao; };
     return m;
   }
   // olhos: com a foto, mostram os olhos da própria foto (projetados do mesmo jeito)
@@ -115,7 +115,7 @@
       sh.fragmentShader = 'varying vec3 vBind; uniform sampler2D uFoto; uniform float uTemFoto; uniform vec2 uFotoO; uniform vec2 uFotoAx; uniform vec2 uFotoAy;\n' +
         sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n\tif (uTemFoto > 0.5) { vec2 uv = uFotoO + vBind.x * uFotoAx + (vBind.y - ' + ROSTO.olhoY.toFixed(3) + ') * uFotoAy; diffuseColor.rgb = texture2D(uFoto, vec2(uv.x, 1.0 - uv.y)).rgb; }');
     };
-    m.customProgramCacheKey = function () { return 'atleta-olhos'; };
+    m.customProgramCacheKey = function () { return 'atleta-olhos|' + ROSTO.olhoY; };
     return m;
   }
 
@@ -162,10 +162,25 @@
                         espetado: 'Raspado', rabo: 'Social', coque: 'Social', longo: 'Longo' };
   // estes ganham, por cima, as peças antigas (volume do black, cachos, dreads...)
   var CABELO_EXTRA = { black: 1, cacheado: 1, dreads: 1, trancas: 1, moicano: 1, rabo: 1, coque: 1, espetado: 1, topete: 1 };
+  // boneco realista (MakeHuman, CC0): 9 cabelos de verdade, as peças antigas só onde não tem malha
+  var CABELO_REAL = { raspado: 'Raspado', degrade: 'Raspado', moicano: 'Raspado', espetado: 'Raspado', black: 'Black', cacheado: 'Black',
+                      dreads: 'Trancas', trancas: 'Trancas', curto: 'Curto', topete: 'Topete', franja: 'Topete', social: 'Social',
+                      undercut: 'Social', rabo: 'Rabo', coque: 'Coque', longo: 'Longo' };
+  var EXTRA_REAL = { moicano: 1, espetado: 1 };
+  // medidas que o próprio modelo traz (o realista tem a cabeça um pouco mais baixa)
+  var CAB_Y = 1.71, ACESS_Y = 1.705, ESC_CAB = 1.045, ESC_BARBA = 1.02;
+  function medidasDoModelo(B) {
+    var ud = (B && B.cena && B.cena.userData) || {};
+    if (ud.ligaRosto) for (var k in ROSTO) if (typeof ud.ligaRosto[k] === 'number') ROSTO[k] = ud.ligaRosto[k];
+    if (typeof ud.ligaCabecaY === 'number') { CAB_Y = ud.ligaCabecaY + 0.005; ACESS_Y = ud.ligaCabecaY; }
+    if (typeof ud.ligaCabeloEscala === 'number') { ESC_CAB = ud.ligaCabeloEscala; ESC_BARBA = 1.0; }
+    return ud.ligaTipo === 'realista';
+  }
 
   // ---------- montar ----------
   P.montarAtleta = function (g, Tm, t, j, goleiro, V, hc, B, opcoes) {
     var T = this.T, G = this.geo, op = opcoes || {};
+    var realista = medidasDoModelo(B);
     var v = j.visual || (V ? V.gerarVisual(j.nome, j.pos) : {});
     var cor = V ? V.cores(v) : { pele: '#c18a5e', cabelo: '#141110', chuteira: '#121212' };
     var u = Tm.uniforme || {};
@@ -190,20 +205,20 @@
     malhas.Corpo.material = mCorpo;
     var mOlhos = olhosAtleta(T, malhas.Olhos.material, U); malhas.Olhos.material = mOlhos;
     var corCab = new T.Color(cor.cabelo).multiplyScalar(1.5);
-    var mCab = new T.MeshStandardMaterial({ map: malhas.Sobrancelha.material.map, color: corCab, roughness: 0.82, side: T.DoubleSide });
+    var mCab = new T.MeshStandardMaterial({ map: malhas.Sobrancelha.material.map, color: corCab, roughness: 0.82, side: T.DoubleSide, alphaTest: malhas.Sobrancelha.material.alphaTest || 0, transparent: !!malhas.Sobrancelha.material.transparent });
     malhas.Sobrancelha.material = mCab;
     [malhas.Corpo, malhas.Olhos, malhas.Sobrancelha].forEach(function (o) { o.castShadow = true; o.frustumCulled = false; o.userData.compartilhada = true; });
     // cabelo e barba do modelo: escolhe e prende na cabeça
-    var cabeca = ossos.Head, cabeloModelo = v.cabelo === 'careca' ? null : (CABELO_MODELO[v.cabelo] || 'Social');
+    var cabeca = ossos.Head, cabeloModelo = v.cabelo === 'careca' ? null : ((realista ? CABELO_REAL : CABELO_MODELO)[v.cabelo] || 'Social');
     var barba = v.barba && v.barba !== 'nenhuma';
-    ['Raspado', 'Social', 'Longo', 'Barba'].forEach(function (nome) {
+    (realista ? ['Raspado', 'Social', 'Curto', 'Topete', 'Black', 'Longo', 'Rabo', 'Coque', 'Trancas', 'Barba'] : ['Raspado', 'Social', 'Longo', 'Barba']).forEach(function (nome) {
       var h = malhas[nome]; if (!h) return;
       var usa = nome === 'Barba' ? barba : nome === cabeloModelo;
       if (!usa || !cabeca) { h.parent.remove(h); return; }
-      var mh = new T.MeshStandardMaterial({ map: h.material.map, color: corCab, roughness: 0.8, side: T.DoubleSide, transparent: nome === 'Barba' && v.barba === 'rala', opacity: v.barba === 'rala' ? 0.55 : 1 });
+      var mh = new T.MeshStandardMaterial({ map: h.material.map, color: corCab, roughness: 0.8, side: T.DoubleSide, alphaTest: h.material.alphaTest || 0, transparent: nome === 'Barba' && v.barba === 'rala', opacity: v.barba === 'rala' ? 0.55 : 1 });
       h.material = mh; h.castShadow = true; h.userData.compartilhada = true;
       // um tiquinho maior que a cabeça do atleta, pra não sumir dentro dela
-      var s = nome === 'Barba' ? 1.02 : 1.045; h.scale.setScalar(s); h.position.set(0, 1.71 * (1 - s), 0.005 * (1 - s));
+      var s = nome === 'Barba' ? ESC_BARBA : ESC_CAB; h.scale.setScalar(s); h.position.set(0, CAB_Y * (1 - s), 0.005 * (1 - s));
       h.updateMatrixWorld(true); cabeca.attach(h);
     });
     // peças antigas de cabelo e acessórios (testeira, brinco, corrente, óculos...) no mesmo lugar da cabeça
@@ -212,13 +227,13 @@
     var escala = clamp((v.altura || 178) / 181, 0.88, 1.12);
     raizB.scale.set(escala * largura, escala, escala * largura);
     if (cabeca && G && !op.semAcessorios) {
-      var cab = new T.Group(); cab.position.set(0, 1.705, 0.0); cabeca.attach(cab);
+      var cab = new T.Group(); cab.position.set(0, ACESS_Y, 0.0); cabeca.attach(cab);
       var dentro = new T.Group(); dentro.scale.setScalar(0.86); cab.add(dentro);
       var add = function (pai, geo, mat, x, y, z, sx, sy, sz) {
         var m = new T.Mesh(geo, mat); m.position.set(x || 0, y || 0, z || 0);
         if (sx) m.scale.set(sx, sy || sx, sz || sx); m.castShadow = true; pai.add(m); return m;
       };
-      if (CABELO_EXTRA[v.cabelo]) this.cabelo(dentro, v, new T.MeshStandardMaterial({ color: cor.cabelo, roughness: 0.85 }), G, add, Tm);
+      if ((realista ? EXTRA_REAL : CABELO_EXTRA)[v.cabelo]) this.cabelo(dentro, v, new T.MeshStandardMaterial({ color: cor.cabelo, roughness: 0.85 }), G, add, Tm);
       else { if (v.faixa === 'testeira') add(dentro, G.faixa, new T.MeshStandardMaterial({ color: Tm.cores.secundaria }), 0, 0.045, 0); this.acessoriosCabeca(dentro, v, G, add, Tm); }
     }
     // pulso e braço
@@ -513,6 +528,89 @@
     }
     return { cartao: cartao, lateral: E(fB, 'lateral'), cabeceio: E(fB, 'cabeceio'), periodo: E(fB, 'periodo'), expulsos: E(fB, 'expulsos') };
   };
+  // ---------- quarto árbitro e a placa eletrônica da substituição ----------
+  // placa de LED: número de quem sai em vermelho (seta pra baixo) e de quem entra em verde (seta pra cima)
+  function desenharPlacaTroca(cv, item, hc) {
+    var x = cv.getContext('2d'), W = cv.width, H = cv.height;
+    x.fillStyle = '#05070c'; x.fillRect(0, 0, W, H);
+    x.strokeStyle = '#1f2937'; x.lineWidth = 10; x.strokeRect(5, 5, W - 10, H - 10);
+    x.fillStyle = 'rgba(255,255,255,0.06)'; x.fillRect(W / 2 - 2, 22, 4, H - 44);
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    function lado(cx, num, cor, cima) {
+      x.fillStyle = hc ? '#ffd60a' : cor;
+      x.beginPath(); // setinha
+      if (cima) { x.moveTo(cx - 26, 64); x.lineTo(cx + 26, 64); x.lineTo(cx, 30); }
+      else { x.moveTo(cx - 26, 30); x.lineTo(cx + 26, 30); x.lineTo(cx, 64); }
+      x.closePath(); x.fill();
+      var t = String(num === undefined || num === null || num === '' ? '-' : num).slice(0, 2), px = 150;
+      x.font = '900 ' + px + 'px "Arial Black", Impact, system-ui, sans-serif';
+      x.shadowColor = hc ? '#ffd60a' : cor; x.shadowBlur = 18; x.fillText(t, cx, H * 0.6); x.shadowBlur = 0;
+    }
+    lado(W * 0.27, item ? item.sai : '', '#ef4444', false);
+    lado(W * 0.73, item ? item.entra : '', '#22c55e', true);
+    return cv;
+  }
+  raiz.LigaPlacaTroca = { desenhar: desenharPlacaTroca };
+  P.montarQuarto = function (g, B) {
+    var T = this.T, MH = this.C.h / 2;
+    var Q = this.oficialAtleta(g, B, 3);
+    Q.quarto = true; Q.zLinha = MH + 2.0; Q.g.position.set(0, 0, Q.zLinha); Q.dir = Math.PI; Q.raiz.rotation.y = Math.PI; Q.vel = 0;
+    var cv = document.createElement('canvas'); cv.width = 512; cv.height = 256; desenharPlacaTroca(cv, null, this.hc);
+    var tex = this.texturaCanvas(cv);
+    var placa = new T.Group();
+    var caixa = new T.Mesh(new T.BoxGeometry(0.62, 0.34, 0.045), new T.MeshStandardMaterial({ color: 0x111827, roughness: 0.6, metalness: 0.3 }));
+    placa.add(caixa);
+    var mLed = new T.MeshBasicMaterial({ map: tex });
+    [1, -1].forEach(function (s) { // as duas faces acendem (o campo e a arquibancada leem)
+      var f = new T.Mesh(new T.PlaneGeometry(0.58, 0.3), mLed); f.position.z = s * 0.024; if (s < 0) f.rotation.y = Math.PI; placa.add(f);
+    });
+    var cabo = new T.Mesh(new T.CylinderGeometry(0.018, 0.018, 0.16, 8), new T.MeshStandardMaterial({ color: 0x0b0b0b }));
+    cabo.position.y = -0.24; placa.add(cabo);
+    placa.visible = false; g.add(placa);
+    Q.placa = placa; Q.cvPlaca = cv; Q.texPlaca = tex; Q.t = 0; Q.fim = -1; Q.fila = []; Q.pendentes = 0; Q.mostrando = -1;
+    this.quarto = Q;
+  };
+  // o app avisa: o juiz parou o jogo pra troca (sai e entra são os números das camisas)
+  P.avisarTroca = function (d) {
+    var Q = this.quarto; if (!Q || !d) return;
+    if (!(Q.fim > Q.t)) { Q.fila = []; Q.ini = Q.t; Q.mostrando = -1; }
+    Q.fila.push({ sai: d.sai, entra: d.entra, time: d.time }); Q.pendentes++;
+    Q.fim = Q.t + 18; // no máximo; acaba antes quando quem entra já entrou
+  };
+  P.trocaFeita = function () {
+    var Q = this.quarto; if (!Q || !(Q.fim > Q.t)) return;
+    Q.pendentes = Math.max(0, Q.pendentes - 1);
+    if (!Q.pendentes) Q.fim = Math.min(Q.fim, Q.t + 4); // dá tempo de ver quem entra correndo pro campo
+  };
+  P.trocaNaTela = function () { var Q = this.quarto; return Q && Q.fim > Q.t ? Q : null; };
+  P.desenharQuarto = function (dt, calmo) {
+    var Q = this.quarto, T = this.T; if (!Q) return;
+    Q.t += dt;
+    var ativo = Q.fim > Q.t;
+    Q.vel = 0; Q.dir = Math.PI; Q.raiz.rotation.y = Math.PI;
+    this.animarAtleta(Q, dt, calmo, false, false);
+    if (!ativo || !Q.ossosBraco) { Q.placa.visible = false; return; }
+    // mais de uma troca: a placa alterna a cada 2,5 s
+    var k = Math.floor((Q.t - (Q.ini || 0)) / 2.5) % Math.max(1, Q.fila.length);
+    if (k !== Q.mostrando) { Q.mostrando = k; desenharPlacaTroca(Q.cvPlaca, Q.fila[k], this.hc); Q.texPlaca.needsUpdate = true; }
+    // braços pra cima segurando a placa acima da cabeça
+    Q.raiz.updateMatrixWorld(true);
+    var frente = new T.Vector3(Math.sin(Q.dir), 0, Math.cos(Q.dir)), cima = new T.Vector3(0, 1, 0);
+    var cab = Q.cabeca.getWorldPosition(new T.Vector3()), maos = new T.Vector3(), n = 0;
+    ['L', 'R'].forEach(function (l) {
+      var o = Q.ossosBraco[l]; if (!o || !o.braco) return;
+      var ombro = o.braco.getWorldPosition(new T.Vector3()), fora = ombro.clone().sub(cab); fora.y = 0;
+      if (fora.lengthSq() < 1e-6) return; fora.normalize();
+      apontarOssoAt(T, o.braco, o.antebraco, fora.clone().multiplyScalar(0.45).add(cima).addScaledVector(frente, 0.2).normalize());
+      apontarOssoAt(T, o.antebraco, o.mao, fora.clone().multiplyScalar(-0.3).add(cima).addScaledVector(frente, 0.25).normalize());
+      o.mao.updateWorldMatrix(true, false); maos.add(o.mao.getWorldPosition(new T.Vector3())); n++;
+    });
+    if (!n) { Q.placa.visible = false; return; }
+    maos.multiplyScalar(1 / n);
+    Q.placa.position.copy(maos).addScaledVector(cima, 0.26).addScaledVector(frente, 0.05);
+    Q.placa.rotation.set(0, Q.dir, 0); Q.placa.visible = true;
+  };
+
   P.oficialAtleta = function (g, B, k) {
     var T = this.T, hc = this.hc;
     var tons = ['#c68642', '#8d5524', '#e0ac69', '#f1c27d'];

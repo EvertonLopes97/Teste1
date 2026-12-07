@@ -75,9 +75,9 @@ const TIME = ['escalar', 'mudarTatica', 'treinar', 'passarFicha', 'definirFuncao
   'darVitamina', 'comprarLivre', 'venderParaLiga', 'anunciar', 'comprarAnunciado', 'fazerProposta', 'melhorarProposta',
   'cancelarProposta', 'responderProposta', 'renovarContrato', 'responderEntrada', 'melhorarEstadio', 'personalizarEstadio',
   'editarClube', 'editarIdentidade', 'editarTreinador', 'mudarNumero', 'cancelarNumero', 'rescindir',
-  'editarAgenda', 'abrirColetiva', 'responderColetiva', 'publicarColetiva'];
+  'editarAgenda', 'abrirColetiva', 'responderColetiva', 'publicarColetiva', 'proporAmistoso'];
 const PESSOA = ['editarJogador', 'responderComoJogador', 'pedirEntrada', 'treinarMeuJogador', 'responderNumero'];
-const ESPECIAIS = ['criarMeuJogador', 'substituirTime', 'passarTime', 'simularJogo', 'configurarLiga'];
+const ESPECIAIS = ['criarMeuJogador', 'substituirTime', 'passarTime', 'simularJogo', 'configurarLiga', 'responderAmistoso'];
 const ACOES = TIME.concat(PESSOA, ESPECIAIS);
 
 function LigaServidor(op) {
@@ -101,6 +101,7 @@ function LigaServidor(op) {
       if (!c) return 'Time não encontrado.';
       if (!quem.admin && c.dono !== quem.pessoa) return 'Esse time é de ' + (c.dono || 'ninguém') + '. Só o dono mexe nele.';
       if (fn === 'abrirColetiva') args.length = 1; // a hora da coletiva é sempre a do servidor
+      if (fn === 'proporAmistoso') args.length = 3; // (time, adversário, horário)
       return null;
     }
     if (PESSOA.indexOf(fn) >= 0) { args[0] = quem.pessoa; return null; }
@@ -116,6 +117,12 @@ function LigaServidor(op) {
     }
     if (fn === 'simularJogo') { args.length = Math.min(args.length, 1); return quem.admin ? null : 'Só quem organiza a liga simula jogo.'; } // o relógio é sempre o do servidor
     if (fn === 'configurarLiga') return quem.admin ? null : 'Só quem organiza a liga mexe nos ajustes dela.';
+    if (fn === 'responderAmistoso') { // (id, sigla do convidado, aceita): só o dono do time convidado (ou quem organiza) responde
+      const c = liga.clubes[String(args[1] || '')];
+      if (!c) return 'Time não encontrado.';
+      args[2] = args[2] === true; args.length = 3;
+      return quem.admin || c.dono === quem.pessoa ? null : 'Só o dono de ' + c.nome + ' responde esse amistoso.';
+    }
     return 'Essa ação não existe.';
   }
 

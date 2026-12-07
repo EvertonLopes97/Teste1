@@ -324,7 +324,7 @@
         }
       });
     });
-    noticia(liga, casa.nome + ' ' + jogo.placar[0] + ' x ' + jogo.placar[1] + ' ' + fora.nome + (oficial ? '' : ' (amistoso)'));
+    noticia(liga, casa.nome + ' ' + jogo.placar[0] + ' x ' + jogo.placar[1] + ' ' + fora.nome + (oficial ? '' : ' (amistoso, vale pro ranking)'));
     if (oficial && liga.jogos.filter(function (j) { return j.rodada === jogo.rodada && !j.placar; }).length === 0) fecharRodada(liga);
     return rel;
   }
@@ -360,6 +360,24 @@
       else { a.e++; b.e++; a.pts++; b.pts++; a.forma.push('E'); b.forma.push('E'); }
     });
     return Object.keys(t).map(function (k) { var x = t[k]; x.sg = x.gp - x.gc; x.forma = x.forma.slice(-5); x.aprov = x.j ? Math.round(x.pts / (x.j * 3) * 100) : 0; return x; })
+      .sort(function (a, b) { return b.pts - a.pts || b.v - a.v || b.sg - a.sg || b.gp - a.gp || a.nome.localeCompare(b.nome); });
+  }
+
+  // ranking (como o da Conmebol): soma todo jogo oficial que valeu, os da liga e os amistosos marcados e aceitos.
+  // vitória 3, empate 1, derrota 0. A classificação do campeonato continua só com os jogos da liga.
+  function ranking(liga) {
+    var t = {};
+    liga.ordem.forEach(function (s) { t[s] = { sigla: s, nome: liga.clubes[s].nome, j: 0, v: 0, e: 0, d: 0, gp: 0, gc: 0, sg: 0, pts: 0, amistosos: 0 }; });
+    var jogos = liga.jogos.filter(function (j) { return j.placar; })
+      .concat((liga.amistosos || []).filter(function (a) { return a.placar && a.status === 'aceito'; }));
+    jogos.forEach(function (j) {
+      var a = t[j.casa], b = t[j.fora]; if (!a || !b) return;
+      var ga = j.placar[0], gb = j.placar[1];
+      a.j++; b.j++; a.gp += ga; a.gc += gb; b.gp += gb; b.gc += ga;
+      if (!j.rodada) { a.amistosos++; b.amistosos++; }
+      if (ga > gb) { a.v++; b.d++; a.pts += 3; } else if (gb > ga) { b.v++; a.d++; b.pts += 3; } else { a.e++; b.e++; a.pts++; b.pts++; }
+    });
+    return Object.keys(t).map(function (k) { var x = t[k]; x.sg = x.gp - x.gc; return x; })
       .sort(function (a, b) { return b.pts - a.pts || b.v - a.v || b.sg - a.sg || b.gp - a.gp || a.nome.localeCompare(b.nome); });
   }
 
@@ -1253,6 +1271,17 @@
   // ===================== amistosos (os dois clubes precisam aceitar) =====================
   function proporAmistoso(liga, de, para, inicioIso) {
     if (!liga.clubes[de] || !liga.clubes[para] || de === para) return erro('Clubes inválidos.');
+    if (inicioIso !== undefined && inicioIso !== null) {
+      var ms = Date.parse(inicioIso);
+      if (isNaN(ms)) return erro('Dia e hora do amistoso não valem.');
+      if (ms < Date.now()) return erro('Esse horário já passou.');
+      var janela = ((liga.config.duracaoSeg || 0) + (liga.config.intervaloTempoSeg || 0)) * 1000 + 30 * 60000;
+      var choque = liga.jogos.concat((liga.amistosos || []).filter(function (x) { return x.status === 'aceito' || x.status === 'proposto'; })).filter(function (j) {
+        return !j.placar && j.inicio && (j.casa === de || j.fora === de || j.casa === para || j.fora === para) && Math.abs(Date.parse(j.inicio) - ms) < janela;
+      })[0];
+      if (choque) return erro('Bate com outro jogo de ' + liga.clubes[de].nome + ' ou ' + liga.clubes[para].nome + ' nesse horário.');
+      inicioIso = new Date(ms).toISOString();
+    }
     var a = { id: 'A' + liga.temporada + '-' + (liga.amistosos.length + 1), casa: de, fora: para, inicio: inicioIso || null,
               status: 'proposto', aceites: [de], oficial: false, placar: null, semente: 1 + Math.floor(rng(liga) * 999999998) };
     liga.amistosos.push(a);
@@ -1617,7 +1646,7 @@
     configurarLiga: configurarLiga, rescindir: rescindir, LIMITE_ELENCO: LIMITE_ELENCO, mudarNumero: mudarNumero, passarFicha: passarFicha, sugestoes: sugestoes, definirFuncao: definirFuncao, FUNCOES: FUNCOES, responderNumero: responderNumero, cancelarNumero: cancelarNumero,
     geral: geral, valor: valor, salario: salario, capacidade: capacidade, nivelEstadio: nivelEstadio, custoMelhoria: custoMelhoria,
     timeParaPartida: timeParaPartida, opcoesPartida: opcoesPartida, registrarResultado: registrarResultado, fecharRodada: fecharRodada,
-    tabela: tabela, resumoClube: resumoClube, estatisticasJogadores: estatisticasJogadores,
+    tabela: tabela, ranking: ranking, resumoClube: resumoClube, estatisticasJogadores: estatisticasJogadores,
     fimPrevisto: fimPrevisto, estadoHorario: estadoHorario, fecharVencidos: fecharVencidos, acharJogo: acharJogo,
     melhorarEstadio: melhorarEstadio, personalizarEstadio: personalizarEstadio, comprarLivre: comprarLivre, venderParaLiga: venderParaLiga,
     anunciar: anunciar, comprarAnunciado: comprarAnunciado, darVitamina: darVitamina, escalar: escalar, mudarTatica: mudarTatica,
