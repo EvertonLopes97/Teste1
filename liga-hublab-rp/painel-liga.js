@@ -2,13 +2,19 @@
  * Liga HubLab RP — painel de gestão do time (liga.html).
  * Tudo num lugar e no máximo dois toques: início, elenco e escalação, treino, mercado, jogos, estádio,
  * clube (uniforme, bandeira, camisa da torcida), o seu jogador, treinador/dono e o passo a passo.
- * A liga fica salva neste aparelho (localStorage 'ligaHubLab.liga'). Não manda nada pra internet.
+ * A liga principal é a oficial, que roda no servidor da Liga HubLab (endereço em oficial.js, ou o próprio servidor
+ * quando ele serve o painel): cada pessoa entra com o código e o progresso fica salvo lá.
+ * A liga de treino é opcional e fica só neste aparelho (localStorage 'ligaHubLab.treino'), pra simular à vontade.
  * Acessível: navegação por teclado, abas com setas, avisos falados (aria-live), alto contraste e letra grande.
  */
 (function () {
   'use strict';
   var G0 = window.LigaGestao, G = embrulharG(G0), Sim = window.LigaSim, V = window.LigaVisual, A = window.LigaArte, ESC = window.LigaEscudo;
-  var CHAVE = 'ligaHubLab.liga', CHAVE_PREF = 'ligaHubLab.painel';
+  var CHAVE = 'ligaHubLab.liga', CHAVE_PREF = 'ligaHubLab.painel', CHAVE_TREINO = 'ligaHubLab.treino';
+  // endereço da liga oficial: o de oficial.js (https) ou, sem ele, o próprio lugar de onde o painel abriu
+  var BASE_OFICIAL = (function () { var u = String(window.LIGA_OFICIAL_URL || '').replace(/\/+$/, ''); return /^https:\/\/[^\s"'<>]+$/.test(u) ? u + '/' : ''; })();
+  function urlOficial(c) { return BASE_OFICIAL + c; }
+  var oficialFora = false; // a liga oficial não respondeu (servidor fora do ar ou sem endereço ainda)
   var ATR = ['vel', 'passe', 'chute', 'drible', 'defesa', 'goleiro'];
   var NOME_ATR = { vel: 'Velocidade', passe: 'Passe', chute: 'Chute', drible: 'Drible', defesa: 'Marcação', goleiro: 'Goleiro' };
   var NOME_POS = { GOL: 'Goleiro', ZAG: 'Zagueiro', LAT: 'Lateral', VOL: 'Volante', MEI: 'Meia', ATA: 'Atacante' };
@@ -51,17 +57,18 @@
   }
   function enviarAcao(fn, args) {
     filaServidor = filaServidor.then(function () {
-      return pedir('POST', 'liga/acao', { fn: fn, args: args }).then(function (r) {
+      return pedir('POST', urlOficial('liga/acao'), { fn: fn, args: args }).then(function (r) {
         if (!r.ok) aviso('O servidor não aceitou: ' + (r.erro || 'erro'), true);
         return baixarDoServidor();
       }).catch(function () { aviso('Sem conexão com o servidor. A mudança pode não ter sido guardada.', true); });
     });
   }
   function baixarDoServidor() {
-    return pedir('GET', 'liga').then(function (r) {
+    return pedir('GET', urlOficial('liga')).then(function (r) {
       if (r.status === 401) { servidor = null; try { localStorage.removeItem(CHAVE_CODIGO); } catch (e) { /* ok */ } telaCodigo('Esse código não vale. Confira com quem organiza a liga.'); return false; }
       if (!r.liga) { aviso(r.erro || 'O servidor não respondeu direito.', true); return false; }
-      liga = r.liga; servidor = { pessoa: r.pessoa, admin: !!r.admin };
+      guardarTreino();
+      liga = r.liga; servidor = { pessoa: r.pessoa, admin: !!r.admin }; oficialFora = false;
       pref.dono = r.pessoa; if (!pref.sigla || !liga.clubes[pref.sigla]) pref.sigla = liga.ordem[0]; salvarPref();
       try { localStorage.setItem(CHAVE, JSON.stringify(liga)); localStorage.setItem('ligaHubLab.servidor', '1'); } catch (e) { /* cópia só pro 3D */ }
       render(); return true;
@@ -73,7 +80,7 @@
     var inp = entrada('text', '', { maxlength: 24, autocomplete: 'off', id: 'in-codigo', spellcheck: 'false' });
     m.appendChild(h('h2', {}, 'Entrar na liga'));
     m.appendChild(cartao('Seu código de acesso',
-      h('p', {}, 'Esta liga roda no servidor. Cada pessoa tem um código, que quem organiza a liga manda no privado.'),
+      h('p', {}, 'Esta é a liga oficial da Liga HubLab. Cada pessoa tem uma conta com um código, que quem organiza a liga manda no privado. O seu progresso fica salvo nela.'),
       msg ? h('p', { class: 'ajuda' }, msg) : null,
       h('div', { class: 'campos' }, campo('Código (ex.: ABCD-EFGH-JKLM-NPQR)', inp), botao('Entrar', function () {
         var c = String(inp.value || '').trim(); if (c.length < 16) return aviso('Confira o código: ele tem 16 letras e números.', true);
@@ -81,6 +88,7 @@
         baixarDoServidor().then(function (ok) { if (ok) aviso('Bem-vindo, ' + servidor.pessoa + '!'); });
       }, 'principal')),
       h('p', { class: 'ajuda' }, 'O código fica guardado só neste navegador. Não passe ele pra ninguém: quem tem o código entra como você.')));
+    m.appendChild(cartaoIrTreino());
     inp.focus();
   }
   function sairDoServidor() {
@@ -89,7 +97,21 @@
   }
 
   // ---------- guardar e carregar ----------
+  // a liga de treino mora em CHAVE_TREINO; CHAVE é a cópia que a partida 3D lê (a de treino ou a oficial)
+  function guardarTreino() {
+    try {
+      if (localStorage.getItem('ligaHubLab.servidor') === '1') return; // CHAVE já é cópia da oficial
+      var x = localStorage.getItem(CHAVE); if (x) localStorage.setItem(CHAVE_TREINO, x);
+    } catch (e) { /* sem acesso */ }
+  }
   function carregar() {
+    try {
+      if (localStorage.getItem('ligaHubLab.servidor') === '1') { // estava na oficial: volta a de treino pro lugar
+        var t = localStorage.getItem(CHAVE_TREINO);
+        if (t) localStorage.setItem(CHAVE, t); else localStorage.removeItem(CHAVE);
+        localStorage.removeItem('ligaHubLab.servidor');
+      }
+    } catch (e) { /* sem acesso */ }
     try { liga = JSON.parse(localStorage.getItem(CHAVE) || 'null'); } catch (e) { liga = null; }
     if (!liga || !liga.clubes || !liga.ordem) { liga = G.criarLiga({}); liga.novaNoPainel = true; salvar(); }
     // jogo cujo horário já passou entra na tabela sozinho (no servidor, quem fecha é o servidor)
@@ -99,7 +121,7 @@
   }
   function salvar() {
     if (servidor) return; // no servidor, quem guarda é o servidor (a ação já foi mandada)
-    try { localStorage.setItem(CHAVE, JSON.stringify(liga)); } catch (e) { aviso('Não deu pra salvar neste aparelho (sem espaço).', true); }
+    try { var txt = JSON.stringify(liga); localStorage.setItem(CHAVE, txt); localStorage.setItem(CHAVE_TREINO, txt); } catch (e) { aviso('Não deu pra salvar neste aparelho (sem espaço).', true); }
   }
   function salvarPref() { try { localStorage.setItem(CHAVE_PREF, JSON.stringify(pref)); } catch (e) { /* sem acesso */ } }
 
@@ -281,6 +303,7 @@
   function render() {
     if (precisaCodigo && !servidor) return telaCodigo('');
     var main = $('conteudo');
+    if (oficialFora && !pref.treino) return telaOficialFora(main);
     if (!pref.entrou) { main.textContent = ''; $('abas').hidden = true; if ($('barra-abas')) $('barra-abas').hidden = true; document.body.classList.remove('com-abas'); $('caixa-clube').hidden = true; return telaEntrada(main); }
     montarTopo();
     if (abaAtual !== 'ajuda' && !ABAS.some(function (a) { return a[0] === abaAtual; })) abaAtual = 'inicio';
@@ -426,15 +449,31 @@
       h('h2', { id: 't-banner' }, 'O campeonato do RP'), h('p', { class: 'sub' }, sub), bts));
     if (!servidor) m.appendChild(avisoTreino());
   }
-  // a liga do aparelho é só pra treinar e simular; a oficial (jogos no horário, pontos e ranking) roda no servidor da liga
+  // liga de treino: opcional, só neste aparelho, não vale ponto. A principal é a oficial.
   function avisoTreino() {
-    var url = String(window.LIGA_OFICIAL_URL || '').replace(/\/+$/, '');
     return h('section', { class: 'cartao aviso-treino', 'aria-labelledby': 't-treino' },
-      h('h3', { id: 't-treino' }, 'Esta é a sua liga de treino'),
+      h('h3', { id: 't-treino' }, 'Você está na sua liga de treino'),
       h('p', {}, 'Ela fica só neste aparelho, pra você simular e testar o time à vontade. Nada daqui vale ponto nem conta no ranking.'),
-      h('p', {}, 'A liga oficial roda no servidor da Liga HubLab: os jogos têm dia e hora marcados, e os jogos da liga e os amistosos valem ponto.'),
-      /^https:\/\//.test(url) ? h('div', { class: 'botoes' }, h('a', { class: 'botao principal', href: url + '/liga.html' }, 'Entrar na liga oficial'))
-        : h('p', { class: 'ajuda' }, 'O endereço da liga oficial aparece aqui quando ela abrir. Quem organiza manda o código de entrada no privado.'));
+      h('div', { class: 'botoes' }, botao('Voltar pra liga oficial', irOficial, 'principal')));
+  }
+  function cartaoIrTreino() {
+    return cartao('Quer só treinar?', h('p', {}, 'A liga de treino é sua, fica só neste aparelho e não vale ponto. Dá pra simular jogos e testar o time à vontade.'),
+      h('div', { class: 'botoes' }, botao('Abrir minha liga de treino', irTreino)));
+  }
+  function irTreino() { pref.treino = true; salvarPref(); try { $('menu').open = false; } catch (e) { /* ok */ } location.reload(); }
+  function irOficial() { pref.treino = false; salvarPref(); try { $('menu').open = false; } catch (e) { /* ok */ } location.reload(); }
+  // a liga oficial não respondeu: explica e oferece a de treino
+  function telaOficialFora(m) {
+    m.textContent = ''; $('abas').hidden = true; if ($('barra-abas')) $('barra-abas').hidden = true; document.body.classList.remove('com-abas'); $('caixa-clube').hidden = true;
+    m.appendChild(h('section', { class: 'banner-app', 'aria-labelledby': 't-oficial' },
+      h('img', { src: 'simbolo/selo-128.png', alt: '', width: 128, height: 128 }),
+      h('p', { class: 'marca-app' }, 'LIGA HUBLAB RP', h('span', { class: 'selo-modo oficial' }, 'Liga oficial')),
+      h('h2', { id: 't-oficial' }, 'O campeonato do RP'),
+      h('p', { class: 'sub' }, 'Jogos com dia e hora marcados, que valem ponto e ranking. Cada pessoa tem a sua conta, com o progresso salvo, como num modo carreira.')));
+    m.appendChild(cartao('A liga oficial está abrindo',
+      h('p', {}, BASE_OFICIAL ? 'Não deu pra falar com o servidor da liga agora. Tente de novo daqui a pouco.' : 'O servidor da liga oficial ainda não está ligado aqui no site. Assim que estiver, você entra com a sua conta nesta mesma página.'),
+      h('div', { class: 'botoes' }, botao('Tentar de novo', function () { location.reload(); }))));
+    m.appendChild(cartaoIrTreino());
   }
   // linha curta embaixo do nome de cada cartão (o que tem de novo ali)
   function estadoDaAba(k) {
@@ -2199,17 +2238,21 @@
     });
     window.addEventListener('hashchange', function () { var x = location.hash.slice(1); if (TELAS[x] && x !== abaAtual) irPara(x); });
     window.addEventListener('storage', function (e) { if (e.key === CHAVE && !servidor) { carregar(); render(); aviso('A liga foi atualizada (jogo terminou em outra aba).'); } });
-    // aberto pelo servidor do bot? então a liga é a de lá, com código de acesso
-    if (/^https?:$/.test(location.protocol) && window.fetch) {
-      fetch('liga/info', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (info) {
-        temAoVivo = !!info;
-        if (!info || info.modo !== 'servidor') { try { localStorage.removeItem('ligaHubLab.servidor'); } catch (e) { /* ok */ } render(); return; }
+    // botão do menu: ir pra liga de treino ou voltar pra oficial
+    var bm = $('btn-modo');
+    if (bm) { bm.textContent = pref.treino ? 'Voltar pra liga oficial' : 'Abrir minha liga de treino'; bm.addEventListener('click', pref.treino ? irOficial : irTreino); }
+    // a principal é a liga oficial; a de treino só abre se a pessoa escolheu
+    if (pref.treino) render();
+    else if (/^https?:$/.test(location.protocol) && window.fetch) {
+      fetch(urlOficial('liga/info'), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (info) {
+        temAoVivo = !!info && !BASE_OFICIAL;
+        if (!info || info.modo !== 'servidor') { oficialFora = true; render(); return; }
         var cod = ''; try { cod = localStorage.getItem(CHAVE_CODIGO) || ''; } catch (e) { /* ok */ }
         $('in-pessoa').disabled = true; precisaCodigo = true;
         if (!cod) return telaCodigo('');
         baixarDoServidor();
-      }).catch(function () { render(); });
-    } else render();
+      }).catch(function () { oficialFora = true; render(); });
+    } else { oficialFora = true; render(); }
     if (ESC && ESC.preparar) ESC.preparar(function () { montarTopo(); });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();

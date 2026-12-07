@@ -447,6 +447,8 @@ const servidor = http.createServer((req, res) => {
   let url;
   try { url = new URL(req.url, 'http://localhost'); } catch (e) { return responder(res, 400, { erro: 'endereço inválido' }); }
   const p = url.pathname;
+  // o painel do site (hublab.agency) fala com a liga oficial daqui: libera as rotas da liga pra outro endereço
+  if (p === '/liga' || p.startsWith('/liga/')) res.setHeader('Access-Control-Allow-Origin', '*');
   if (req.method === 'OPTIONS') {
     res.writeHead(204, Object.assign({ 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Max-Age': '600' }, CORS));
     return res.end();
