@@ -123,5 +123,65 @@
     this.ok = false;
   };
 
-  raiz.LigaVitrine3D = { Vitrine: Vitrine, carregar: carregar };
+  // ---------- miniaturas 3D da criação: cada opção desenhada no próprio boneco do jogo ----------
+  // Um só renderizador escondido, uma miniatura por vez (fila), guardadas pela combinação escolhida.
+  var mini = null, fila = [], ocupado = false, cacheMini = {}, nCache = 0;
+  function montarMini(T) {
+    var cv = document.createElement('canvas'); cv.width = cv.height = 192;
+    var r = new T.WebGLRenderer({ canvas: cv, antialias: true, alpha: true, preserveDrawingBuffer: true });
+    r.outputColorSpace = T.SRGBColorSpace; r.setPixelRatio(1); r.setSize(192, 192, false);
+    var cena = new T.Scene();
+    cena.add(new T.HemisphereLight(0xffffff, 0x334155, 1.7));
+    var sol = new T.DirectionalLight(0xffffff, 2.3); sol.position.set(1.5, 3, 3); cena.add(sol);
+    var contra = new T.DirectionalLight(0x93c5fd, 0.9); contra.position.set(-3, 2, -2); cena.add(contra);
+    var v = Object.create(raiz.LigaVisao3D.prototype); v.T = T; v.hc = false; v.vitrine = true;
+    return { cv: cv, r: r, cena: cena, cam: new T.PerspectiveCamera(26, 1, 0.05, 20), v: v };
+  }
+  function desenharMini(T, pedido) {
+    if (!mini) mini = montarMini(T);
+    var VV = raiz.LigaVisual, v = mini.v, d = pedido.dados;
+    var jog = Object.assign({ id: 'mini', nome: 'Jogador', pos: 'ATA', numero: 10 }, d.jogador || {});
+    if (VV) jog.visual = VV.normalizarVisual(jog.visual || {}, 'mini', jog.pos);
+    var time = Object.assign({ cores: { primaria: '#1d4ed8', secundaria: '#ffffff' }, uniforme: {} }, d.time || {}); time.escalacao = [jog];
+    var outro = { cores: { primaria: '#111827', secundaria: '#ffffff' }, uniforme: {}, escalacao: [{ id: 'x', nome: 'x', pos: 'ATA', numero: 1 }] };
+    v.info = { n: 1, times: [time, outro] };
+    if (!v.geo) v.jogadores(new T.Group(), { n: 0, times: [time, outro] });
+    var g = new T.Group(), J = v.montarBoneco(g, time, 0, jog, false, VV, false);
+    J.marcador.visible = false; J.cartao.visible = false; if (J.placa) J.placa.visible = false;
+    if (J.A && J.A.parado) J.A.parado.setEffectiveWeight(1);
+    if (J.mixer) J.mixer.update(0.4);
+    if (J.atleta && d.foto) J.definirFoto(d.foto);
+    J.g.rotation.y = pedido.giro || 0;
+    mini.cena.add(J.g); J.g.updateMatrixWorld(true);
+    var alvo = new T.Vector3();
+    if (pedido.enquadra === 'corpo' || !J.cabeca) { alvo.set(0, 0.95, 0); mini.cam.position.set(0, 1.05, 4.6); }
+    else { J.cabeca.getWorldPosition(alvo); alvo.y += 0.03; mini.cam.position.set(alvo.x, alvo.y + 0.02, alvo.z + (pedido.enquadra === 'cabelo' ? 0.95 : 0.78)); }
+    mini.cam.lookAt(alvo); mini.r.render(mini.cena, mini.cam);
+    mini.cena.remove(J.g);
+    J.g.traverse(function (o) { if (o.isMesh && o.material && !o.userData.compartilhada) { (Array.isArray(o.material) ? o.material : [o.material]).forEach(function (m) { if (m.map && m.map.isCanvasTexture) m.map.dispose(); m.dispose(); }); } });
+    var out = document.createElement('canvas'); out.width = out.height = 192; out.getContext('2d').drawImage(mini.cv, 0, 0);
+    return out;
+  }
+  function proximo() {
+    if (ocupado || !fila.length) return;
+    ocupado = true;
+    var p = fila.shift();
+    carregar().then(function (T) {
+      if (!raiz.LIGA_BONECO || !raiz.LigaVisao3D) throw new Error('sem 3D');
+      var c = cacheMini[p.chave] || (cacheMini[p.chave] = desenharMini(T, p), nCache++, cacheMini[p.chave]);
+      if (nCache > 400) { cacheMini = {}; nCache = 0; }
+      p.ok(c);
+    }).catch(function (e) { p.erro(e); }).then(function () {
+      ocupado = false; (raiz.requestIdleCallback || function (f) { setTimeout(f, 16); })(proximo);
+    });
+  }
+  // dados: { jogador: { visual, pos }, time: { cores, uniforme, sigla }, foto }; enquadra: 'rosto' | 'cabelo' | 'corpo'
+  function miniatura(dados, enquadra, giro) {
+    var chave = JSON.stringify([dados.jogador && dados.jogador.visual, dados.time && dados.time.cores, dados.time && dados.time.uniforme, !!dados.foto, enquadra, giro || 0]);
+    if (cacheMini[chave]) return Promise.resolve(cacheMini[chave]);
+    return new Promise(function (ok, erro) { fila.push({ dados: dados, enquadra: enquadra, giro: giro, chave: chave, ok: ok, erro: erro }); proximo(); });
+  }
+  function limparFila() { fila.forEach(function (p) { p.erro(new Error('cancelado')); }); fila = []; }
+
+  raiz.LigaVitrine3D = { Vitrine: Vitrine, carregar: carregar, miniatura: miniatura, limparFila: limparFila };
 })(typeof window !== 'undefined' ? window : this);

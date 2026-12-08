@@ -2065,7 +2065,20 @@
     var atual = Object.assign({}, v, { acessorios: (V.limparAcessorios ? V.limparAcessorios(v.acessorios || []) : []) });
     if (!v.acessorios && V.normalizarVisual) atual.acessorios = V.normalizarVisual(v, 'x').acessorios;
     function mudou() { grades.forEach(function (g) { g.redesenhar(); }); if (aoMudar) aoMudar(); }
-    function rostoCom(k, val) { return function (ctx, w, hh, id) { var o = {}; o[k] = val ? val(id) : id; var c = cores(); V.desenharRosto(ctx, w, V.normalizarVisual(Object.assign({}, atual, o), 'x'), c.primaria, c.secundaria); }; }
+    // cada opção aparece no próprio boneco 3D do jogo (o desenho 2D fica só enquanto o 3D carrega, ou se o aparelho não tiver 3D)
+    var L3 = window.LigaVitrine3D, ENQUADRA = { cabelo: 'cabelo' }, GIRO = { cabelo: 0.6, nariz: 0.45 };
+    if (L3 && L3.limparFila) L3.limparFila();
+    function rostoCom(k, val) { return function (ctx, w, hh, id) {
+      var o = {}; o[k] = val ? val(id) : id; var c = cores(), vis = V.normalizarVisual(Object.assign({}, atual, o, { acessorios: [] }), 'x');
+      var cv = ctx.canvas, chave = k + '|' + JSON.stringify(vis) + '|' + c.primaria; cv.dataset.chave3d = chave;
+      if (cv.dataset.feito3d !== chave) V.desenharRosto(ctx, w, vis, c.primaria, c.secundaria);
+      if (!L3 || !L3.miniatura || !window.WebGLRenderingContext) return;
+      L3.miniatura({ jogador: { visual: vis, pos: 'ATA' }, time: { cores: c, uniforme: {} } }, ENQUADRA[k] || 'rosto', GIRO[k] || 0).then(function (img) {
+        if (cv.dataset.chave3d !== chave) return;
+        var x = cv.getContext('2d'); x.clearRect(0, 0, cv.width, cv.height);
+        x.fillStyle = '#0f172a'; x.fillRect(0, 0, cv.width, cv.height); x.drawImage(img, 0, 0, cv.width, cv.height); cv.dataset.feito3d = chave;
+      }, function () { /* sem 3D: fica o desenho */ });
+    }; }
     function grade(k, ids, nomes, rotulo, conv, tam) {
       var g = escolhaVisual(ids, String(atual[k]), nomes, rostoCom(k, conv), rotulo, tam || 72);
       g.addEventListener('change', function () { atual[k] = conv ? conv(g.value) : g.value; mudou(); });

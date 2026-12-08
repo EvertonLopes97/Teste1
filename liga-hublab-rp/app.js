@@ -14,7 +14,7 @@
 
   // ===================== preferências =====================
   var PREF_PADRAO = { anuncios: 'importantes', voz: false, vozPatro: true, vozVel: 1.1, sons: true, bolaSonora: false, contraste: false,
-                      textoGrande: false, menosMov: reduzMov, atalhos: true, cartoes: 'todos', emCima: 'nome', visao: '3d', camera: 'tv',
+                      textoGrande: false, menosMov: reduzMov, atalhos: true, cartoes: 'todos', emCima: 'destaque', visao: '3d', camera: 'tv',
                       ceu: 'noite', efeitos: 'completo' };
   var pref = (function () {
     try { return Object.assign({}, PREF_PADRAO, JSON.parse(localStorage.getItem('ligaHubLab.pref') || '{}')); }
@@ -23,6 +23,8 @@
   (function () { // com a voz gravada pronta, a narração já começa ligada (até você desligar)
     var salvo = {}; try { salvo = JSON.parse(localStorage.getItem('ligaHubLab.pref') || '{}'); } catch (e) { /* sem acesso */ }
     if (window.LigaVozManifesto && !('voz' in salvo)) pref.voz = true;
+    // 07/12: o padrão passou a ser nome e foto só em quem está com a bola e nos criados pela torcida
+    if (!salvo.prefV2) { if (!salvo.emCima || salvo.emCima === 'nome') pref.emCima = 'destaque'; pref.prefV2 = 1; try { localStorage.setItem('ligaHubLab.pref', JSON.stringify(pref)); } catch (e) { /* sem espaço */ } }
   })();
   function salvarPref() { try { localStorage.setItem('ligaHubLab.pref', JSON.stringify(pref)); } catch (e) { /* sem espaço */ } }
 

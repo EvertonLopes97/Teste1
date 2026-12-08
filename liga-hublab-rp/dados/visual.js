@@ -43,6 +43,18 @@
     brinco: { nome: 'Brinco', preco: 0 }, corBrinco: { nome: 'Cor do brinco', preco: 0 }, corrente: { nome: 'Corrente', preco: 0 },
     munhequeira: { nome: 'Munhequeira', preco: 0 }, tatuagem: { nome: 'Tatuagem', preco: 0 }, chuteira: { nome: 'Chuteira colorida', preco: 0 }
   };
+  // molduras da plaquinha de nome e foto no jogo 3D. "pago: true" fica pronto pra loja (por enquanto ninguém compra:
+  // só quem organiza a liga pode dar). "arte" é a imagem que você gerar e puser em imagens/molduras/ (PNG 512x128, fundo transparente).
+  var MOLDURAS = {
+    padrao: { nome: 'Padrão', preco: 0 },
+    torcida: { nome: 'Da torcida (dourada)', preco: 0, soCriado: true },
+    ouro: { nome: 'Ouro', preco: 0, pago: true, cores: ['#fde68a', '#f59e0b', '#b45309'] },
+    prata: { nome: 'Prata', preco: 0, pago: true, cores: ['#f8fafc', '#94a3b8', '#475569'] },
+    neon: { nome: 'Neon', preco: 0, pago: true, cores: ['#22d3ee', '#a855f7', '#22d3ee'], brilho: true },
+    fogo: { nome: 'Fogo', preco: 0, pago: true, cores: ['#fde047', '#f97316', '#dc2626'], brilho: true },
+    diamante: { nome: 'Diamante', preco: 0, pago: true, cores: ['#e0f2fe', '#7dd3fc', '#e0f2fe', '#38bdf8'], brilho: true },
+    lenda: { nome: 'Lenda (arte)', preco: 0, pago: true, arte: 'imagens/molduras/lenda.png', cores: ['#fbbf24', '#7c3aed', '#fbbf24'] }
+  };
   // nomes pra mostrar (a escolha é pela imagem; o nome vai junto pra quem usa leitor de tela)
   var NOMES_CABELO = { careca: 'Careca', raspado: 'Raspado', curto: 'Curto', degrade: 'Degradê', social: 'Social de lado', franja: 'Franja',
     espetado: 'Espetado', topete: 'Topete', undercut: 'Undercut', black: 'Black power', cacheado: 'Cacheado', trancas: 'Tranças',
@@ -453,7 +465,7 @@
 
   return { desenharEscudo: desenharEscudo, OPCOES: OPCOES, NOMES: NOMES, PELE: PELE, COR_CABELO: COR_CABELO, COR_CHUTEIRA: COR_CHUTEIRA,
            gerarVisual: gerarVisual, normalizarVisual: normalizarVisual, cores: cores, sombra: sombra,
-           descrever: descrever, desenharRosto: desenharRosto, rngDe: rngDe, LOJA: LOJA,
+           descrever: descrever, desenharRosto: desenharRosto, rngDe: rngDe, LOJA: LOJA, MOLDURAS: MOLDURAS,
            ACESSORIOS: ACESSORIOS, ACESSORIO: ACESSORIO, VAGAS: VAGAS, limparAcessorios: limparAcessorios, acessoriosVisiveis: acessoriosVisiveis, vagaDe: vagaDe,
            miniaturaAcessorio: miniaturaAcessorio, NOMES_CABELO: NOMES_CABELO, FORMATOS_ROSTO: FORMATOS_ROSTO, NOMES_OLHOS: NOMES_OLHOS, NOMES_NARIZ: NOMES_NARIZ,
            NOMES_BARBA: NOMES_BARBA, NOMES_COR_CABELO: NOMES_COR_CABELO };

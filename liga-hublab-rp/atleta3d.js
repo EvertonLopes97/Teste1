@@ -22,7 +22,12 @@
   var UNI = raiz.LigaUniformes || null;
 
   // medidas do modelo na pose de origem (metros): olhos, boca e centro do rosto
-  var ROSTO = { olhoY: 1.699, olhoDist: 0.064, bocaY: 1.624, centroY: 1.672, rx: 0.07, ry: 0.1 };
+  var ROSTO = { olhoY: 1.699, olhoDist: 0.064, bocaY: 1.624, centroY: 1.672, rx: 0.07, ry: 0.1, queixoY: 1.593, narizY: 1.669, narizZ: 0.108 };
+  // formato do rosto, olhos e nariz escolhidos na criação: viram as variações (morph targets) do próprio modelo
+  var MORFO_FORMATO = ['', 'rostoRedondo', 'rostoFino', 'rostoLargo', 'rostoComprido', 'rostoQuadrado'];
+  var MORFO_OLHOS = ['', 'olhosPuxados', 'olhosSerios', 'olhosGrandes'];
+  var MORFO_NARIZ = ['narizFino', '', 'narizLargo', 'narizPontudo'];
+  var TIPO_BARBA = { nenhuma: 0, rala: 1, bigode: 2, cavanhaque: 3, cheia: 4 };
 
   // ---------- pintura e pano: a mesma conta no vértice (volume) e no pixel (cor) ----------
   // zonas: 0 pele, 1 camisa, 2 manga, 3 calção, 4 meião, 5 chuteira, 6 luva
@@ -43,6 +48,38 @@
     '  return 0.0;',
     '}'
   ].join('\n');
+  // barba pintada na própria pele do rosto: acompanha a cabeça sem peça solta
+  function barbaGlsl() {
+    var f = function (v) { return v.toFixed(4); };
+    var b = ROSTO.bocaY, q = ROSTO.queixoY, o = ROSTO.olhoY, nz = ROSTO.narizZ;
+    return [
+      'float faixaB(float a, float b, float x, float e) { return smoothstep(a - e, a + e, x) * (1.0 - smoothstep(b - e, b + e, x)); }',
+      'float peloB(vec3 p) { vec3 q = floor(p * 900.0); return fract(sin(dot(q, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }',
+      'float barbaDe(vec3 p) {',
+      '  if (uBarba < 0.5) return 0.0;',
+      '  float ax = abs(p.x), y = p.y, z = p.z;',
+      '  if (z < -0.01 || ax > 0.08) return 0.0;',
+      '  float bigode = faixaB(' + f(b + 0.016) + ', ' + f(b + 0.029) + ', y, 0.0025) * (1.0 - smoothstep(clamp(0.026 - (y - ' + f(b + 0.016) + ') * 0.4, 0.0, 0.03), 0.033, ax)) * smoothstep(' + f(nz - 0.05) + ', ' + f(nz - 0.035) + ', z);',
+      '  float labios = 1.0 - smoothstep(0.85, 1.05, length(vec2(ax / 0.025, (y - ' + f(b + 0.004) + ') / 0.0105)));',
+      '  float lq = min(0.008, 0.4 * max(0.0, y - ' + f(q - 0.022) + '));',
+      '  float queixo = faixaB(' + f(q - 0.02) + ', ' + f(b - 0.006) + ', y, 0.003) * (1.0 - smoothstep(0.014 + lq, 0.02 + lq, ax));',
+      '  float canto = faixaB(' + f(b - 0.01) + ', ' + f(b + 0.02) + ', y, 0.003) * faixaB(0.024, 0.031, ax, 0.0025);',
+      '  float topo = ' + f(b + 0.03) + ' + ' + f(o - 0.035 - b - 0.022) + ' * smoothstep(0.03, 0.062, ax);',
+      '  float cheia = faixaB(' + f(q - 0.024) + ', topo, y, 0.005) * smoothstep(-0.01, 0.02, z) * (1.0 - labios) * (1.0 - smoothstep(0.07, 0.078, ax));',
+      '  float m = uBarba < 1.5 ? cheia * 0.55 : uBarba < 2.5 ? bigode : uBarba < 3.5 ? max(max(bigode, queixo), canto) * (1.0 - labios) : cheia * 0.96;',
+      '  float pl = peloB(p);',
+      '  return m * (uBarba < 1.5 ? 0.35 + 0.65 * pl : 0.75 + 0.25 * pl);',
+      '}',
+      // cabelo raspado (raspado, degradê, moicano): sombra dos fios no couro cabeludo
+      'float raspaDe(vec3 p) {',
+      '  if (uRaspa < 0.01) return 0.0;',
+      '  float ax = abs(p.x);',
+      '  float topo = smoothstep(' + f(o + 0.035) + ', ' + f(o + 0.05) + ', p.y + max(0.0, -p.z) * 0.6) * (1.0 - smoothstep(0.085, 0.095, ax)) * smoothstep(-0.13, -0.09, p.z);',
+      '  float nuca = smoothstep(' + f(o - 0.06) + ', ' + f(o - 0.035) + ', p.y) * (1.0 - smoothstep(-0.03, 0.0, p.z)) * (1.0 - smoothstep(0.065, 0.08, ax));',
+      '  return max(topo, nuca) * uRaspa * (0.6 + 0.4 * peloB(p));',
+      '}'
+    ].join('\n');
+  }
   var VOLUME_GLSL = [
     'float volumeDe(vec3 p) {',
     '  float ax = abs(p.x);',
@@ -66,18 +103,19 @@
       uLuva: { value: cfg.luva ? 1 : 0 }, uFimManga: { value: cfg.mangaLonga ? 0.69 : 0.405 }, uTopoMeiao: { value: cfg.meiaoBaixo ? 0.17 : 0.47 },
       uGolaFrente: { value: cfg.golaV ? 1.43 : 1.49 }, uArte: { value: cfg.arte || null }, uTemArte: { value: cfg.arte ? 1 : 0 },
       uFoto: { value: null }, uTemFoto: { value: 0 }, uFotoO: { value: new T.Vector2(0.5, 0.42) },
-      uFotoAx: { value: new T.Vector2(-4.4, 0) }, uFotoAy: { value: new T.Vector2(0, -3.3) }
+      uFotoAx: { value: new T.Vector2(-4.4, 0) }, uFotoAy: { value: new T.Vector2(0, -3.3) },
+      uBarba: { value: cfg.barba || 0 }, uCorBarba: { value: cfg.corBarba || new T.Color('#1a120c') }, uRaspa: { value: cfg.raspa || 0 }
     };
     var padrao = cfg.padrao || 'if (p.y > 1.49) c = uC2;';
     m.onBeforeCompile = function (sh) {
       for (var k in U) sh.uniforms[k] = U[k];
       var decl = 'uniform vec3 uCam; uniform vec3 uC2; uniform vec3 uManga; uniform vec3 uCalcao; uniform vec3 uMeiao; uniform vec3 uChut; uniform vec3 uLuvaCor;\n' +
-                 'uniform float uLuva; uniform float uFimManga; uniform float uTopoMeiao; uniform float uGolaFrente;\n';
+                 'uniform float uLuva; uniform float uFimManga; uniform float uTopoMeiao; uniform float uGolaFrente; uniform float uBarba; uniform vec3 uCorBarba; uniform float uRaspa;\n';
       sh.vertexShader = decl + 'varying vec3 vBind; varying vec3 vNBind;\n' + VOLUME_GLSL + '\n' +
         sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvBind = position; vNBind = normal;\n\ttransformed += normal * volumeDe(position);');
       sh.fragmentShader = decl + 'varying vec3 vBind; varying vec3 vNBind;\nuniform sampler2D uArte; uniform float uTemArte;\n' +
         'uniform sampler2D uFoto; uniform float uTemFoto; uniform vec2 uFotoO; uniform vec2 uFotoAx; uniform vec2 uFotoAy;\n' +
-        ZONAS_GLSL + '\n' +
+        ZONAS_GLSL + '\n' + barbaGlsl() + '\n' +
         'float gPano = 0.0; float gZona = 0.0;\n' +
         'vec3 camisaCor(vec3 p) { vec3 c = uCam; ' + padrao + ' return c; }\n' +
         'vec4 arteCamisa(vec3 p) {\n' +
@@ -99,11 +137,12 @@
           .replace('#include <map_fragment>',
             '#include <map_fragment>\n' +
             '\tif (gZona > 0.5) diffuseColor.rgb = cPano * mix(1.0, 0.9 + 0.1 * sampledDiffuseColor.r, 0.5);\n' +
-            '\telse if (uTemFoto > 0.5) { float mf = mascaraFoto(vBind, vNBind); diffuseColor.rgb = mix(diffuseColor.rgb, corFoto(vBind), mf); }\n')
+            '\telse if (uTemFoto > 0.5) { float mf = mascaraFoto(vBind, vNBind); diffuseColor.rgb = mix(diffuseColor.rgb, corFoto(vBind), mf); }\n' +
+            '\telse { diffuseColor.rgb = mix(diffuseColor.rgb, uCorBarba, max(barbaDe(vBind), raspaDe(vBind))); }\n')
           .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\troughnessFactor = gZona > 4.5 && gZona < 5.5 ? 0.32 : mix(roughnessFactor, 0.8, gPano);')
           .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n\tnormal = normalize(mix(normal, nonPerturbedNormal, gPano * 0.8));');
     };
-    m.customProgramCacheKey = function () { return 'atleta|' + ROSTO.olhoY + '|' + padrao; };
+    m.customProgramCacheKey = function () { return 'atleta2|' + ROSTO.olhoY + '|' + ROSTO.bocaY + '|' + padrao; };
     return m;
   }
   // olhos: com a foto, mostram os olhos da própria foto (projetados do mesmo jeito)
@@ -167,10 +206,13 @@
   // estes ganham, por cima, as peças antigas (volume do black, cachos, dreads...)
   var CABELO_EXTRA = { black: 1, cacheado: 1, dreads: 1, trancas: 1, moicano: 1, rabo: 1, coque: 1, espetado: 1, topete: 1 };
   // boneco realista (MakeHuman, CC0): 9 cabelos de verdade, as peças antigas só onde não tem malha
-  var CABELO_REAL = { raspado: 'Raspado', degrade: 'Raspado', moicano: 'Raspado', espetado: 'Raspado', black: 'Black', cacheado: 'Black',
-                      dreads: 'Trancas', trancas: 'Trancas', curto: 'Curto', topete: 'Topete', franja: 'Topete', social: 'Social',
+  var CABELO_REAL = { raspado: 'Raspado', degrade: 'Arrumado', moicano: 'Raspado', espetado: 'Curto', black: 'Black', cacheado: 'Black',
+                      dreads: 'Liso', trancas: 'Trancas', curto: 'Curto', topete: 'Baguncado', franja: 'Topete', social: 'Social',
                       undercut: 'Social', rabo: 'Rabo', coque: 'Coque', longo: 'Longo' };
-  var EXTRA_REAL = { moicano: 1, espetado: 1 };
+  var MALHAS_CABELO = ['Raspado', 'Social', 'Curto', 'Topete', 'Black', 'Longo', 'Rabo', 'Coque', 'Trancas', 'Arrumado', 'Baguncado', 'Liso'];
+  var EXTRA_REAL = {}; // nada de peça solta no boneco realista
+  // raspado e degradê: sombra dos fios na pele da cabeça; moicano: só a faixa do meio
+  var RASPA = { careca: 0, raspado: 0.5, degrade: 0.45, moicano: 0.55, undercut: 0.4 };
   // medidas que o próprio modelo traz (o realista tem a cabeça um pouco mais baixa)
   var CAB_Y = 1.71, ACESS_Y = 1.705, ESC_CAB = 1.045, ESC_BARBA = 1.02;
   function medidasDoModelo(B) {
@@ -202,24 +244,40 @@
     modeloG.updateMatrixWorld(true);
     modeloG.traverse(function (o) { if (o.isBone) ossos[o.name] = o; if (o.isMesh) malhas[o.name] = o; });
     var mBase = malhas.Corpo.material;
-    var mCorpo = corpoAtleta(T, mBase, { pele: op.pele || cor.pele, camisa: C(c1), c2: C(c2), manga: C(manga), calcao: C(calcao), meiao: C(meiao),
+    var barbaPintada = !!(B && B.cena && B.cena.userData && B.cena.userData.ligaBarbaPintada);
+    var mCorpo = corpoAtleta(T, mBase, { pele: op.pele || cor.pele, barba: barbaPintada ? (TIPO_BARBA[v.barba] || 0) : 0, corBarba: new T.Color(cor.cabelo).multiplyScalar(0.9),
+      raspa: barbaPintada ? (RASPA[v.cabelo] || 0) : 0, camisa: C(c1), c2: C(c2), manga: C(manga), calcao: C(calcao), meiao: C(meiao),
       chuteira: C(op.chuteira || cor.chuteira), luvaCor: C(goleiro ? hexOk(u.luva, '#f1f5f9') : '#f1f5f9'), luva: goleiro || v.luva === 'sim',
       mangaLonga: goleiro || op.mangaLonga || (u.mangaTipo ? u.mangaTipo === 'longa' : v.manga === 'longa'), meiaoBaixo: v.meiao === 'baixo', golaV: u.gola === 'v', padrao: padraoGlsl, arte: arte });
     var U = mCorpo.userData.u;
     malhas.Corpo.material = mCorpo;
     var mOlhos = olhosAtleta(T, malhas.Olhos.material, U); malhas.Olhos.material = mOlhos;
-    var corCab = new T.Color(cor.cabelo).multiplyScalar(1.5);
+    var corCab = new T.Color(cor.cabelo).multiplyScalar(barbaPintada ? 1.15 : 1.5);
     var mCab = new T.MeshStandardMaterial({ map: malhas.Sobrancelha.material.map, color: corCab, roughness: 0.82, side: T.DoubleSide, alphaTest: malhas.Sobrancelha.material.alphaTest || 0, transparent: !!malhas.Sobrancelha.material.transparent });
     malhas.Sobrancelha.material = mCab;
     [malhas.Corpo, malhas.Olhos, malhas.Sobrancelha].forEach(function (o) { o.castShadow = true; o.frustumCulled = false; o.userData.compartilhada = true; });
     // cabelo e barba do modelo: escolhe e prende na cabeça
     var cabeca = ossos.Head, cabeloModelo = v.cabelo === 'careca' ? null : ((realista ? CABELO_REAL : CABELO_MODELO)[v.cabelo] || 'Social');
-    var barba = v.barba && v.barba !== 'nenhuma';
-    (realista ? ['Raspado', 'Social', 'Curto', 'Topete', 'Black', 'Longo', 'Rabo', 'Coque', 'Trancas', 'Barba'] : ['Raspado', 'Social', 'Longo', 'Barba']).forEach(function (nome) {
+    var barba = v.barba && v.barba !== 'nenhuma' && !barbaPintada;
+    // rosto escolhido: formato, olhos e nariz mexem no próprio modelo (cabelo e sobrancelha acompanham)
+    var morfos = [MORFO_FORMATO[v.formato | 0], MORFO_OLHOS[v.olhos | 0], MORFO_NARIZ[v.nariz === undefined ? 1 : v.nariz | 0]];
+    modeloG.traverse(function (o) {
+      if (!o.isMesh || !o.morphTargetDictionary || !o.morphTargetInfluences) return;
+      for (var i = 0; i < o.morphTargetInfluences.length; i++) o.morphTargetInfluences[i] = 0;
+      morfos.forEach(function (n) { var k = n ? o.morphTargetDictionary[n] : undefined; if (k !== undefined) o.morphTargetInfluences[k] = 1; });
+    });
+    (realista ? MALHAS_CABELO.concat(['Barba']) : ['Raspado', 'Social', 'Longo', 'Barba']).forEach(function (nome) {
       var h = malhas[nome]; if (!h) return;
       var usa = nome === 'Barba' ? barba : nome === cabeloModelo;
       if (!usa || !cabeca) { h.parent.remove(h); return; }
       var mh = new T.MeshStandardMaterial({ map: h.material.map, color: corCab, roughness: 0.8, side: T.DoubleSide, alphaTest: h.material.alphaTest || 0, transparent: nome === 'Barba' && v.barba === 'rala', opacity: v.barba === 'rala' ? 0.55 : 1 });
+      if (v.cabelo === 'moicano' && nome !== 'Barba') { // moicano: só a faixa do meio da cabeça
+        mh.onBeforeCompile = function (sh) {
+          sh.vertexShader = 'varying vec3 vPosC;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvPosC = position;');
+          sh.fragmentShader = 'varying vec3 vPosC;\n' + sh.fragmentShader.replace('void main() {', 'void main() {\n\tif (abs(vPosC.x) > 0.024) discard;');
+        };
+        mh.customProgramCacheKey = function () { return 'cabelo-moicano'; };
+      }
       h.material = mh; h.castShadow = true; h.userData.compartilhada = true;
       // um tiquinho maior que a cabeça do atleta, pra não sumir dentro dela
       var s = nome === 'Barba' ? ESC_BARBA : ESC_CAB; h.scale.setScalar(s); h.position.set(0, CAB_Y * (1 - s), 0.005 * (1 - s));

@@ -1069,13 +1069,19 @@
         else if (V || a.img) { J.mRosto.map = this.texturaCanvas(rostoCanvas3D({ nome: j.nome, visual: J.visual }, this.info.times[t].cores, a.img, V)); J.mRosto.needsUpdate = true; }
         J.chave = chave;
       }
-      var emCima = pref.emCima || 'nome';
+      var emCima = pref.emCima || 'destaque';
       J.cartao.visible = emCima === 'cartao' || (emCima === 'criados' && j.criado);
       var e = j.criado ? 1.25 : 1;
       J.cartao.scale.set(0.8 * e, 1.1 * e, 1); J.cartao.position.y = 2.6 * J.escala + (e - 1) * 0.6;
     }
   };
 
+  // arte de moldura gerada por fora (imagens/molduras/*.png): carrega uma vez; se não existir, fica só a moldura desenhada
+  var cacheMoldura = {};
+  function imagemMoldura(arq) {
+    if (!(arq in cacheMoldura)) { var im = new Image(); cacheMoldura[arq] = null; im.onload = function () { cacheMoldura[arq] = im; }; im.src = arq; }
+    return cacheMoldura[arq];
+  }
   // plaquinha com número e nome em cima da cabeça: tamanho fixo na tela, então dá pra ler mesmo com a câmera de longe
   function placaNomeCanvas(j, Tm, img, marcas) {
     var cv = document.createElement('canvas'); cv.width = 512; cv.height = 128; var x = cv.getContext('2d');
@@ -1089,7 +1095,18 @@
     x.fillStyle = c1; x.fillRect(0, 0, 118, 128);
     x.fillStyle = c2; x.fillRect(118, 104, 400, 14);
     x.restore();
-    x.lineWidth = j.criado ? 7 : 4; x.strokeStyle = j.criado ? '#fbbf24' : 'rgba(255,255,255,0.85)'; rr(2, 10, 508, 108, 20); x.stroke();
+    // moldura: a que o jogador tem (ouro, neon... prontas pra loja), a dourada da torcida ou a padrão
+    var MOL = (raiz.LigaVisual && raiz.LigaVisual.MOLDURAS) || {}, idM = (j.visual && j.visual.moldura) || (j.criado ? 'torcida' : 'padrao');
+    var mol = MOL[idM] || null;
+    if (mol && mol.cores) {
+      var gr = x.createLinearGradient(0, 0, 512, 128); mol.cores.forEach(function (c, k) { gr.addColorStop(k / Math.max(1, mol.cores.length - 1), c); });
+      if (mol.brilho) { x.save(); x.shadowColor = mol.cores[1]; x.shadowBlur = 18; }
+      x.lineWidth = 9; x.strokeStyle = gr; rr(2, 10, 508, 108, 20); x.stroke();
+      if (mol.brilho) x.restore();
+      x.lineWidth = 2; x.strokeStyle = 'rgba(255,255,255,0.7)'; rr(8, 16, 496, 96, 15); x.stroke();
+    } else { x.lineWidth = j.criado ? 7 : 4; x.strokeStyle = j.criado ? '#fbbf24' : 'rgba(255,255,255,0.85)'; rr(2, 10, 508, 108, 20); x.stroke(); }
+    var artM = mol && mol.arte ? imagemMoldura(mol.arte) : null;
+    if (artM) try { x.drawImage(artM, 0, 0, 512, 128); } catch (e) { /* arte ainda carregando */ }
     x.textBaseline = 'middle'; x.textAlign = 'center'; x.lineJoin = 'round';
     x.font = '900 64px "Arial Black", Impact, system-ui, sans-serif';
     x.lineWidth = 6; x.strokeStyle = claro(c1) ? 'rgba(255,255,255,0.7)' : 'rgba(0,0,0,0.55)'; x.strokeText(num, 60, 62);
@@ -1117,24 +1134,27 @@
     return cv;
   }
   Visao3D.prototype.placaDoJogador = function (J, j, Tm, a, pref) {
-    var T = this.T, modo = pref.emCima || 'nome';
-    var quer = modo === 'nome' || modo === 'nomefoto';
+    var T = this.T, modo = pref.emCima || 'destaque';
+    // destaque (padrão): nome e foto só em quem está com a bola e nos criados pela torcida (a visibilidade sai a cada quadro)
+    var destaque = modo === 'destaque';
+    var quer = modo === 'nome' || modo === 'nomefoto' || destaque;
+    J.placaDestaque = destaque; J.placaFixa = destaque && !!j.criado;
     if (!quer) { if (J.placa) J.placa.visible = false; return; }
     if (!J.placa) {
       J.placa = new T.Sprite(new T.SpriteMaterial({ map: null, depthTest: false, depthWrite: false, sizeAttenuation: false, transparent: true }));
       J.placa.center.set(0.5, 0); J.placa.renderOrder = 6; J.g.add(J.placa);
     }
-    var foto = modo === 'nomefoto' && a && a.img ? a.img : null;
+    var foto = (modo === 'nomefoto' || destaque) && a && a.img ? a.img : null;
     var marcas = this.ctx.marcasDe ? this.ctx.marcasDe(j.id) : null;
     var chM = marcas ? [marcas.gols | 0, marcas.assist | 0, marcas.amar | 0, marcas.verm | 0].join('.') : '';
-    var chave = modo + '|' + j.id + '|' + j.numero + '|' + j.nome + '|' + (foto ? a.versao : 0) + '|' + chM;
+    var chave = modo + '|' + j.id + '|' + j.numero + '|' + j.nome + '|' + (foto ? a.versao : 0) + '|' + chM + '|' + ((j.visual && j.visual.moldura) || '');
     if (J.chavePlaca !== chave) {
       if (J.placa.material.map) J.placa.material.map.dispose();
       J.placa.material.map = this.texturaCanvas(placaNomeCanvas(j, Tm, foto, marcas)); J.placa.material.needsUpdate = true; J.chavePlaca = chave;
     }
     // tamanho fixo na tela, seja qual for o zoom da câmera
     var tam = (pref.textoGrande ? 0.036 : 0.027) * Math.tan((this.camera ? this.camera.fov : 38) * Math.PI / 360) / Math.tan(19 * Math.PI / 180);
-    J.placa.scale.set(tam * 4, tam, 1); J.placa.position.y = 1.94 * (J.escala || 1); J.placa.visible = true;
+    J.placa.scale.set(tam * 4, tam, 1); J.placa.position.y = 1.94 * (J.escala || 1); J.placa.visible = !destaque || J.placaFixa;
   };
   Visao3D.desenharPlacaLiga = desenharPlacaLiga; Visao3D.placaNomeCanvas = placaNomeCanvas;
 
@@ -1395,6 +1415,7 @@
       J.raiz.rotation.y = J.dir;
       var lateral = ext && ext.lateral === i && carregador !== i;
       this.animar(J, dt, calmo, i === carregador && !lateral, i === donoB);
+      if (J.placa && J.placaDestaque) J.placa.visible = J.placaFixa || i === donoB || i === carregador;
       if (lateral) this.poseLateral(J);
       if (!J.animado && J.pulo > 0) { J.pulo = Math.max(0, J.pulo - dt); J.corpo.position.y += Math.sin((1 - J.pulo / 0.45) * Math.PI) * 0.45; J.cabeca.rotation.x = -0.35; }
       if (i === 0 || i === n) { // goleiro: mergulha pro lado da bola e fica caído no canto um instante
