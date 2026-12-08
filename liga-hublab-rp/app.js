@@ -167,11 +167,74 @@
       var g = c.createGain(); g.gain.value = vol;
       s.connect(f); f.connect(g); g.connect(Som.mestre); s.start();
     },
-    apitoCurto: function () { if (!pref.sons || !Som.garantir()) return; Som.tom(2900, 0.16, 'square', 0.04); },
-    apito: function () { if (!pref.sons || !Som.garantir()) return; Som.tom(2900, 0.22, 'square', 0.05); Som.tom(2900, 0.5, 'square', 0.05, 0, 0.3); },
+    // apito de juiz (de bolinha): tom agudo com o trinado rápido da bolinha e um sopro por baixo
+    trinado: function (dur, atraso, vol) {
+      if (!Som.ctx) return;
+      var c = Som.ctx, t0 = c.currentTime + (atraso || 0), v = vol || 0.09;
+      var o = c.createOscillator(), lfo = c.createOscillator(), prof = c.createGain(), g = c.createGain(), am = c.createGain(), lfoA = c.createGain();
+      o.type = 'sine'; o.frequency.value = 3150;
+      lfo.type = 'sine'; lfo.frequency.value = 34; prof.gain.value = 190; lfo.connect(prof); prof.connect(o.frequency);
+      lfoA.gain.value = 0.35; lfo.connect(lfoA); am.gain.value = 0.65; lfoA.connect(am.gain);
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(v, t0 + 0.025);
+      g.gain.setValueAtTime(v, t0 + dur - 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      o.connect(am); am.connect(g); g.connect(Som.mestre);
+      o.start(t0); lfo.start(t0); o.stop(t0 + dur + 0.05); lfo.stop(t0 + dur + 0.05);
+      // sopro
+      var n = Math.floor(c.sampleRate * dur), buf = c.createBuffer(1, n, c.sampleRate), d = buf.getChannelData(0);
+      for (var i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+      var src = c.createBufferSource(), f = c.createBiquadFilter(), gs = c.createGain();
+      src.buffer = buf; f.type = 'bandpass'; f.frequency.value = 3200; f.Q.value = 4;
+      gs.gain.setValueAtTime(0.0001, t0); gs.gain.exponentialRampToValueAtTime(v * 0.5, t0 + 0.02); gs.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      src.connect(f); f.connect(gs); gs.connect(Som.mestre); src.start(t0);
+    },
+    apitoCurto: function () { if (!pref.sons || !Som.garantir()) return; Som.trinado(0.32, 0, 0.08); },
+    apito: function () { if (!pref.sons || !Som.garantir()) return; Som.trinado(0.28, 0, 0.09); Som.trinado(0.9, 0.42, 0.09); },
+    apitoFim: function () { if (!pref.sons || !Som.garantir()) return; Som.trinado(0.3, 0, 0.09); Som.trinado(0.3, 0.45, 0.09); Som.trinado(1.1, 0.9, 0.09); },
+    // torcida: um murmúrio que não para (ruído filtrado em loop) e ondas por cima (uuuh no lance, explosão no gol)
+    torc: null,
+    torcida: function (liga) {
+      if (!liga) {
+        if (Som.torc) { var c0 = Som.ctx, tt = Som.torc; tt.g.gain.cancelScheduledValues(c0.currentTime); tt.g.gain.setTargetAtTime(0.0001, c0.currentTime, 0.6);
+          setTimeout(function () { try { tt.src.stop(); tt.src2.stop(); tt.lfo.stop(); } catch (e) { /* já parou */ } }, 3000); Som.torc = null; }
+        return;
+      }
+      if (Som.torc || !pref.sons || !Som.garantir()) return;
+      var c = Som.ctx, seg = 4, n = c.sampleRate * seg, buf = c.createBuffer(2, n, c.sampleRate);
+      for (var ch = 0; ch < 2; ch++) { // ruído rosado: soa como muita gente longe, não como chiado
+        var d = buf.getChannelData(ch), b0 = 0, b1 = 0, b2 = 0;
+        for (var i = 0; i < n; i++) { var w = Math.random() * 2 - 1; b0 = 0.997 * b0 + w * 0.029; b1 = 0.985 * b1 + w * 0.032; b2 = 0.95 * b2 + w * 0.048; d[i] = (b0 + b1 + b2) * 0.9; }
+        for (var k = 0; k < 2000; k++) { var a = k / 2000; d[k] = d[k] * a + d[n - 2000 + k] * (1 - a); } // emenda sem estalo
+      }
+      var src = c.createBufferSource(); src.buffer = buf; src.loop = true;
+      var lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1400;
+      var bp = c.createBiquadFilter(); bp.type = 'peaking'; bp.frequency.value = 520; bp.gain.value = 7; bp.Q.value = 0.8;
+      // vozes: o mesmo ruído com filtro de vogal ("ôôô"), que sobe junto nas ondas
+      var src2 = c.createBufferSource(); src2.buffer = buf; src2.loop = true; src2.playbackRate.value = 0.93;
+      var vo = c.createBiquadFilter(); vo.type = 'bandpass'; vo.frequency.value = 420; vo.Q.value = 6;
+      var gv = c.createGain(); gv.gain.value = 0.0001;
+      var lfo = c.createOscillator(), lg = c.createGain(); lfo.frequency.value = 0.13; lg.gain.value = 0.035; // a massa respira
+      var g = c.createGain(); g.gain.value = 0.0001;
+      lfo.connect(lg); lg.connect(g.gain);
+      src.connect(lp); lp.connect(bp); bp.connect(g); src2.connect(vo); vo.connect(gv); gv.connect(g); g.connect(Som.mestre);
+      src.start(); src2.start(); lfo.start();
+      Som.torc = { src: src, src2: src2, lfo: lfo, g: g, gv: gv, base: 0.16 };
+      g.gain.setTargetAtTime(Som.torc.base, c.currentTime, 1.2);
+    },
+    torcidaBase: function (v) { // quanto a torcida faz de barulho parada (sobe com a bola perto do gol)
+      var t = Som.torc; if (!t || Math.abs(t.base - v) < 0.01 || Som.ctx.currentTime < (t.ondaAte || 0)) return;
+      t.base = v; t.g.gain.setTargetAtTime(v, Som.ctx.currentTime, 0.9);
+    },
+    torcidaOnda: function (pico, dur, vozes) { // uuuh, explosão do gol, vaia na falta
+      var t = Som.torc; if (!t) return;
+      var c = Som.ctx, a = c.currentTime;
+      t.g.gain.cancelScheduledValues(a); t.g.gain.setTargetAtTime(pico, a, 0.12); t.g.gain.setTargetAtTime(t.base, a + dur, dur / 3);
+      t.gv.gain.cancelScheduledValues(a); t.gv.gain.setTargetAtTime(vozes || 0.0001, a, 0.2); t.gv.gain.setTargetAtTime(0.0001, a + dur, dur / 3);
+      t.ondaAte = a + dur;
+    },
     chute: function (pan) { if (!pref.sons || !Som.garantir()) return; Som.tom(110, 0.12, 'sine', 0.35, pan); },
     gol: function () {
       if (!pref.sons || !Som.garantir()) return;
+      Som.torcidaOnda(0.75, 7, 2.2);
       Som.ruido(2.2, 0.5, 600, 1800);
       Som.tom(523, 0.5, 'triangle', 0.12); Som.tom(659, 0.5, 'triangle', 0.12, 0, 0.15); Som.tom(784, 0.9, 'triangle', 0.12, 0, 0.3);
     },
@@ -180,6 +243,22 @@
       Som.tom(livre ? 660 : (agudo ? 880 : 330), 0.06, livre ? 'triangle' : 'sine', 0.12, pan);
     }
   };
+
+  // o navegador só deixa tocar som depois de um toque na página; no jogo ao vivo que começa sozinho no horário,
+  // aparece um botão pra ligar o som (some no primeiro toque em qualquer lugar)
+  function destravarSom() {
+    if (!pref.sons || !Som.garantir()) return;
+    var b = document.getElementById('btn-ligar-som'); if (b && Som.ctx.state === 'running') b.remove();
+  }
+  ['pointerdown', 'keydown', 'touchstart'].forEach(function (ev) { document.addEventListener(ev, destravarSom, true); });
+  function pedirSomSePreciso() {
+    if (!pref.sons || (Som.ctx && Som.ctx.state === 'running') || document.getElementById('btn-ligar-som')) return;
+    var b = document.createElement('button'); b.type = 'button'; b.id = 'btn-ligar-som'; b.className = 'botao principal';
+    b.textContent = 'Ligar o som do estádio';
+    b.style.cssText = 'position:fixed;left:50%;bottom:1.2rem;transform:translateX(-50%);z-index:50';
+    b.addEventListener('click', function () { destravarSom(); if (Som.ctx && Som.ctx.state === 'running') b.remove(); });
+    document.body.appendChild(b);
+  }
 
   // ===================== imagens e cartões dos jogadores =====================
   var TONS_PELE = ['#f1c27d', '#e0ac69', '#c68642', '#8d5524', '#5c3a21', '#ffdbac'];
@@ -537,9 +616,12 @@
       falarPatrocinio(cp, ctxP.escolhido, 'p' + marco);
     }
     if (ev.tipo === 'gol') Som.gol();
-    else if (ev.tipo === 'inicio' || ev.tipo === 'intervalo' || ev.tipo === 'fim') Som.apito();
-    else if (ev.tipo === 'falta' || ev.tipo === 'cartao' || ev.tipo === 'impedimento' || ev.tipo === 'penalti') Som.apitoCurto();
-    else if (ev.tipo === 'defesa' || ev.tipo === 'chute_fora' || ev.tipo === 'trave' || ev.tipo === 'espalmada') Som.chute(0);
+    else if (ev.tipo === 'inicio' || ev.tipo === 'intervalo') Som.apito();
+    else if (ev.tipo === 'fim') Som.apitoFim();
+    else if (ev.tipo === 'falta' || ev.tipo === 'cartao' || ev.tipo === 'impedimento' || ev.tipo === 'penalti') { Som.apitoCurto(); Som.torcidaOnda(ev.tipo === 'penalti' ? 0.5 : 0.3, 1.6, ev.tipo === 'penalti' ? 1.2 : 0.5); }
+    else if (ev.tipo === 'defesa' || ev.tipo === 'chute_fora' || ev.tipo === 'trave' || ev.tipo === 'espalmada') { Som.chute(0); Som.torcidaOnda(ev.tipo === 'trave' ? 0.55 : 0.42, 2.2, 1.4); }
+    if (ev.tipo === 'inicio') Som.torcida(true);
+    if (ev.tipo === 'fim') setTimeout(function () { Som.torcida(false); }, 6000);
     if (ev.tipo === 'fim') aoTerminar();
   }
   function aoTerminar() {
@@ -619,13 +701,14 @@
     if (bp) bp.hidden = !!t;
     document.body.classList.toggle('ao-vivo-travado', !!t);
   }
-  function alvoTrava(agoraMs) { // em que tick o jogo deve estar agora
+  function alvoTravaF(agoraMs) { // onde o jogo deve estar agora, com fração (10 ticks por segundo)
     var t = app.trava, el = (agoraMs - t.ini) / 1000;
     if (el <= 0) return 0;
-    if (t.t1 < 0) return Math.floor(el * 10);
+    if (t.t1 < 0) return el * 10;
     if (el < t.t1 / 10 + t.intervaloSeg) return t.t1;
-    return Math.floor((el - t.intervaloSeg) * 10);
+    return (el - t.intervaloSeg) * 10;
   }
+  function alvoTrava(agoraMs) { return Math.floor(alvoTravaF(agoraMs)); } // em que tick o jogo deve estar agora
   function contagem(ms) {
     var s = Math.max(0, Math.ceil(ms / 1000)), d = Math.floor(s / 86400), hh = Math.floor(s % 86400 / 3600), mm = Math.floor(s % 3600 / 60), ss = s % 60;
     if (d > 0) return d + (d > 1 ? ' dias e ' : ' dia e ') + hh + 'h';
@@ -638,20 +721,22 @@
       if ($('fase').textContent !== txt) $('fase').textContent = txt;
       return;
     }
-    if (!app.comecou) { app.comecou = true; app.rodando = true; Som.apito(); vozGravada(['inicio'], $('in-semente').value, 3); atualizarBotaoPlay(); anunciar('Começou o jogo, ao vivo.', true); }
+    if (!app.comecou) { app.comecou = true; app.rodando = true; Som.apito(); pedirSomSePreciso(); vozGravada(['inicio'], $('in-semente').value, 3); atualizarBotaoPlay(); anunciar('Começou o jogo, ao vivo.', true); }
     if (!app.rodando || app.fimAnunciado) return;
-    var alvo = alvoTrava(agoraMs), atual = tickAtual(), falta = alvo - atual;
-    if (falta <= 0) { app.acum = 0; return; }
+    var alvoF = alvoTravaF(agoraMs), alvo = Math.floor(alvoF), atual = tickAtual(), falta = alvo - atual;
+    // a tela mostra o jogo 1 tick atrás, deslizando de fA pra fB conforme o relógio anda: sem isso os bonecos e a bola
+    // ficavam parados entre um tick e outro e davam um pulinho a cada 0,1 s (a "travadinha")
+    if (falta <= 0) { app.acum = falta < 0 || (t.t1 >= 0 && alvoF === t.t1) ? 1 : clamp(alvoF - alvo, 0, 1); return; }
     // atrasado (abriu no meio do jogo, pausou a tela, viu um replay): anda sem barulho até o ao vivo
     var calado = falta > 20, guarda = 0, limite = calado ? 600 : 3;
     while (tickAtual() < alvo && guarda++ < limite && !app.partida.estado().fim && !(app.pausaAte > 0)) {
       var sabiaT1 = t.t1 >= 0;
       app.fA = app.fB; app.fB = app.partida.passo(); puxarEventosLocais();
       if (calado) processarEventos(tickAtual(), true);
-      if (!sabiaT1 && t.t1 >= 0) alvo = alvoTrava(agoraMs); // acabou o 1º tempo no meio do caminho: o resto depende do intervalo
+      if (!sabiaT1 && t.t1 >= 0) { alvoF = alvoTravaF(agoraMs); alvo = Math.floor(alvoF); } // acabou o 1º tempo no meio do caminho: o resto depende do intervalo
     }
     if (calado) app.fA = app.fB;
-    app.acum = calado ? 0 : clamp(((agoraMs - t.ini) / 100) % 1, 0, 1);
+    app.acum = calado ? 1 : (tickAtual() === alvo ? clamp(alvoF - alvo, 0, 1) : 1);
   }
   // num jogo da liga cada um vê o que é dele: quem só assiste vê o jogo (lances, notas, chat, opções);
   // trocar de jogo ou pôr jogador de fora não existe aqui; a tática é só do dono de um dos dois times
@@ -837,13 +922,19 @@
       }
     } else if (app.modo === 'aovivo') {
       if (app.rodando) {
-        app.acum += dt * 10;
-        if (app.bufferVivo.length > 25) { app.bufferVivo.splice(0, app.bufferVivo.length - 3); app.acum = 1; }
-        while (app.acum >= 1 && app.bufferVivo.length) {
-          app.acum -= 1; app.fA = app.fB; app.fB = app.bufferVivo.shift();
-          app.framesVivo.push(app.fB); if (app.framesVivo.length > 3000) app.framesVivo.shift();
+        var nb = app.bufferVivo.length;
+        if (nb > 25) { app.bufferVivo.splice(0, nb - 4); nb = 4; app.acum = 1; }
+        if (!nb) app.vivoEnchendo = true;               // esvaziou: espera juntar uma folga antes de andar de novo
+        if (app.vivoEnchendo && nb >= 3) app.vivoEnchendo = false;
+        if (!app.vivoEnchendo) {
+          var ritmo = nb > 8 ? 1.15 : (nb < 3 ? 0.9 : 1);  // folga grande: corre um tiquinho; pouca: segura um tiquinho
+          app.acum += dt * 10 * ritmo;
+          while (app.acum >= 1 && app.bufferVivo.length) {
+            app.acum -= 1; app.fA = app.fB; app.fB = app.bufferVivo.shift();
+            app.framesVivo.push(app.fB); if (app.framesVivo.length > 3000) app.framesVivo.shift();
+          }
         }
-        if (!app.bufferVivo.length) app.acum = Math.min(app.acum, 1);
+        app.acum = Math.min(app.acum, 1);
       }
     } else if (app.modo === 'replay' && app.replay) {
       var r = app.replay; r.acum += dt * 10 * r.vel;
@@ -866,6 +957,7 @@
       if (app.comecou) $('situacao-texto').textContent = s;
     }
     bolaSonora(t);
+    torcidaNoQuadro();
     if (app.gravando) app.gravando.quadro();
     requestAnimationFrame(quadro);
   }
@@ -873,6 +965,15 @@
     if (!a || !b) return b || a; var f = b.slice();
     for (var i = 1; i < f.length; i++) if (i !== 4) f[i] = lerp(a[i], b[i], t);
     return f;
+  }
+  function torcidaNoQuadro() { // liga, desliga e sobe o barulho da torcida conforme o jogo
+    var quer = pref.sons && app.comecou && !app.fimAnunciado && app.modo !== 'replay';
+    if (!quer) { if (Som.torc && (!pref.sons || app.modo === 'replay')) Som.torcida(false); return; }
+    if (!Som.torc) { if (Som.ctx && Som.ctx.state === 'running') Som.torcida(true); return; }
+    if (app.pausaAte > 0) { Som.torcidaBase(0.07); return; }
+    var f = app.fB, info = app.info; if (!f || !info) return;
+    var MW = info.campo.w / 2, perto = clamp((Math.abs(f[1]) - MW * 0.45) / (MW * 0.5), 0, 1);
+    Som.torcidaBase(0.14 + perto * 0.12);
   }
   function bolaSonora(t) {
     if (!pref.bolaSonora || !app.fB || !app.info || (!app.rodando && app.modo !== 'replay')) return;
