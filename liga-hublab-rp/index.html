@@ -60,7 +60,7 @@
   button, .botao, select, input, textarea { font: inherit; color: inherit; }
   button, .botao { min-height: 44px; padding: .45rem .9rem; border-radius: .45rem; border: 1px solid var(--borda); background: var(--painel2); color: var(--texto); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: .35rem; }
   button:hover, .botao:hover { border-color: var(--destaque); }
-  button.principal { background: var(--destaque); color: #000; border-color: var(--destaque); font-weight: 700; }
+  button.principal, a.botao.principal { background: var(--destaque); color: #000; border-color: var(--destaque); font-weight: 700; }
   button[aria-pressed="true"] { background: #14532d; border-color: var(--ok); }
   body.alto-contraste button[aria-pressed="true"] { background: #fff; color: #000; }
   button:disabled { opacity: .55; cursor: not-allowed; }
@@ -197,6 +197,11 @@
   .chat-vivo ol { list-style: none; margin: 0; padding: 0; max-height: 40vh; overflow: auto; display: flex; flex-direction: column; gap: .25rem; }
   .chat-vivo li b { margin-right: .3rem; } .chat-vivo li.adm b { color: #fbbf24; }
   .chat-vivo form { display: flex; gap: .4rem; } .chat-vivo input { flex: 1; min-height: 44px; }
+  /* modo carreira: próximo jogo no fim da partida */
+  #prox-jogo { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); z-index: 50; width: min(92vw, 420px); background: rgba(11,18,32,.96); color: #fff; border: 2px solid #22c55e; border-radius: 14px; padding: .8rem 1rem; display: flex; flex-direction: column; gap: .45rem; box-shadow: 0 8px 30px rgba(0,0,0,.5); }
+  #prox-jogo p { margin: 0; } #prox-jogo .prox-titulo { font-weight: 800; }
+  #prox-jogo .botao, #prox-jogo button { min-height: 44px; display: flex; align-items: center; justify-content: center; text-align: center; }
+  #prox-jogo label { display: flex; gap: .4rem; align-items: center; min-height: 44px; }
 </style>
 <script type="importmap">
   { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
@@ -450,6 +455,8 @@
             <option value="1" selected>Velocidade 1x</option>
             <option value="2">Velocidade 2x</option>
             <option value="4">Velocidade 4x</option>
+            <option value="8">Velocidade 8x</option>
+            <option value="16">Velocidade 16x</option>
           </select>
           <select id="sel-camera" aria-label="Câmera da visão 3D">
             <option value="tv">Câmera de TV (perto do lance)</option>

@@ -1345,13 +1345,14 @@
   function estadoHorario(liga, jogo, agoraMs) {
     if (!jogo) return 'livre';
     if (jogo.placar) return 'encerrado';
-    if (!jogo.inicio) return 'livre';
+    if (!jogo.inicio || (liga && liga.config && liga.config.livre)) return 'livre';
     var t = agoraMs || Date.now();
     if (t < Date.parse(jogo.inicio)) return 'antes';
     return t < fimPrevisto(liga, jogo) ? 'aovivo' : 'encerrado';
   }
   // fecha sozinho todo jogo marcado cujo horário já passou (mesma semente do 3D, então o placar bate com o que passou na tela)
   function fecharVencidos(liga, agoraMs) {
+    if (liga.config && liga.config.livre) return 0; // liga de treino: joga quando quiser, nada fecha pelo relógio
     var t = agoraMs || Date.now(), n = 0;
     var lista = liga.jogos.concat((liga.amistosos || []).filter(function (a) { return a.status === 'aceito'; }));
     // jogos de campeonato: um de cada vez na ordem do horário, porque fechar uma fase marca a próxima
@@ -1369,12 +1370,49 @@
   function simularJogo(liga, jogoId, agoraMs) {
     var jogo = acharJogo(liga, jogoId);
     if (!jogo || jogo.placar) return erro('Esse jogo não existe ou já foi jogado.');
-    if (jogo.inicio && (agoraMs || Date.now()) < fimPrevisto(liga, jogo))
+    if (jogo.inicio && !liga.config.livre && (agoraMs || Date.now()) < fimPrevisto(liga, jogo))
       return erro('Esse jogo é ' + horaLocal(jogo.inicio, liga.config.fuso) + ' e acontece no horário, sem pular. O placar entra quando ele terminar.');
     var partida = Sim.simularCompleta(opcoesPartida(liga, jogo)), r = partida.resumo(), esc = null;
     try { esc = partida.info().times.map(function (T) { return T.escalacao.map(function (j) { return j.id; }); }); } catch (e) { esc = null; }
     var rel = registrarResultado(liga, jogoId, r, esc);
     return { ok: true, jogo: jogo, placar: r.placar, gols: r.gols, relatorio: rel };
+  }
+
+  // ===================== modo carreira (liga de treino, config.livre) =====================
+  // Os jogos têm data só pra dar a ordem: um atrás do outro, na hora que a pessoa quiser.
+  function pendentesEmOrdem(liga) {
+    return liga.jogos.concat(jogosTorneios(liga)).filter(function (j) { return !j.placar && j.inicio; })
+      .sort(function (a, b) { return Date.parse(a.inicio) - Date.parse(b.inicio) || (a.id < b.id ? -1 : 1); });
+  }
+  // simula tudo que vem antes desse horário (as outras rodadas, as fases dos campeonatos)
+  function simularAte(liga, limiteMs) {
+    if (!liga.config.livre) return 0;
+    var n = 0;
+    for (var guarda = 0; guarda < 3000; guarda++) {
+      var j = pendentesEmOrdem(liga)[0];
+      if (!j || Date.parse(j.inicio) >= limiteMs) break;
+      if (simularJogo(liga, j.id).ok) n++; else break;
+    }
+    return n;
+  }
+  // depois do jogo da pessoa: fecha os outros jogos do mesmo dia (a rodada)
+  function fecharDiaDe(liga, jogoId) {
+    var jogo = acharJogo(liga, jogoId) || liga.jogos.concat(jogosTorneios(liga)).filter(function (j) { return j.id === jogoId; })[0];
+    if (!jogo || !jogo.inicio) return 0;
+    var off = parseFuso(liga.config.fuso), dia = function (iso) { return new Date(Date.parse(iso) + off * 60000).toISOString().slice(0, 10); };
+    var d = dia(jogo.inicio), n = 0;
+    pendentesEmOrdem(liga).filter(function (j) { return dia(j.inicio) === d; }).forEach(function (j) { if (simularJogo(liga, j.id).ok) n++; });
+    return n;
+  }
+  // próximo jogo do time (ou o próximo de todos, sem time)
+  function proximoJogoLivre(liga, sigla) {
+    var l = pendentesEmOrdem(liga);
+    return (sigla && l.filter(function (j) { return j.casa === sigla || j.fora === sigla; })[0]) || l[0] || null;
+  }
+  // amistoso na hora, fora da tabela: não salva nada na liga (nem cansaço, nem ranking)
+  function opcoesAmistosoLivre(liga, casa, fora, semente) {
+    if (!liga.clubes[casa] || !liga.clubes[fora] || casa === fora) return null;
+    return opcoesPartida(liga, { casa: casa, fora: fora, semente: semente || 1 + Math.floor(Math.random() * 999999998), semCansaco: true });
   }
 
   // ===================== campeonatos extras (copa, Série A/B, regional, liga de acesso) =====================
@@ -1959,6 +1997,7 @@
     renovarContrato: renovarContrato, precoPedido: precoPedido, comissao: comissao, custoEmprestimo: custoEmprestimo, melhores11: melhores11,
     fazerProposta: fazerProposta, melhorarProposta: melhorarProposta, responderProposta: responderProposta, cancelarProposta: cancelarProposta,
     metas: metas, editarTreinador: editarTreinador, agendaDe: agendaDe, editarAgenda: editarAgenda, agendaTime: agendaTime,
-    contextoColetiva: contextoColetiva, abrirColetiva: abrirColetiva, responderColetiva: responderColetiva, publicarColetiva: publicarColetiva, proximoJogoDe: proximoJogoDe, proximaRodada: proximaRodada, simularJogo: simularJogo, prepararJogador: prepararJogador
+    contextoColetiva: contextoColetiva, abrirColetiva: abrirColetiva, responderColetiva: responderColetiva, publicarColetiva: publicarColetiva, proximoJogoDe: proximoJogoDe, proximaRodada: proximaRodada, simularJogo: simularJogo,
+    simularAte: simularAte, fecharDiaDe: fecharDiaDe, proximoJogoLivre: proximoJogoLivre, opcoesAmistosoLivre: opcoesAmistosoLivre, prepararJogador: prepararJogador
   };
 });

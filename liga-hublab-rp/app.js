@@ -576,16 +576,37 @@
     if (est === 'encerrado' && !jogo.placar && !noServidor && G.fecharVencidos) {
       G.fecharVencidos(liga); try { localStorage.setItem('ligaHubLab.liga', JSON.stringify(liga)); } catch (e) { /* segue */ }
     }
+    // liga de treino (modo carreira): joga na hora, acelera à vontade; antes, simula o que vem antes desse jogo
+    var livre = !noServidor && !!(liga.config && liga.config.livre);
+    if (livre && !jogo.placar && G.simularAte && jogo.inicio && G.simularAte(liga, Date.parse(jogo.inicio)) > 0) {
+      try { localStorage.setItem('ligaHubLab.liga', JSON.stringify(liga)); } catch (e) { /* segue */ }
+      jogo = G.acharJogo(liga, id) || jogo;
+    }
     var op = G.opcoesPartida(liga, jogo), quando = G.horaLocal ? G.horaLocal(jogo.inicio || new Date().toISOString(), liga.config.fuso) : '';
-    var trava = (est === 'antes' || est === 'aovivo') ? { ini: Date.parse(jogo.inicio), intervaloSeg: liga.config.intervaloTempoSeg | 0, t1: -1, quando: quando } : null;
+    var trava = !livre && (est === 'antes' || est === 'aovivo') ? { ini: Date.parse(jogo.inicio), intervaloSeg: liga.config.intervaloTempoSeg | 0, t1: -1, quando: quando } : null;
     novoJogo({ times: { casa: op.casa, fora: op.fora }, semente: op.semente, n: String(op.jogadoresPorTime), duracao: String(op.duracaoSeg),
                comandos: op.comandos, intervalo: String(liga.config.intervaloTempoSeg | 0), trava: trava });
-    app.ligaJogo = trava ? id : null;
+    app.ligaJogo = trava || (livre && !jogo.placar) ? id : null;
+    app.carreira = livre ? { casa: jogo.casa, fora: jogo.fora } : null;
     var nome = jogo.oficial === false ? 'Amistoso marcado' : 'Jogo da liga, rodada ' + jogo.rodada;
-    if (trava) setStatus('status-vivo', nome + ', ' + quando + '. Ao vivo de verdade: passa no horário, sem acelerar e sem pular. Depois que acabar, a reprise pode acelerar.', 'ok');
+    if (livre && !jogo.placar) setStatus('status-vivo', 'Liga de treino: ' + (jogo.torneio ? 'jogo do campeonato' : 'rodada ' + jogo.rodada) + '. Joga agora, pode acelerar. No fim o placar entra na tabela e aparece o próximo jogo.', 'ok');
+    else if (trava) setStatus('status-vivo', nome + ', ' + quando + '. Ao vivo de verdade: passa no horário, sem acelerar e sem pular. Depois que acabar, a reprise pode acelerar.', 'ok');
     else if (jogo.placar) setStatus('status-vivo', 'Reprise: ' + jogo.casa + ' ' + jogo.placar[0] + ' x ' + jogo.placar[1] + ' ' + jogo.fora + '. Na reprise pode acelerar e pular. A tabela não muda.', 'ok');
     else setStatus('status-vivo', 'Reprise do jogo. Na reprise pode acelerar e pular.', 'ok');
     perfilNoJogoDaLiga(liga, jogo);
+    return true;
+  }
+  // amistoso na hora (index.html?amistoso=CASA-FORA): qualquer time contra qualquer time, fora da tabela, não salva nada
+  function abrirAmistosoLivre(par) {
+    var G = window.LigaGestao, liga = ligaSalva(), sig = String(par || '').toUpperCase().split('-');
+    if (!G || !G.opcoesAmistosoLivre || !liga || !liga.clubes) { setStatus('status-vivo', 'Não achei a liga neste aparelho. Abra o painel da liga primeiro.', 'erro'); return false; }
+    var op = G.opcoesAmistosoLivre(liga, sig[0], sig[1], novaSemente());
+    if (!op) { setStatus('status-vivo', 'Esses times não estão na liga.', 'erro'); return false; }
+    novoJogo({ times: { casa: op.casa, fora: op.fora }, semente: op.semente, n: String(op.jogadoresPorTime), duracao: String(op.duracaoSeg),
+               intervalo: String(liga.config.intervaloTempoSeg | 0), trava: null });
+    app.ligaJogo = null; app.carreira = null;
+    setStatus('status-vivo', 'Amistoso fora da tabela: ' + op.casa.nome + ' x ' + op.fora.nome + '. Não vale ponto nem ranking, e não cansa ninguém. Pode acelerar.', 'ok');
+    perfilNoJogoDaLiga(liga, { casa: sig[0], fora: sig[1] });
     return true;
   }
   // ===================== ao vivo de verdade (jogo da liga e amistoso marcado) =====================
@@ -661,6 +682,45 @@
     if (!rel) { setStatus('status-export', 'Esse jogo já estava com placar na liga.', 'erro'); return; }
     try { localStorage.setItem('ligaHubLab.liga', JSON.stringify(liga)); } catch (e) { setStatus('status-export', 'Não deu pra salvar o placar na liga (sem espaço).', 'erro'); return; }
     setStatus('status-export', 'Placar salvo na liga. Volte pro painel pra ver a tabela.', 'ok');
+    if (app.carreira && liga.config && liga.config.livre) {
+      if (G.fecharDiaDe && G.fecharDiaDe(liga, id) > 0) { try { localStorage.setItem('ligaHubLab.liga', JSON.stringify(liga)); } catch (e) { /* segue */ } }
+      mostrarProximo(liga, app.partida.resumo().placar);
+    }
+  }
+  // modo carreira: no fim, o próximo jogo do seu time (e o resto da rodada já simulado)
+  function seguirSozinho() { try { return localStorage.getItem('ligaHubLab.carreiraAuto') === '1'; } catch (e) { return false; } }
+  function mostrarProximo(liga, placar) {
+    var G = window.LigaGestao, meu = '';
+    try { meu = (JSON.parse(localStorage.getItem('ligaHubLab.painel') || '{}') || {}).sigla || ''; } catch (e) { meu = ''; }
+    var c = app.carreira, sig = meu === c.fora ? c.fora : meu === c.casa ? c.casa : c.casa;
+    var prox = G.proximoJogoLivre ? G.proximoJogoLivre(liga, sig) : null;
+    var box = $('prox-jogo'); if (box) box.remove();
+    box = document.createElement('div'); box.id = 'prox-jogo'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Próximo jogo');
+    var nome = function (s) { return (liga.clubes[s] || {}).nome || s; };
+    var t = document.createElement('p'); t.className = 'prox-titulo';
+    t.textContent = 'Fim: ' + nome(c.casa) + ' ' + placar[0] + ' x ' + placar[1] + ' ' + nome(c.fora) + '. Placar na tabela.';
+    box.appendChild(t);
+    if (!prox) {
+      var f = document.createElement('p'); f.textContent = 'Acabaram os jogos dessa temporada. Veja a tabela no painel.'; box.appendChild(f);
+    } else {
+      var p = document.createElement('p');
+      p.textContent = 'Próximo: ' + nome(prox.casa) + ' x ' + nome(prox.fora) + (prox.torneio ? ' (campeonato)' : ' (rodada ' + prox.rodada + ')');
+      box.appendChild(p);
+      var q = new URLSearchParams(location.search); q.set('ligaJogo', prox.id); q.set('autoplay', '1'); q.delete('amistoso'); if (app.vel && app.vel !== 1) q.set('vel', String(app.vel));
+      var a = document.createElement('a'); a.className = 'botao principal'; a.href = 'index.html?' + q.toString(); a.textContent = 'Jogar o próximo';
+      box.appendChild(a);
+      var lb = document.createElement('label'), ck = document.createElement('input'); ck.type = 'checkbox'; ck.checked = seguirSozinho();
+      lb.appendChild(ck); lb.appendChild(document.createTextNode(' Ir sozinho pro próximo jogo')); box.appendChild(lb);
+      var cont = document.createElement('p'); cont.setAttribute('aria-live', 'polite'); box.appendChild(cont);
+      var tm = null;
+      function contar(n) { if (!ck.checked) { cont.textContent = ''; return; } cont.textContent = 'Começa em ' + n + ' s'; if (n <= 0) { location.href = a.href; return; } tm = setTimeout(function () { contar(n - 1); }, 1000); }
+      ck.addEventListener('change', function () { try { localStorage.setItem('ligaHubLab.carreiraAuto', ck.checked ? '1' : '0'); } catch (e) { /* ok */ } clearTimeout(tm); contar(8); });
+      contar(8);
+    }
+    var v = document.createElement('a'); v.className = 'botao'; v.href = 'liga.html'; v.textContent = 'Ver a tabela'; box.appendChild(v);
+    var x = document.createElement('button'); x.type = 'button'; x.textContent = 'Fechar'; x.addEventListener('click', function () { box.remove(); }); box.appendChild(x);
+    document.body.appendChild(box);
+    anunciar('Fim de jogo. ' + (prox ? 'Próximo: ' + nome(prox.casa) + ' contra ' + nome(prox.fora) + '.' : 'Acabou a temporada.'), true);
   }
 
   // ===================== placar, situação e descrição do campo =====================
@@ -1145,7 +1205,7 @@
   }
   function mudarVel(d) {
     if (app.trava && app.modo === 'local') { anunciar('Jogo ao vivo da liga: não dá pra acelerar. Na reprise dá.', false); return; }
-    var ops = [0.5, 1, 2, 4], i = clamp(ops.indexOf(app.vel) + d, 0, 3);
+    var ops = [0.5, 1, 2, 4, 8, 16], i = clamp(ops.indexOf(app.vel) + d, 0, ops.length - 1);
     app.vel = ops[i]; $('sel-vel').value = String(app.vel);
     anunciar('Velocidade ' + String(app.vel).replace('.', ',') + ' vezes.', false);
   }
@@ -1547,9 +1607,11 @@
         novoJogo({ times: { casa: partidaJson.casa, fora: partidaJson.fora }, semente: partidaJson.semente, n: String(partidaJson.jogadoresPorTime || 11),
                    duracao: String(partidaJson.duracaoSeg || 1200), intervalo: String(partidaJson.intervaloTempoSeg === undefined ? 300 : partidaJson.intervaloTempoSeg), comandos: partidaJson.comandos || [] });
         setStatus('status-vivo', 'Partida gravada carregada: é o mesmo jogo, lance por lance.', 'ok');
-      } else if (!(params.get('ligaJogo') && abrirJogoDaLiga(params.get('ligaJogo')))) novoJogo();
+      } else if (!(params.get('ligaJogo') && abrirJogoDaLiga(params.get('ligaJogo'))) && !(params.get('amistoso') && abrirAmistosoLivre(params.get('amistoso')))) novoJogo();
       if (params.get('aovivo')) conectar(params.get('aovivo'));
       else if (params.get('tv') === '1' && /^https?:$/.test(location.protocol)) conectar('./');
+      var velP = parseFloat(params.get('vel'));
+      if ([0.5, 2, 4, 8, 16].indexOf(velP) >= 0 && !app.trava) { app.vel = velP; $('sel-vel').value = String(velP); }
       if (params.get('autoplay') === '1') alternarPlay();
     });
     if (window.THREE) iniciar3D(); else window.addEventListener('three-pronto', iniciar3D);

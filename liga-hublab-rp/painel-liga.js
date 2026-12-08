@@ -292,6 +292,8 @@
     } catch (e) { /* sem acesso */ }
     try { liga = JSON.parse(localStorage.getItem(CHAVE) || 'null'); } catch (e) { liga = null; }
     if (!liga || !liga.clubes || !liga.ordem) { liga = G.criarLiga({}); liga.novaNoPainel = true; salvar(); }
+    // liga de treino = modo carreira: os jogos não esperam o horário, vão um atrás do outro e dá pra acelerar
+    if (liga.config && !liga.config.livre) { liga.config.livre = true; salvar(); }
     // jogo cujo horário já passou entra na tabela sozinho (no servidor, quem fecha é o servidor)
     else if (G.fecharVencidos && G.fecharVencidos(liga) > 0) salvar();
     try { pref = JSON.parse(localStorage.getItem(CHAVE_PREF) || '{}') || {}; } catch (e) { pref = {}; }
@@ -610,8 +612,9 @@
   // o botão diz o que vai acontecer: esperar o horário, entrar ao vivo ou ver a reprise
   function botaoAssistir(j, cls) {
     var est = G.estadoHorario ? G.estadoHorario(liga, j) : (j.placar ? 'encerrado' : 'livre');
-    var txt = est === 'aovivo' ? '🔴 Ao vivo agora' : est === 'encerrado' ? 'Ver a reprise' : est === 'antes' ? 'Assistir (começa ' + G.horaLocal(j.inicio, liga.config.fuso) + ')' : 'Assistir em 3D';
-    return h('a', { class: 'botao ' + (est === 'aovivo' ? 'principal ' : '') + (cls || ''), href: 'index.html?ligaJogo=' + encodeURIComponent(j.id) }, txt);
+    var livre = !servidor && liga.config.livre && !j.placar;
+    var txt = livre ? 'Jogar agora em 3D' : est === 'aovivo' ? '🔴 Ao vivo agora' : est === 'encerrado' ? 'Ver a reprise' : est === 'antes' ? 'Assistir (começa ' + G.horaLocal(j.inicio, liga.config.fuso) + ')' : 'Assistir em 3D';
+    return h('a', { class: 'botao ' + (est === 'aovivo' ? 'principal ' : '') + (cls || ''), href: 'index.html?ligaJogo=' + encodeURIComponent(j.id) + (livre ? '&autoplay=1' : '') }, txt);
   }
   // faixa de chamada do layout aplicativo: o selo, o nome e os dois botões que mais se usa
   function bannerApp(m, modo) {
@@ -1298,6 +1301,8 @@
     m.appendChild(h('h2', {}, 'Jogos e tabela'));
     m.appendChild(h('p', { class: 'ajuda' }, servidor ? 'Liga oficial: jogos com dia e hora marcados, que valem ponto.' : 'Liga de treino: só neste aparelho, não vale ponto nem ranking.'));
     if (pref.modo !== 'time') c = { sigla: '', nome: '' };
+    if (!servidor && liga.config.livre) m.appendChild(cartaoCarreira(c.sigla || pref.sigla));
+    m.appendChild(cartaoAmistosoAgora(c.sigla || pref.sigla));
     m.appendChild(cartaoTabela(c.sigla));
     m.appendChild(cartaoAmistosos(c));
     m.appendChild(cartaoRanking(c.sigla));
@@ -1306,7 +1311,8 @@
       var lista = h('div', { class: 'jogos-lista' });
       prox.forEach(function (j) { lista.appendChild(linhaJogo(j)); });
       m.appendChild(cartao('Rodada ' + prox[0].rodada, temAoVivo ? h('p', {}, h('a', { class: 'botao principal', href: 'assistir' }, '🔴 Ao vivo agora')) : null, lista,
-        h('p', { class: 'ajuda' }, 'Jogo da liga passa no horário, ao vivo, sem acelerar nem pular. Depois que acaba, a reprise pode acelerar.')));
+        h('p', { class: 'ajuda' }, servidor || !liga.config.livre ? 'Jogo da liga passa no horário, ao vivo, sem acelerar nem pular. Depois que acaba, a reprise pode acelerar.'
+          : 'Liga de treino: jogue quando quiser, um atrás do outro, e acelere à vontade.')));
     }
     var feitos = liga.jogos.filter(function (j) { return j.placar; });
     if (feitos.length) {
@@ -1322,6 +1328,46 @@
         .sort(function (a, b) { return Date.parse(a.inicio) - Date.parse(b.inicio); }).forEach(function (j) { cal.appendChild(linhaJogo(j)); });
       m.appendChild(cartao('Calendário do ' + c.nome, cal));
     }
+  }
+  // liga de treino (modo carreira): o próximo jogo do seu time na hora, ou simular sem assistir
+  function cartaoCarreira(sigla) {
+    var prox = G.proximoJogoLivre ? G.proximoJogoLivre(liga, sigla) : null;
+    if (!prox) return cartao('Modo carreira', h('p', {}, 'Acabaram os jogos dessa temporada.'));
+    var nome = function (s) { return liga.clubes[s].nome; };
+    return cartao('Modo carreira: próximo jogo',
+      h('p', {}, nome(prox.casa) + ' x ' + nome(prox.fora) + (prox.torneio ? ' (campeonato)' : ' (rodada ' + prox.rodada + ')') + '.'),
+      h('p', { class: 'ajuda' }, 'Sem esperar horário: os jogos antes desse são simulados na hora, você joga o seu em 3D (pode acelerar até 16x) e, no fim, o resto da rodada fecha e aparece o próximo.'),
+      h('div', { class: 'botoes' },
+        h('a', { class: 'botao principal', href: 'index.html?ligaJogo=' + encodeURIComponent(prox.id) + '&autoplay=1' }, 'Jogar agora em 3D'),
+        botao('Simular sem assistir', function () {
+          G.simularAte(liga, Date.parse(prox.inicio));
+          var r = G.simularJogo(liga, prox.id);
+          if (r.ok) G.fecharDiaDe(liga, prox.id);
+          acao(r, function (x) { return nome(prox.casa) + ' ' + x.placar[0] + ' x ' + x.placar[1] + ' ' + nome(prox.fora) + '. O resto da rodada também foi simulado.'; });
+        })));
+  }
+  // amistoso na hora, contra qualquer time: abre o 3D, não vale ponto nem ranking e não salva nada
+  function cartaoAmistosoAgora(sigla) {
+    var todos = liga.ordem.map(function (s) { return [s, liga.clubes[s].nome]; });
+    var meus = souAdmin() || !servidor ? todos : todos.filter(function (t) { return meusClubes().indexOf(t[0]) >= 0; });
+    if (!meus.length) meus = todos;
+    var eu = selecao(meus, meus.some(function (t) { return t[0] === sigla; }) ? sigla : meus[0][0]);
+    var adv = selecao(todos, (todos.filter(function (t) { return t[0] !== eu.value; })[0] || todos[0])[0]);
+    var mando = selecao([['casa', 'Eu em casa'], ['fora', 'Eu fora de casa']], 'casa');
+    var ir = h('a', { class: 'botao principal' }, 'Jogar o amistoso em 3D');
+    function link() {
+      var a = eu.value, b = adv.value;
+      if (a === b) { ir.removeAttribute('href'); ir.setAttribute('aria-disabled', 'true'); return; }
+      ir.removeAttribute('aria-disabled');
+      ir.href = 'index.html?amistoso=' + encodeURIComponent(mando.value === 'casa' ? a + '-' + b : b + '-' + a) + '&autoplay=1';
+    }
+    [eu, adv, mando].forEach(function (x) { x.addEventListener('change', link); });
+    link();
+    ir.addEventListener('click', function (e) { if (eu.value === adv.value) { e.preventDefault(); aviso('Escolha dois times diferentes.', true); } });
+    return cartao('Amistoso agora (fora da tabela)',
+      h('p', { class: 'ajuda' }, 'Na hora que quiser, contra qualquer time da liga. Não vale ponto nem ranking e não cansa ninguém. Bom pra gravar story.'),
+      h('div', { class: 'campos' }, campo('Seu time', eu), campo('Contra', adv), campo('Mando', mando)),
+      h('div', { class: 'botoes' }, ir));
   }
   // um campeonato extra: tabela (pontos corridos ou grupos), chave do mata-mata e os jogos
   function tabelaSimples(t, grupo, minha) {
