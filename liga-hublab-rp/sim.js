@@ -1645,7 +1645,7 @@
           else if (p.drib.falhou && (p.drib.t -= DT) <= p.drib.t0 * 0.5) fintaErrada(i);
           else if (!p.drib.falhou && (p.drib.t -= DT) <= 0) { // passou pelo marcador
             var ob = jog[p.drib.o]; ob.cd = Math.max(ob.cd, 0.9);
-            var dr = dadosJog(i); dr.outro = J(ob).nome; dr.tipoDrible = p.drib.tipo || 'corte'; dr.finta = p.drib.finta; evento('drible', dr); stats[p.t].dribles = (stats[p.t].dribles || 0) + 1;
+            var dr = dadosJog(i); dr.outro = J(ob).nome; dr.alvo = jog.indexOf(ob); dr.tipoDrible = p.drib.tipo || 'corte'; dr.finta = p.drib.finta; evento('drible', dr); stats[p.t].dribles = (stats[p.t].dribles || 0) + 1;
             if (p.drib.finta) stats[p.t].fintas = (stats[p.t].fintas || 0) + 1;
             p.drib = null; p.dec = 0.15;
           }

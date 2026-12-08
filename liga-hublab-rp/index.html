@@ -171,9 +171,15 @@
   .lance-ico { width: 1em; height: 1em; vertical-align: -.15em; margin: 0 .15em 0 .1em; }
   .tv-placar .tv-acrescimo { background: #16a34a; color: #fff; }
   .tv-placar .tv-acrescimo[hidden] { display: none; }
-  .tv-cartao { position: relative; align-self: flex-start; background: rgba(11,18,32,.92); color: #fff; border-radius: .4rem; padding: .4em .8em .4em 2.2em; font-weight: 700; font-size: clamp(.7rem, 1.5vw, 1rem); pointer-events: none; display: grid; gap: .15em; }
-  .tv-cartao::before { content: ''; position: absolute; left: .7em; top: 50%; width: .9em; height: 1.3em; transform: translateY(-50%) rotate(-8deg); border-radius: .15em; background: #facc15; }
-  .tv-cartao.verm::before { background: #dc2626; }
+  .tv-cartao { position: relative; align-self: flex-start; background: rgba(11,18,32,.92); color: #fff; border-radius: .4rem; padding: .5em .9em .5em 3.6em; min-height: 3.2em; font-weight: 700; font-size: clamp(.75rem, 1.6vw, 1.05rem); pointer-events: none; display: grid; align-content: center; gap: .15em; }
+  /* o cartão de verdade (desenhado), não escrito: amarelo, vermelho ou os dois no segundo amarelo */
+  .tv-cartao::before, .tv-cartao::after { content: ''; position: absolute; left: .9em; top: 50%; width: 1.7em; height: 2.4em; transform: translateY(-50%) rotate(-8deg); border-radius: .2em; background: linear-gradient(160deg, #fde047, #facc15 55%, #eab308); box-shadow: 0 .15em .35em rgba(0,0,0,.5); animation: cartao-sobe .35s ease-out; }
+  .tv-cartao::after { display: none; }
+  .tv-cartao.verm::before { background: linear-gradient(160deg, #f87171, #dc2626 55%, #b91c1c); }
+  .tv-cartao.dois::after { display: block; left: .5em; transform: translateY(-50%) rotate(-18deg); z-index: 0; }
+  .tv-cartao.dois::before { left: 1.3em; z-index: 1; }
+  @keyframes cartao-sobe { from { transform: translateY(10%) rotate(-30deg) scale(.6); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .tv-cartao::before, .tv-cartao::after { animation: none; } }
   .tv-cartao[hidden] { display: none; }
   @media (max-width: 900px) {
     header.topo { padding: .25rem .6rem; } header.topo .aviso-ia { display: none; }

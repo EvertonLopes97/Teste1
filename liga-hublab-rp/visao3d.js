@@ -883,6 +883,26 @@
     a.reset(); a.setEffectiveWeight(1); a.fadeIn(0.12); a.play();
     J.especial = { a: a, fim: a.getClip().duration * 0.92, depois: depois || null, peso: peso };
   };
+  // drible na tela: quem dribla ginga o corpo (corte, elástico, pedalada), pula por cima no chapéu, abaixa na caneta;
+  // quem foi driblado se desequilibra. A bola já faz o caminho do drible (vem do simulador).
+  Visao3D.prototype.finta = function (idx, alvo, tipo) {
+    var J = this.jog[idx]; if (!J || J.goleiro) return;
+    var DUR = { chapeu: 0.9, caneta: 0.65, elastico: 0.6, pedalada: 0.8, 'giro-cruyff': 0.8, roleta: 0.85, rabona: 0.75 };
+    J.finta = { t: 0, dur: DUR[tipo] || 0.6, tipo: tipo || 'corte', lado: Math.random() < 0.5 ? -1 : 1 };
+    var D = this.jog[alvo];
+    if (D && D.animado && !D.especial && !D.goleiro && /chapeu|caneta|elastico|giro|roleta|pedalada/.test(tipo || '')) this.tocarUmaVez(D, 'trombada', null, 0.35);
+  };
+  Visao3D.prototype.animarFinta = function (J, dt, calmo) {
+    var f = J.finta; if (!f) return;
+    J.raiz.rotation.order = 'YXZ'; // gira pro lado que corre e inclina por cima disso
+    f.t += dt; var p = f.t / f.dur;
+    if (p >= 1 || calmo) { J.raiz.rotation.z = 0; J.raiz.rotation.x = 0; J.raiz.position.y = 0; J.finta = null; return; }
+    var s = Math.sin(p * Math.PI);
+    if (f.tipo === 'chapeu') { J.raiz.position.y = s * 0.28; J.raiz.rotation.x = -s * 0.22; }
+    else if (f.tipo === 'caneta') { J.raiz.rotation.x = s * 0.32; }
+    else if (f.tipo === 'giro-cruyff' || f.tipo === 'roleta') { J.raiz.rotation.z = f.lado * s * 0.25; J.raiz.rotation.x = s * 0.12; }
+    else { J.raiz.rotation.z = f.lado * Math.sin(p * Math.PI * 2) * 0.38; J.raiz.rotation.x = s * 0.1; } // ginga pros dois lados
+  };
   // lê o que aconteceu entre dois quadros do simulador e dispara chute, cabeceio e mergulho
   Visao3D.prototype.lances = function (fA, fB, MW) {
     var n = this.info.n, donoA = fA[4], donoB = fB[4];
@@ -901,8 +921,12 @@
       var k = 5 + i * 2, dx = fB[1] - fB[k], dy = fB[2] - fB[k + 1], d = Math.sqrt(dx * dx + dy * dy);
       if (bz > 1.25 && bz < 2.6 && d < 1.1 && !J.esperaPulo && !J.mergulho) { this.tocarUmaVez(J, J.vel > 2 ? 'cabeceio' : 'pulo'); J.esperaPulo = 1.5; }
       if (J.goleiro && !J.mergulho && vb > 9 && d < 4 && Math.abs(fB[1]) > MW - 20) {
+        // só cai se a bola estiver indo mesmo pro gol (cruza a linha entre as traves logo), nunca em passe do próprio time
+        var ladoGol = fB[k] < 0 ? -1 : 1, tCruza = bvx * ladoGol > 0.5 ? (ladoGol * MW - fB[1]) / bvx : -1;
+        var praGol = tCruza > 0 && tCruza < 1.3 && Math.abs(fB[2] + bvy * tCruza) < this.C.gol / 2 + 0.8;
+        var doTime = donoA >= 0 && (donoA < n) === (i < n);
         var vindo = -(dx * bvx + dy * bvy) > 0, lado = dx * Math.cos(J.dir) - dy * Math.sin(J.dir);
-        if (vindo && Math.abs(lado) > 0.7) { J.mergulho = { t: 0, lado: lado > 0 ? 1 : -1 }; this.tocarUmaVez(J, 'pulo'); }
+        if (vindo && praGol && !doTime && Math.abs(lado) > 0.7) { J.mergulho = { t: 0, lado: lado > 0 ? 1 : -1 }; this.tocarUmaVez(J, 'pulo'); }
       }
     }
   };
@@ -1262,7 +1286,7 @@
     g.add(juiz.g);
     // cartão na mão direita (aparece só quando o juiz mostra)
     var mCart = new T.MeshBasicMaterial({ color: 0xfacc15, side: T.DoubleSide });
-    var cart = new T.Mesh(new T.PlaneGeometry(0.11, 0.16), mCart); cart.position.set(0, -0.06, 0.03); cart.visible = false;
+    var cart = new T.Mesh(new T.PlaneGeometry(0.16, 0.23), mCart); cart.position.set(0, -0.06, 0.03); cart.visible = false;
     juiz.bracos[1].mao.add(cart); juiz.cartao = cart; juiz.mCart = mCart;
     // apito no pescoço
     var ap = new T.Mesh(new T.SphereGeometry(0.03, 6, 6), new T.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.7, roughness: 0.3 }));
@@ -1407,6 +1431,7 @@
       if (J.placa && J.placaDestaque) J.placa.visible = J.placaFixa || i === donoB || i === carregador;
       if (lateral) this.poseLateral(J);
       if (!J.animado && J.pulo > 0) { J.pulo = Math.max(0, J.pulo - dt); J.corpo.position.y += Math.sin((1 - J.pulo / 0.45) * Math.PI) * 0.45; J.cabeca.rotation.x = -0.35; }
+      if (J.finta && i !== 0 && i !== n) this.animarFinta(J, dt, calmo);
       if (i === 0 || i === n) { // goleiro: mergulha pro lado da bola e fica caído no canto um instante
         var est = fB[5 + n * 4 + (i === 0 ? 0 : 1)] || 0, lado = est > 0 ? 1 : est < 0 ? -1 : 0;
         var alvoRol = Math.abs(est) === 1 ? lado * 1.2 : Math.abs(est) === 2 ? lado * 1.45 : 0;

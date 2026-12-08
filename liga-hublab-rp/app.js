@@ -577,6 +577,7 @@
     if (ev.tipo === 'aviso_troca' && app.v3d && app.v3d.avisarTroca && !silencioso) app.v3d.avisarTroca(numerosDaTroca(ev));
     if (ev.tipo === 'substituicao' && app.v3d && app.v3d.trocaFeita && !silencioso) app.v3d.trocaFeita(ev);
     if ((ev.tipo === 'trave' || ev.tipo === 'espalmada' || ev.tipo === 'penalti') && app.v3d && app.v3d.reagir && !silencioso) app.v3d.reagir();
+    if (ev.tipo === 'drible' && app.v3d && app.v3d.finta && !silencioso) app.v3d.finta(ev.idx, ev.alvo, ev.tipoDrible);
     if (ev.tipo === 'intervalo' && app.trava && app.modo === 'local') { // ao vivo: o intervalo acaba no relógio de parede
       app.trava.t1 = ev.k;
       var resta = app.trava.ini + (ev.k / 10 + app.trava.intervaloSeg) * 1000 - Date.now();
@@ -1202,8 +1203,9 @@
   function mostrarCartao(ev) {
     var T = app.info.times[ev.time], box = $('tv-cartao'); if (!T || !box) return;
     var j = jogadorPorNome(ev.time, ev.nome);
-    box.className = 'tv-cartao ' + (ev.cor === 'vermelho' ? 'verm' : 'amar');
-    $('tv-cartao-tipo').textContent = (ev.cor === 'vermelho' ? (ev.segundo ? 'SEGUNDO AMARELO • EXPULSO' : 'CARTÃO VERMELHO') : 'CARTÃO AMARELO') + ' • ' + (T.sigla || T.nome);
+    box.className = 'tv-cartao ' + (ev.cor === 'vermelho' ? 'verm' + (ev.segundo ? ' dois' : '') : 'amar');
+    // o cartão aparece desenhado; o texto fica só com o time (e "expulso" no vermelho). O leitor de tela ouve a narração.
+    $('tv-cartao-tipo').textContent = (T.sigla || T.nome) + (ev.cor === 'vermelho' ? ' • EXPULSO' : '');
     $('tv-cartao-nome').textContent = (j && j.numero ? j.numero + ' ' : '') + ev.nome;
     box.hidden = false; app.cartaoAte = agora() + 5000;
   }

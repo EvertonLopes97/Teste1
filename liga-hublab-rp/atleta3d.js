@@ -570,7 +570,7 @@
     var juiz = this.oficialAtleta(g, B, 0);
     // cartão na mão direita e apito no peito
     var mCart = new T.MeshBasicMaterial({ color: 0xfacc15, side: T.DoubleSide });
-    var cart = new T.Mesh(new T.PlaneGeometry(0.075, 0.105), mCart); cart.visible = false;
+    var cart = new T.Mesh(new T.PlaneGeometry(0.14, 0.2), mCart); cart.visible = false;
     var mao = juiz.ossosBraco.R.mao; juiz.modelo.updateMatrixWorld(true);
     var pm = mao.getWorldPosition(new T.Vector3()); cart.position.set(pm.x - 0.09, pm.y + 0.03, pm.z + 0.02); juiz.modelo.add(cart); cart.updateMatrixWorld(true); mao.attach(cart);
     juiz.cartaoMao = cart; juiz.mCart = mCart;
