@@ -647,13 +647,18 @@
   }
   // jogo da liga aberto pelo painel (index.html?ligaJogo=ID): no fim, o placar vai pra liga salva neste aparelho
   function ligaSalva() { try { return JSON.parse(localStorage.getItem('ligaHubLab.liga') || 'null'); } catch (e) { return null; } }
+  function noServidorAgora() { try { return localStorage.getItem('ligaHubLab.servidor') === '1'; } catch (e) { return false; } }
   function abrirJogoDaLiga(id) {
+    // jogo da liga oficial: vem sempre do servidor (nunca da cópia deste aparelho, que pode estar velha ou ser a de treino)
+    var qual = params.get('oficial') === '1' ? 'oficial' : (params.get('treino') === '1' ? 'treino' : (noServidorAgora() ? 'oficial' : 'treino'));
+    if (qual === 'oficial') return abrirJogoOficial(id);
     var G = window.LigaGestao, liga = ligaSalva();
+    if (noServidorAgora()) { try { liga = JSON.parse(localStorage.getItem('ligaHubLab.treino') || 'null'); } catch (e) { liga = null; } }
     if (!G || !liga || !liga.jogos) { setStatus('status-vivo', 'Não achei a liga neste aparelho. Abra o painel (liga.html) primeiro.', 'erro'); return false; }
     var jogo = G.acharJogo ? G.acharJogo(liga, id) : liga.jogos.filter(function (j) { return j.id === id; })[0];
     if (!jogo) { setStatus('status-vivo', 'Esse jogo não existe na liga.', 'erro'); return false; }
     var est = G.estadoHorario ? G.estadoHorario(liga, jogo) : (jogo.placar ? 'encerrado' : 'livre');
-    var noServidor = false; try { noServidor = localStorage.getItem('ligaHubLab.servidor') === '1'; } catch (e) { noServidor = false; }
+    var noServidor = false;
     // passou do horário e ninguém viu aqui: fecha o placar agora (é o mesmo jogo, mesma semente) e abre a reprise
     if (est === 'encerrado' && !jogo.placar && !noServidor && G.fecharVencidos) {
       G.fecharVencidos(liga); try { localStorage.setItem('ligaHubLab.liga', JSON.stringify(liga)); } catch (e) { /* segue */ }
@@ -677,6 +682,81 @@
     else setStatus('status-vivo', 'Reprise do jogo. Na reprise pode acelerar e pular.', 'ok');
     perfilNoJogoDaLiga(liga, jogo);
     return true;
+  }
+  // ===================== jogo da liga oficial, igual pra todo mundo =====================
+  // A tela pega do servidor os times como estavam no apito e as mudanças que os treinadores fizeram durante o jogo
+  // (cada uma marcada pra valer num lance), e confere de novo a cada 3 segundos. Mudou alguma coisa: refaz o jogo
+  // desde o começo, sem barulho, até o lance de agora. O jogo é determinístico, então todo mundo vê o mesmo placar.
+  function baseOficial() {
+    var u = String(window.LIGA_OFICIAL_URL || '');
+    if (!u) { try { u = localStorage.getItem('ligaHubLab.base') || ''; } catch (e) { u = ''; } }
+    u = u.replace(/\/+$/, ''); return /^https:\/\/[^\s"'<>]+$/.test(u) ? u + '/' : '';
+  }
+  function pedirOficial(metodo, caminho, corpo) {
+    var base = baseOficial(), cod = ''; try { cod = localStorage.getItem('ligaHubLab.codigo') || ''; } catch (e) { cod = ''; }
+    if (!base) return Promise.reject(new Error('sem endereço'));
+    return fetch(base + caminho, { method: metodo, headers: Object.assign({ Authorization: 'Bearer ' + cod }, corpo ? { 'Content-Type': 'application/json' } : {}),
+                                   body: corpo ? JSON.stringify(corpo) : undefined, cache: 'no-store' })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { j.status = r.status; return j; }); });
+  }
+  function assinaturaJogo(op) { var s = JSON.stringify(op), h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return s.length + ':' + h; }
+  function abrirJogoOficial(id) {
+    if (!baseOficial()) { setStatus('status-vivo', 'Não achei o endereço da liga oficial. Abra o painel da liga primeiro.', 'erro'); return false; }
+    app.oficial = { id: id, assin: '', rotaNova: true, timer: null, estado: '' };
+    setStatus('status-vivo', 'Buscando o jogo no servidor da liga...', 'ok');
+    puxarJogoOficial();
+    return true;
+  }
+  function puxarJogoOficial() {
+    var o = app.oficial; if (!o || o.puxando) return;
+    o.puxando = true;
+    var feito = function () { o.puxando = false; };
+    var pelaLiga = function () { // servidor antigo (sem /liga/jogo): monta o jogo pela liga inteira do servidor
+      return pedirOficial('GET', 'liga').then(function (r) {
+        var G = window.LigaGestao;
+        if (r.status === 401) { setStatus('status-vivo', 'Entre na liga pelo painel pra ver o jogo oficial.', 'erro'); return; }
+        if (!r.liga || !G) { setStatus('status-vivo', 'O servidor da liga não respondeu direito.', 'erro'); return; }
+        var jogo = G.acharJogo(r.liga, o.id); if (!jogo) { setStatus('status-vivo', 'Esse jogo não existe na liga oficial.', 'erro'); return; }
+        var c = r.liga.config, eu = r.pessoa;
+        usarJogoOficial({ id: jogo.id, casa: jogo.casa, fora: jogo.fora, inicio: jogo.inicio, placar: jogo.placar || null, oficial: jogo.oficial, rodada: jogo.rodada,
+                          estado: G.estadoHorario(r.liga, jogo), op: G.opcoesPartida(r.liga, jogo), cfg: { intervaloTempoSeg: c.intervaloTempoSeg | 0, fuso: c.fuso },
+                          meus: [jogo.casa, jogo.fora].map(function (sg) { var cl = r.liga.clubes[sg]; return !!(cl && (r.admin || cl.dono === eu)); }) });
+      });
+    };
+    var p = o.rotaNova ? pedirOficial('GET', 'liga/jogo?id=' + encodeURIComponent(o.id)).then(function (r) {
+      if (r.ok && r.jogo) return usarJogoOficial(r.jogo);
+      if (r.status === 401) { setStatus('status-vivo', 'Entre na liga pelo painel pra ver o jogo oficial.', 'erro'); return; }
+      if (r.status === 404 && r.erro === 'Esse jogo não existe.') { setStatus('status-vivo', 'Esse jogo não existe na liga oficial.', 'erro'); return; }
+      o.rotaNova = false; return pelaLiga();
+    }) : pelaLiga();
+    p.then(feito, function () { feito(); if (!o.assin) setStatus('status-vivo', 'Sem conexão com o servidor da liga. Tentando de novo...', 'erro'); });
+    if (!o.timer) o.timer = setInterval(function () {
+      if (!app.oficial || app.oficial !== o) return;
+      if (o.estado === 'encerrado' && app.fimAnunciado) { clearInterval(o.timer); o.timer = null; return; }
+      puxarJogoOficial();
+    }, o.rotaNova ? 3000 : 10000);
+  }
+  function usarJogoOficial(j) {
+    var o = app.oficial, G = window.LigaGestao; if (!o || !j || !j.op) return;
+    o.casa = j.casa; o.fora = j.fora; o.meus = j.meus || [false, false];
+    var assin = assinaturaJogo([j.op, j.estado === 'encerrado' ? 1 : 0]);
+    if (assin === o.assin) return;
+    var primeira = !o.assin, comecouAntes = app.comecou, rodavaAntes = app.rodando;
+    o.assin = assin; o.estado = j.estado;
+    var cfg = j.cfg || {}, quando = G && G.horaLocal && j.inicio ? G.horaLocal(j.inicio, cfg.fuso) : '';
+    var trava = (j.estado === 'antes' || j.estado === 'aovivo') && j.inicio ? { ini: Date.parse(j.inicio), intervaloSeg: cfg.intervaloTempoSeg | 0, t1: -1, quando: quando } : null;
+    if (!primeira && trava && app.fimAnunciado) return; // já acabou aqui: não refaz
+    var op = j.op;
+    novoJogo({ times: { casa: op.casa, fora: op.fora }, semente: op.semente, n: String(op.jogadoresPorTime), duracao: String(op.duracaoSeg),
+               comandos: op.comandos || [], intervalo: String(cfg.intervaloTempoSeg | 0), trava: trava });
+    app.ligaJogo = null; app.carreira = null;
+    if (!primeira && trava && comecouAntes) { app.comecou = true; app.rodando = rodavaAntes; atualizarBotaoPlay(); } // refaz sem apito de novo
+    var nome = j.oficial === false ? 'Amistoso marcado' : 'Jogo da liga' + (j.rodada ? ', rodada ' + j.rodada : '');
+    if (!primeira) setStatus('status-vivo', 'Um treinador mudou o time: o jogo foi atualizado (igual pra todo mundo).', 'ok');
+    else if (trava) setStatus('status-vivo', nome + ', ' + quando + '. Ao vivo de verdade, igual pra todo mundo: passa no horário, sem acelerar e sem pular.', 'ok');
+    else if (j.placar) setStatus('status-vivo', 'Reprise: ' + j.casa + ' ' + j.placar[0] + ' x ' + j.placar[1] + ' ' + j.fora + '. Na reprise pode acelerar e pular.', 'ok');
+    else setStatus('status-vivo', 'Reprise do jogo. Na reprise pode acelerar e pular.', 'ok');
+    perfilNoJogoDaLiga(null, { casa: j.casa, fora: j.fora }, o.meus);
   }
   // amistoso na hora (index.html?amistoso=CASA-FORA): qualquer time contra qualquer time, fora da tabela, não salva nada
   function abrirAmistosoLivre(par) {
@@ -740,10 +820,10 @@
   }
   // num jogo da liga cada um vê o que é dele: quem só assiste vê o jogo (lances, notas, chat, opções);
   // trocar de jogo ou pôr jogador de fora não existe aqui; a tática é só do dono de um dos dois times
-  function perfilNoJogoDaLiga(liga, jogo) {
+  function perfilNoJogoDaLiga(liga, jogo, meusDoServidor) {
     var pf = {}; try { pf = JSON.parse(localStorage.getItem('ligaHubLab.painel') || '{}') || {}; } catch (e) { pf = {}; }
-    var eu = String(pf.dono || '').trim(), meus = [jogo.casa, jogo.fora].map(function (s) { var c = liga.clubes[s]; return !!(c && eu && c.dono === eu); });
-    var temTatica = pf.modo === 'time' && (meus[0] || meus[1]);
+    var eu = String(pf.dono || '').trim(), meus = meusDoServidor || [jogo.casa, jogo.fora].map(function (s) { var c = liga.clubes[s]; return !!(c && eu && c.dono === eu); });
+    var temTatica = (meusDoServidor ? true : pf.modo === 'time') && (meus[0] || meus[1]);
     function esconder(id) { var b = document.querySelector('.abas [aria-controls="' + id + '"]'); if (b) b.hidden = true; }
     esconder('aba-jogo'); esconder('aba-jogador');
     if (!temTatica) esconder('aba-tatica');
@@ -1318,6 +1398,7 @@
     sel.options[0].textContent = app.info.times[0].nome; sel.options[1].textContent = app.info.times[1].nome;
     var T = app.info.times[t];
     document.querySelectorAll('input[name=ment]').forEach(function (r) { r.checked = r.value === T.mentalidade; });
+    document.querySelectorAll('select[data-tatica]').forEach(function (s) { var k = s.getAttribute('data-tatica'); if (T[k]) s.value = T[k]; });
     var sai = $('sel-sai'), entra = $('sel-entra'); sai.innerHTML = ''; entra.innerHTML = '';
     T.escalacao.forEach(function (j, s) { var o = document.createElement('option'); o.value = s; o.textContent = j.numero + ' • ' + j.nome + ' (' + Sim.NOME_POSICAO[j.pos] + ', overall ' + j.ovr + ')' + (j.criado ? ' ★' : ''); sai.appendChild(o); });
     T.reservas.forEach(function (j, s) { var o = document.createElement('option'); o.value = s; o.textContent = j.numero + ' • ' + j.nome + ' (' + Sim.NOME_POSICAO[j.pos] + ', overall ' + j.ovr + ')' + (j.criado ? ' ★' : ''); entra.appendChild(o); });
@@ -1325,10 +1406,29 @@
     $('btn-sub').disabled = !T.reservas.length || T.subs >= 5;
     $('campo-token').hidden = app.modo !== 'aovivo';
   }
+  // marcação, passe, linha e finalização durante o jogo (no jogo da liga vale pra todo mundo)
+  document.querySelectorAll('select[data-tatica]').forEach(function (s) {
+    s.addEventListener('change', function () {
+      var c = { time: parseInt($('sel-time-treinador').value, 10) || 0 }; c[s.getAttribute('data-tatica')] = s.value; enviarComando(c);
+    });
+  });
   function mudarMentalidade(m) {
     enviarComando({ time: parseInt($('sel-time-treinador').value, 10) || 0, mentalidade: m });
   }
   function enviarComando(cmd) {
+    if (app.oficial && app.trava && app.modo === 'local' && app.partida) {
+      if (app.fimAnunciado) return setStatus('status-treinador', 'O jogo já acabou.', 'erro');
+      var o = app.oficial, sig = cmd.time === 1 ? o.fora : o.casa, c2 = JSON.parse(JSON.stringify(cmd)); delete c2.time;
+      // vale daqui a 2,5 s de jogo: dá tempo de chegar na tela de todo mundo antes do lance
+      var tick = tickAtual() + 25;
+      setStatus('status-treinador', 'Mandando pro servidor da liga...', 'ok');
+      pedirOficial('POST', 'liga/acao', { fn: 'comandoAoVivo', args: [sig, o.id, c2, tick] }).then(function (r) {
+        if (r.ok) { setStatus('status-treinador', 'Comando aceito: vale pra todo mundo a partir do próximo lance.', 'ok'); o.assin = o.assin + '*'; puxarJogoOficial(); }
+        else if (r.erro === 'Essa ação não existe.') setStatus('status-treinador', 'O servidor da liga ainda não sabe mexer no time durante o jogo (falta atualizar o servidor). Nada mudou, pra não ficar diferente pros outros.', 'erro');
+        else setStatus('status-treinador', 'O servidor recusou: ' + (r.erro || 'erro'), 'erro');
+      }, function () { setStatus('status-treinador', 'Não consegui falar com o servidor da liga. Nada mudou.', 'erro'); });
+      return;
+    }
     if (app.modo === 'local' && app.partida) {
       if (app.fimAnunciado) return setStatus('status-treinador', 'O jogo já acabou.', 'erro');
       app.partida.comando(cmd);

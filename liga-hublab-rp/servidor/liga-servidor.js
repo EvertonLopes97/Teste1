@@ -138,7 +138,7 @@ const TIME = ['trocarSigla', 'escalar', 'mudarTatica', 'treinar', 'passarFicha',
   'darVitamina', 'comprarLivre', 'venderParaLiga', 'anunciar', 'comprarAnunciado', 'fazerProposta', 'melhorarProposta',
   'cancelarProposta', 'responderProposta', 'renovarContrato', 'responderEntrada', 'melhorarEstadio', 'personalizarEstadio',
   'editarClube', 'editarIdentidade', 'editarTreinador', 'mudarNumero', 'cancelarNumero', 'rescindir',
-  'editarAgenda', 'abrirColetiva', 'responderColetiva', 'publicarColetiva', 'proporAmistoso'];
+  'editarAgenda', 'abrirColetiva', 'responderColetiva', 'publicarColetiva', 'proporAmistoso', 'comandoAoVivo'];
 const PESSOA = ['editarJogador', 'responderComoJogador', 'pedirEntrada', 'treinarMeuJogador', 'responderNumero', 'pedirTime'];
 const ESPECIAIS = ['criarTorneio', 'cancelarTorneio', 'refazerCalendario', 'criarMeuJogador', 'substituirTime', 'passarTime', 'simularJogo', 'configurarLiga', 'responderAmistoso', 'responderPedidoTime'];
 const ACOES = TIME.concat(PESSOA, ESPECIAIS);
@@ -171,6 +171,7 @@ function LigaServidor(op) {
       if (!quem.admin && c.dono !== quem.pessoa) return 'Esse time é de ' + (c.dono || 'ninguém') + '. Só o dono mexe nele.';
       if (fn === 'abrirColetiva') args.length = 1; // a hora da coletiva é sempre a do servidor
       if (fn === 'proporAmistoso') args.length = 3; // (time, adversário, horário)
+      if (fn === 'comandoAoVivo') args.length = 4; // (time, jogo, comando, tick): o relógio é sempre o do servidor
       return null;
     }
     if (PESSOA.indexOf(fn) >= 0) { args[0] = quem.pessoa; return null; }
@@ -496,6 +497,22 @@ function LigaServidor(op) {
     },
     // jogos (e amistosos marcados) que já terminaram no relógio e estão sem placar: o servidor fecha sozinho
     // (mesma semente do 3D, então o placar bate com o que passou ao vivo)
+    // o jogo que está passando agora, igual pra todo mundo: os times congelados no apito e as mudanças dos treinadores
+    jogoAoVivo(id, agora, quem) {
+      const t = agora || Date.now(), jogo = G.acharJogo(liga, String(id || ''));
+      if (!jogo) return null;
+      if (G.congelarJogo && G.congelarJogo(liga, jogo, t)) salvar();
+      const c = liga.config || {}, meu = s => { const cl = liga.clubes[s]; return !!(quem && cl && (quem.admin || cl.dono === quem.pessoa)); };
+      return { id: jogo.id, casa: jogo.casa, fora: jogo.fora, inicio: jogo.inicio, placar: jogo.placar || null, oficial: jogo.oficial, rodada: jogo.rodada,
+               estado: G.estadoHorario(liga, jogo, t), op: G.opcoesPartida(liga, jogo), cfg: { intervaloTempoSeg: c.intervaloTempoSeg | 0, fuso: c.fuso },
+               meus: [meu(jogo.casa), meu(jogo.fora)] };
+    },
+    congelarAoVivo(agora) {
+      let n = 0;
+      try { n = G.congelarAoVivo(liga, agora || Date.now()); } catch (e) { log('Congelar jogos quebrou:', e.message); return 0; }
+      if (n) { salvar(); log('Liga: guardei os times de', n, 'jogo(s) que começaram'); }
+      return n;
+    },
     simularVencidos(agora) {
       const copia = JSON.stringify(liga); let n = 0;
       try { n = G.fecharVencidos(liga, agora || Date.now()); } catch (e) { liga = JSON.parse(copia); log('Fechar jogos quebrou:', e.message); return 0; }

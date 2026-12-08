@@ -24,7 +24,8 @@
     var c1 = hex(op.cores && op.cores[0], '#1d4ed8'), c2 = hex(op.cores && op.cores[1], '#ffffff');
     var tc = op.texturaCanvas || function (cv) { return new T.CanvasTexture(cv); };
     var raiz3 = new T.Group(); raiz3.name = 'entorno'; g.add(raiz3);
-    var praca = 6, rua = 10, vaga = 44; // larguras em metros
+    var ex = op.extras || {}, nEst = ex.estacionamento === undefined ? 1 : Math.max(0, Math.min(2, ex.estacionamento | 0));
+    var praca = 6, rua = 10, vaga = nEst === 2 ? 60 : 44; // larguras em metros
     var RX = X + praca, RZ = Z + praca; // começo da rua
     var EX = RX + rua, EZ = RZ + rua;   // começo do estacionamento
     // ---- chão: terreno, praça de concreto e rua ----
@@ -54,16 +55,18 @@
     p.fillStyle = '#30353d'; p.fillRect(0, 0, 256, 256); p.strokeStyle = 'rgba(255,255,255,0.85)'; p.lineWidth = 2;
     for (var k = 0; k <= 8; k++) { p.beginPath(); p.moveTo(k * 32, 0); p.lineTo(k * 32, 96); p.moveTo(k * 32, 160); p.lineTo(k * 32, 256); p.stroke(); }
     var texVaga = tc(pc); texVaga.wrapS = texVaga.wrapT = T.RepeatWrapping;
-    var lotes = [
+    // estacionamento: 0 = nenhum, 1 = três (atrás dos gols e do lado de lá), 2 = maiores e mais um do lado de cá
+    var lotes = !nEst ? [] : [
       { cx: EX + vaga / 2, cz: 0, w: vaga, h: 2 * RZ, giro: true },
       { cx: -EX - vaga / 2, cz: 0, w: vaga, h: 2 * RZ, giro: true },
       { cx: 0, cz: -EZ - vaga / 2, w: 2 * RX, h: vaga, giro: false }
     ];
+    if (nEst === 2) lotes.push({ cx: 0, cz: EZ + vaga / 2, w: 2 * RX, h: vaga, giro: false });
     var matCarro = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35, metalness: 0.4 });
     var matVidro = new T.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.15, metalness: 0.6 });
     var matPneu = new T.MeshStandardMaterial({ color: 0x0b0b0b, roughness: 0.9 });
     var caixa = new T.BoxGeometry(1, 1, 1);
-    var carros = lista(T, caixa, matCarro, 600), vidros = lista(T, caixa, matVidro, 600), pneus = lista(T, caixa, matPneu, 600);
+    var maxCarros = nEst === 2 ? 1000 : 600, carros = lista(T, caixa, matCarro, maxCarros), vidros = lista(T, caixa, matVidro, maxCarros), pneus = lista(T, caixa, matPneu, maxCarros);
     var nCarros = 0;
     lotes.forEach(function (L) {
       var t = texVaga.clone(); t.needsUpdate = true; t.wrapS = t.wrapT = T.RepeatWrapping;
@@ -75,7 +78,7 @@
       // carros nas vagas
       var nFaixas = Math.floor(larV / 13), nVagas = Math.floor(compV / 2.6);
       for (var f = 0; f < nFaixas; f++) for (var lado = 0; lado < 2; lado++) for (var v = 1; v < nVagas - 1; v++) {
-        if (R() > 0.72 || carros.count >= 600) continue;
+        if (R() > 0.72 || carros.count >= maxCarros) continue;
         var a = -compV / 2 + (v + 0.5) * 2.6, b = -larV / 2 + f * 13 + (lado ? 13 - 2.5 : 2.5);
         var px = L.giro ? L.cx + b : L.cx + a, pz = L.giro ? L.cz + a : L.cz + b, ry = (L.giro ? 0 : Math.PI / 2) + (lado ? Math.PI : 0) + (R() - 0.5) * 0.08;
         C.set(CORES_CARRO[Math.floor(R() * CORES_CARRO.length)]);
@@ -117,6 +120,32 @@
     var placa = new T.Mesh(new T.PlaneGeometry(22, 3.4), new T.MeshStandardMaterial({ map: tc(lc), emissiveMap: tc(lc), emissive: 0xffffff, emissiveIntensity: op.noite ? 0.8 : 0.25 }));
     placa.position.set(X + 0.75, hF + 1.9, 0); placa.rotation.y = Math.PI / 2; raiz3.add(placa);
     var costa = new T.Mesh(new T.BoxGeometry(0.4, 3.8, 22.4), matFach); costa.position.set(X + 0.45, hF + 1.9, 0); raiz3.add(costa);
+
+    // ---- centro médico e CT (centro de treinamento), nos cantos de lá, fora dos estacionamentos ----
+    var cantoX = EX + vaga / 2, cantoZ = EZ + vaga / 2;
+    var matBranco = new T.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.7 }), matVermelho = new T.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.6 });
+    var matVidroP = new T.MeshStandardMaterial({ color: 0x7dd3fc, metalness: 0.4, roughness: 0.2 });
+    function caixaEm(mat, x, y, z, sx, sy, sz) { var m = new T.Mesh(caixa, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.castShadow = m.receiveShadow = true; raiz3.add(m); return m; }
+    if (ex.medico) {
+      var mx = -cantoX, mz = -cantoZ;
+      caixaEm(matBranco, mx, 3.5, mz, 22, 7, 14);
+      caixaEm(matVidroP, mx, 3.2, mz + 7.05, 18, 1.6, 0.1); caixaEm(matVidroP, mx + 11.05, 3.2, mz, 0.1, 1.6, 10); // janelas
+      caixaEm(matVermelho, mx, 7.08, mz, 8, 0.12, 2.4); caixaEm(matVermelho, mx, 7.08, mz, 2.4, 0.12, 8); // cruz no teto
+      caixaEm(matVermelho, mx + 11.06, 5.4, mz, 0.12, 2.6, 0.8); caixaEm(matVermelho, mx + 11.06, 5.4, mz, 0.12, 0.8, 2.6); // cruz na parede
+      caixaEm(matVermelho, mx, 5.4, mz + 7.06, 0.8, 2.6, 0.12); caixaEm(matVermelho, mx, 5.4, mz + 7.06, 2.6, 0.8, 0.12);
+      caixaEm(matBranco, mx + 5, 1.2, mz + 11, 5.6, 2.2, 2.2); caixaEm(matVermelho, mx + 5, 1.6, mz + 12.12, 5.6, 0.4, 0.05); // ambulância
+    }
+    if (ex.ct) {
+      var tx = cantoX, tz = -cantoZ, pw = Math.min(40, vaga - 4), ph = Math.min(26, vaga * 0.6);
+      var gc = document.createElement('canvas'); gc.width = 256; gc.height = 168; var gx = gc.getContext('2d');
+      gx.fillStyle = '#15803d'; gx.fillRect(0, 0, 256, 168); gx.fillStyle = '#166534'; for (var fx = 0; fx < 256; fx += 32) gx.fillRect(fx, 0, 16, 168);
+      gx.strokeStyle = 'rgba(255,255,255,.9)'; gx.lineWidth = 2; gx.strokeRect(6, 6, 244, 156); gx.beginPath(); gx.moveTo(128, 6); gx.lineTo(128, 162); gx.stroke();
+      gx.beginPath(); gx.arc(128, 84, 18, 0, Math.PI * 2); gx.stroke(); gx.strokeRect(6, 54, 26, 60); gx.strokeRect(224, 54, 26, 60);
+      var cam = new T.Mesh(new T.PlaneGeometry(pw, ph), new T.MeshStandardMaterial({ map: tc(gc), roughness: 0.95 })); cam.rotation.x = -Math.PI / 2; cam.position.set(tx, 0.02, tz + 4); cam.receiveShadow = true; raiz3.add(cam);
+      [-1, 1].forEach(function (s) { caixaEm(matBranco, tx + s * pw * 0.48, 1, tz + 4 - 2.5, 0.12, 2, 0.12); caixaEm(matBranco, tx + s * pw * 0.48, 1, tz + 4 + 2.5, 0.12, 2, 0.12); caixaEm(matBranco, tx + s * pw * 0.48, 2, tz + 4, 0.12, 0.12, 5); }); // golzinhos
+      caixaEm(new T.MeshStandardMaterial({ color: c1, roughness: 0.6 }), tx, 2.5, tz - ph / 2 - 3, pw * 0.5, 5, 5); // prédio do CT na cor do time
+      caixaEm(matVidroP, tx, 2.8, tz - ph / 2 - 0.45, pw * 0.42, 1.4, 0.1);
+    }
 
     // ---- árvores e postes na beira da rua ----
     var matTronco = new T.MeshStandardMaterial({ color: 0x5b3a1e, roughness: 1 }), matCopa = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });

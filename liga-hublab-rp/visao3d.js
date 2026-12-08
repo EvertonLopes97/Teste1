@@ -133,7 +133,8 @@
       x.strokeRect(s < 0 ? X(-MW) : X(MW - C.area / 3), Y(-C.gol / 2 - 2), C.area / 3 * px, (C.gol + 4) * px);
       x.beginPath(); x.arc(X(s * (MW - C.marcaPenal)), Y(0), 4, 0, Math.PI * 2); x.fill();
       x.beginPath(); x.arc(X(s * (MW - C.marcaPenal)), Y(0), C.circulo * px, s < 0 ? -0.93 : Math.PI - 0.93, s < 0 ? 0.93 : Math.PI + 0.93); x.stroke();
-      [-1, 1].forEach(function (u) { x.beginPath(); x.arc(X(s * MW), Y(u * MH), 1 * px, 0, Math.PI * 2); x.stroke(); });
+      // arco do escanteio: só o quarto de círculo de dentro do campo
+      [-1, 1].forEach(function (u) { var c = Math.atan2(-u, -s); x.beginPath(); x.arc(X(s * MW), Y(u * MH), 1 * px, c - Math.PI / 4, c + Math.PI / 4); x.stroke(); });
     });
     var campo = new T.Mesh(new T.PlaneGeometry(W + mg * 2, H + mg * 2), new T.MeshStandardMaterial({ map: this.texturaCanvas(cv), roughness: 0.95 }));
     campo.rotation.x = -Math.PI / 2; campo.receiveShadow = true; g.add(campo);
@@ -254,6 +255,30 @@
         q.position.set(s * (MW + self.fundoGol + 1.6), 0.45, u * (C.gol / 2 + 1 + (MH - C.gol / 2 - 1) / 2)); g.add(q);
       });
     });
+    // placas de patrocínio do time da casa do lado do gol, no gramado (o "tapete" inclinado que a TV mostra em pé).
+    // Texto ou a arte de patrocínio que o time subiu; sem nada, o patrocínio da camisa ou o da liga.
+    var casa = info.times[0] || {}, pg = (casa.estadio && casa.estadio.patroGol) || {}, ESC = raiz.LigaEscudo;
+    var txtPG = String(pg.txt || (casa.uniforme && casa.uniforme.patrocinio) || (patro[0] && (patro[0].txt || patro[0])) || 'HUBLAB.AGENCY').toUpperCase().slice(0, 22);
+    var cvPG = document.createElement('canvas'); cvPG.width = 512; cvPG.height = 128; var xg = cvPG.getContext('2d');
+    var corPG = hexOk(casa.cores && casa.cores.primaria, '#1d4ed8'), corPG2 = hexOk(casa.cores && casa.cores.secundaria, '#ffffff');
+    function pintarPG() {
+      var im = pg.arte !== false && ESC && ESC.imagemDoTime ? ESC.imagemDoTime(casa.sigla, 'patrocinio') : null;
+      xg.fillStyle = hc ? '#000' : corPG; xg.fillRect(0, 0, 512, 128);
+      if (im) { xg.fillStyle = '#ffffff'; xg.fillRect(8, 8, 496, 112); ESC.caber(xg, im, 14, 12, 484, 104); return true; }
+      xg.fillStyle = hc ? '#ffd60a' : corPG2; xg.textAlign = 'center'; xg.textBaseline = 'middle';
+      var t = 78; do { xg.font = '900 ' + t + 'px "LigaCondensada", Impact, "Arial Black", sans-serif'; } while (xg.measureText(txtPG).width > 470 && --t > 20);
+      xg.fillText(txtPG, 256, 66); return false;
+    }
+    pintarPG();
+    var texPG = this.texturaCanvas(cvPG), matPG = new T.MeshStandardMaterial({ map: texPG, roughness: 0.8, side: T.DoubleSide });
+    if (ESC && ESC.aoCarregar && pg.arte !== false) ESC.aoCarregar(function (sg, tipo) { if (String(sg).toUpperCase() === String(casa.sigla || '').toUpperCase() && tipo === 'patrocinio' && pintarPG()) texPG.needsUpdate = true; });
+    [-1, 1].forEach(function (s) { [-1, 1].forEach(function (u) {
+      var tap = new T.Mesh(new T.PlaneGeometry(7, 1.6), matPG);
+      // deitado atrás da linha de fundo, ao lado da trave, levantado uns 35 graus olhando pro meio do campo
+      tap.position.set(s * (MW + 1.1), 0.5, u * (C.gol / 2 + 1.6 + 3.5));
+      tap.rotation.set(0, -s * Math.PI / 2, 0); tap.rotateX(-0.95);
+      tap.receiveShadow = true; g.add(tap);
+    }); });
     // bancos de reservas
     var matBanco = new T.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.5 }), matVidro = new T.MeshStandardMaterial({ color: 0x9cc9ff, transparent: true, opacity: 0.35, roughness: 0.1 });
     [-1, 1].forEach(function (s) {
@@ -276,7 +301,7 @@
     if (chao) chao.visible = false; // o terreno do entorno toma o lugar dele
     var Tm = info.times[0] || {};
     this.entornoInfo = raiz.LigaEntorno.montar(T, g, { x: cx + 3, z: cz + 3, altura: this.alturaEstadio || 6, cores: [Tm.cores && Tm.cores.primaria, Tm.cores && Tm.cores.secundaria],
-      nome: est.nome || ('ARENA ' + (Tm.nome || Tm.sigla || '')), noite: this.noite, semente: Tm.sigla, texturaCanvas: this.texturaCanvas ? this.texturaCanvas.bind(this) : null });
+      nome: est.nome || ('ARENA ' + (Tm.nome || Tm.sigla || '')), noite: this.noite, extras: raiz.LigaEstadio && raiz.LigaEstadio.extrasDe ? raiz.LigaEstadio.extrasDe(est) : null, semente: Tm.sigla, texturaCanvas: this.texturaCanvas ? this.texturaCanvas.bind(this) : null });
   };
 
   // ===================== estádio do time da casa =====================
@@ -286,12 +311,6 @@
     var T = this.T, C = this.C, MW = C.w / 2, MH = C.h / 2;
     var cor1 = hexOk(est.corAssento, info.times[0].cores.primaria), cor2 = hexOk(est.corAssento2, info.times[0].cores.secundaria);
     var mosaico = est.mosaico || 'listras';
-    var lados = [
-      { k: 'leste', comp: C.w + 14, base: MH + 6.5, eixo: 'z', s: 1 },
-      { k: 'oeste', comp: C.w + 14, base: MH + 6.5, eixo: 'z', s: -1 },
-      { k: 'norte', comp: C.h + 8, base: MW + this.fundoGol + 5, eixo: 'x', s: 1 },
-      { k: 'sul', comp: C.h + 8, base: MW + this.fundoGol + 5, eixo: 'x', s: -1 }
-    ];
     var matConcreto = new T.MeshStandardMaterial({ color: 0x8a8f98, roughness: 0.9 });
     var mat1 = new T.MeshStandardMaterial({ color: cor1, roughness: 0.6 }), mat2 = new T.MeshStandardMaterial({ color: cor2, roughness: 0.6 });
     var assentos = []; // onde a torcida senta: {lado, a, h, d} em coordenadas do grupo do lado
@@ -314,121 +333,76 @@
       });
     };
     function corFila(f) { return mosaico === 'lisa' ? mat1 : mosaico === 'xadrez' ? (f % 2 ? mat2 : mat1) : (Math.floor(f / 3) % 2 ? mat2 : mat1); }
-    lados.forEach(function (L) {
-      var nivel = clamp(est[L.k] === undefined ? 1 : est[L.k] | 0, 0, 5);
-      if (!nivel) return;
-      var p = EP ? EP.perfil(pecas[L.k], nivel) : { fileiras: 5 + nivel * 4, sobe: 0.48, prof: 0.85, curva: 0, recuo: 0, extraComp: 0, vao: 0, camarote: false, meio: 1, pontas: 1, arco: false };
-      var prof = p.prof, sobe = p.sobe, comp = L.comp + p.extraComp;
-      var grupoLado = new T.Group(), cx = new Caixas();
-      var nSeg = (p.curva || p.meio !== 1 || p.pontas !== 1) ? 18 : 1;
-      var alturaTopo = 0, fundoMax = 0;
-      for (var sg = 0; sg < nSeg; sg++) {
-        var u0 = -1 + 2 * sg / nSeg, u1 = -1 + 2 * (sg + 1) / nSeg, um = (u0 + u1) / 2;
-        var filas = EP ? EP.fileirasEm(p, um) : p.fileiras;
-        var z0 = p.recuo - (EP ? EP.dobra(p, u0) : 0), z1 = p.recuo - (EP ? EP.dobra(p, u1) : 0);
-        var xA = u0 * comp / 2, xB = u1 * comp / 2, segX = (xA + xB) / 2, segZ = (z0 + z1) / 2;
-        var ry = -Math.atan2(z1 - z0, xB - xA); // gira o pedaço pra seguir a curva
-        var largSeg = Math.hypot(xB - xA, z1 - z0) + 0.15;
-        // nas curvas, os degraus de trás precisam ser mais largos pra não abrir fresta entre um pedaço e outro
-        var giro = 0;
-        if (nSeg > 1 && EP) { var du = 2 / nSeg, zz = function (u) { return p.recuo - EP.dobra(p, Math.max(-1, Math.min(1, u))); };
-          var rA = -Math.atan2(zz(u0) - zz(u0 - du), comp / nSeg), rB = -Math.atan2(zz(u1 + du) - zz(u1), comp / nSeg); giro = Math.abs(rB - rA) / 2; }
-        var rCam = p.vao ? Math.round(filas * 0.55) : (p.camarote ? Math.round(filas * 0.5) : -1);
-        var cs = Math.cos(ry), sn = Math.sin(ry);
-        function noGrupo(lx, lz) { return [segX + lx * cs + lz * sn, segZ - lx * sn + lz * cs]; }
-        var extraY = 0, extraZ = 0;
-        for (var f = 0; f < filas; f++) {
-          if (f === rCam) {
-            var altV = p.vao ? p.vao * 1.4 : sobe * 2.2, fundV = p.vao ? p.vao : 0.4;
-            var q = noGrupo(0, f * prof + extraZ + fundV / 2);
-            cx.add(p.camarote ? vidro : matConcreto, q[0], f * sobe + extraY + altV / 2, q[1], (nSeg === 1 ? comp + f * 0.6 : largSeg), altV, fundV, ry);
-            extraY += altV; extraZ += fundV;
+    if (!EP || !EP.planta) { this.alturaEstadio = 6; this.planta = null; this.torcida(g, assentos, info, est); this.refletores(g, est, 6); return; }
+    // a mesma planta do desenho de cima: lados e cantos são pedaços de uma linha só em volta do campo, então encaixam
+    var P = EP.planta(est, { MW: MW, MH: MH, fundoGol: this.fundoGol || 2 }), F = EP.fora, fundoEm = EP.fundoEm, alturaEm = EP.alturaEm;
+    this.planta = P;
+    var grupoE = new T.Group(); grupoE.name = 'arquibancadas';
+    var cx = new Caixas(), cob = est.cobertura | 0;
+    var matTeto = cob ? new T.MeshStandardMaterial({ color: 0xd9dde3, roughness: 0.4, metalness: 0.4, transparent: true, opacity: 0.92 }) : null;
+    function caixaEntre(mat, a, b, y0, y1, fundura) { // caixa de a até b (pontos [x, z] no chão), de y0 até y1
+      var dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz); if (l < 0.02 || y1 <= y0) return;
+      cx.add(mat, (a[0] + b[0]) / 2, (y0 + y1) / 2, (a[1] + b[1]) / 2, l + 0.12, y1 - y0, fundura, -Math.atan2(dz, dx));
+    }
+    function meio(a, b) { return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; }
+    P.pecas.forEach(function (pc) {
+      var L = { k: pc.tipo === 'lado' ? pc.k : 'canto', grupo: grupoE }, pts = pc.pts, n = pts.length - 1;
+      var topoPeca = 0, temFila = false;
+      for (var i = 0; i < n; i++) {
+        var A = pts[i], B = pts[i + 1], fMin = Math.min(A.filas, B.filas), fMax = Math.max(A.filas, B.filas);
+        if (!fMax) continue; temFila = true;
+        for (var f = 0; f < fMax; f++) {
+          var dA = fundoEm(A, f), dB = fundoEm(B, f), ca = F(A, dA + A.prof / 2), cb = F(B, dB + B.prof / 2);
+          if (f >= fMin) { if (A.filas > B.filas) cb = meio(ca, cb); else ca = meio(ca, cb); } // degrau que só existe de um lado: vai até a metade
+          var topo = (alturaEm(A, f) + alturaEm(B, f)) / 2 + (A.sobe + B.sobe) / 2, fund = (A.prof * A.k + B.prof * B.k) / 2;
+          caixaEntre(corFila(f), ca, cb, 0, topo, fund); // degrau maciço até o chão: nada de fresta vista de lado
+          topoPeca = Math.max(topoPeca, topo);
+          // vão do segundo anel ou faixa de vidro dos camarotes
+          if (A.rc >= 0 && f === A.rc) {
+            var va = F(A, f * A.prof + A.vaoD / 2), vb = F(B, f * B.prof + B.vaoD / 2);
+            caixaEntre(A.vidro ? vidro : matConcreto, va, vb, f * A.sobe, f * A.sobe + A.vaoH, A.vaoD);
           }
-          var largF = nSeg === 1 ? comp + f * 0.6 : largSeg + (f * prof + extraZ) * giro * 2;
-          var pq = noGrupo(0, f * prof + extraZ);
-          cx.add(corFila(f), pq[0], f * sobe + extraY + sobe / 2, pq[1], largF, sobe, prof, ry);
-          for (var a = 0.3; a < largF - 0.7; a += 0.62) {
-            var ps = noGrupo(a - largF / 2, f * prof + extraZ + 0.15);
-            assentos.push({ lado: L, d: ps[1], h: (f + 1) * sobe + extraY, a: ps[0] });
+          // lugares da torcida na frente do degrau
+          var sa = F(A, dA + 0.3), sb = F(B, dB + 0.3), comp = Math.hypot(sb[0] - sa[0], sb[1] - sa[1]);
+          if (f >= fMin) { if (A.filas > B.filas) sb = meio(sa, sb); else sa = meio(sa, sb); comp = Math.hypot(sb[0] - sa[0], sb[1] - sa[1]); }
+          for (var a = 0.3; a < comp - 0.15; a += 0.62) {
+            var t = a / comp; assentos.push({ lado: L, a: sa[0] + (sb[0] - sa[0]) * t, h: topo, d: sa[1] + (sb[1] - sa[1]) * t });
           }
         }
-        var topo = filas * sobe + extraY, fundo = filas * prof + extraZ;
-        alturaTopo = Math.max(alturaTopo, topo); fundoMax = Math.max(fundoMax, fundo + segZ);
-        var pm = noGrupo(0, fundo + 0.3);
-        cx.add(matConcreto, pm[0], (topo + 1.5) / 2, pm[1], (nSeg === 1 ? comp + filas * 0.6 : largSeg), topo + 1.5, 0.6, ry);
+        // muro de trás e cobertura
+        var fa = fundoEm(A, A.filas), fb = fundoEm(B, B.filas), ta = alturaEm(A, A.filas), tb = alturaEm(B, B.filas);
+        caixaEntre(matConcreto, F(A, fa + 0.3), F(B, fb + 0.3), 0, Math.max(ta, tb) + 1.5, 0.6);
+        if (cob > 0) {
+          var parte = Math.min(1, 0.45 + cob * 0.2), ra = F(A, fa * (1 - parte / 2) + 0.4), rb = F(B, fb * (1 - parte / 2) + 0.4);
+          var yT = Math.max(ta, tb) + 4.5; caixaEntre(matTeto, ra, rb, yT, yT + 0.25, (fa + fb) / 2 * parte + 0.6);
+          if (i % 5 === 0) { var pp = F(A, fa + 0.3); cx.add(matConcreto, pp[0], (yT) / 2, pp[1], 0.55, yT, 0.55, 0); }
+        }
       }
-      cx.montar(grupoLado);
-      maiorAltura = Math.max(maiorAltura, alturaTopo);
+      maiorAltura = Math.max(maiorAltura, topoPeca);
       // arco de aço por cima
-      if (p.arco) {
-        var arco = new T.Mesh(new T.TorusGeometry(comp / 2, 0.45, 8, 40, Math.PI), matAco);
-        arco.scale.set(1, 0.42, 1); arco.position.set(0, alturaTopo * 0.55, fundoMax * 0.55); arco.castShadow = true; grupoLado.add(arco);
+      if (pc.tipo === 'lado' && pc.perfil && pc.perfil.arco && temFila) {
+        var p0 = pts[0], p1 = pts[n], a0 = F(p0, fundoEm(p0, p0.filas) * 0.55), a1 = F(p1, fundoEm(p1, p1.filas) * 0.55);
+        var corda = Math.hypot(a1[0] - a0[0], a1[1] - a0[1]);
+        var arco = new T.Mesh(new T.TorusGeometry(corda / 2, 0.45, 8, 40, Math.PI), matAco);
+        arco.scale.set(1, 0.42, 1); arco.position.set((a0[0] + a1[0]) / 2, topoPeca * 0.55, (a0[1] + a1[1]) / 2);
+        arco.rotation.y = -Math.atan2(a1[1] - a0[1], a1[0] - a0[0]); arco.castShadow = true; grupoE.add(arco);
       }
-      // cobertura
-      var cob = est.cobertura | 0;
-      if (cob > 0) {
-        var largCob = fundoMax * (0.45 + cob * 0.2);
-        var teto = new T.Mesh(new T.BoxGeometry(comp + p.fileiras * 0.6 + 2, 0.25, largCob),
-                              new T.MeshStandardMaterial({ color: 0xd9dde3, roughness: 0.4, metalness: 0.4, transparent: true, opacity: 0.92 }));
-        teto.position.set(0, alturaTopo + 4.5, fundoMax - largCob / 2 + 0.5); teto.rotation.x = -0.08; teto.castShadow = true; grupoLado.add(teto);
-        for (var c = -1; c <= 1; c += 2) {
-          var pil = new T.Mesh(new T.CylinderGeometry(0.25, 0.3, alturaTopo + 5, 8), matConcreto);
-          pil.position.set(c * (comp / 2), (alturaTopo + 5) / 2, fundoMax + 0.3); grupoLado.add(pil);
-        }
-      }
-      // posição: a frente da arquibancada olha pro campo
-      if (L.eixo === 'z') { grupoLado.position.set(0, 0, L.s * L.base); grupoLado.rotation.y = L.s > 0 ? 0 : Math.PI; }
-      else { grupoLado.position.set(L.s * L.base, 0, 0); grupoLado.rotation.y = L.s > 0 ? Math.PI / 2 : -Math.PI / 2; }
-      L.grupo = grupoLado;
-      g.add(grupoLado);
-    });
-    // cantos: ligam uma arquibancada na outra
-    if (EP) {
-      var porK = {}; lados.forEach(function (L) { porK[L.k] = L; });
-      var sinais = { ne: [1, 1], no: [1, -1], se: [-1, 1], so: [-1, -1] };
-      Object.keys(sinais).forEach(function (k) {
-        var t = cantos[k]; if (t === 'aberto') return;
-        var sx = sinais[k][0], sz = sinais[k][1], la = EP.CANTOS_LADO[k];
-        var niv = Math.min(clamp(est[la[0]] === undefined ? 1 : est[la[0]] | 0, 0, 5), clamp(est[la[1]] === undefined ? 1 : est[la[1]] | 0, 0, 5));
-        var px = sx * (MW + self.fundoGol + 5), pz = sz * (MH + 6.5);
-        var grupoC = new T.Group(), cc = new Caixas(), Lc = { k: 'canto', grupo: grupoC };
-        if ((t === 'reto' || t === 'curvo') && niv) {
-          var fil = 5 + niv * 4, pr = 0.85, sb = 0.48;
-          for (var f = 0; f < fil; f++) {
-            var r = f * pr + pr / 2 + 0.5, y = f * sb + sb / 2;
-            if (t === 'reto') {
-              cc.add(corFila(f), px + sx * r / 2, y, pz + sz * r, r, sb, pr, 0);
-              cc.add(corFila(f), px + sx * r, y, pz + sz * r / 2, pr, sb, r, 0);
-              for (var a = 0.3; a < r; a += 0.62) {
-                assentos.push({ lado: Lc, a: px + sx * a, h: (f + 1) * sb, d: pz + sz * (r + 0.15) });
-                assentos.push({ lado: Lc, a: px + sx * (r + 0.15), h: (f + 1) * sb, d: pz + sz * a });
-              }
-            } else {
-              var nArc = Math.max(3, Math.round(r * 1.2));
-              for (var i = 0; i < nArc; i++) {
-                var th = (i + 0.5) / nArc * Math.PI / 2, ax = Math.cos(th) * r, az = Math.sin(th) * r;
-                var larg = r * Math.PI / 2 / nArc + 0.12;
-                cc.add(corFila(f), px + sx * ax, y, pz + sz * az, larg, sb, pr, -Math.atan2(sz * Math.cos(th), -sx * Math.sin(th)));
-                if (i % 2 === 0) assentos.push({ lado: Lc, a: px + sx * ax, h: (f + 1) * sb, d: pz + sz * az });
-              }
-            }
-          }
-          maiorAltura = Math.max(maiorAltura, fil * sb);
-        } else if (t === 'torre') {
-          var alt = 26;
-          cc.add(matConcreto, px + sx * 4, alt / 2, pz + sz * 4, 2.2, alt, 2.2, 0);
-          cc.add(matAco, px + sx * 4, alt + 0.6, pz + sz * 4, 5, 1.2, 5, Math.PI / 4);
-        } else if (t === 'placar') {
+      // canto com torre ou placar (sem arquibancada)
+      if (pc.tipo === 'canto') {
+        var m = pts[Math.floor(pts.length / 2)];
+        if (pc.forma === 'torre') { var q = F(m, 3); cx.add(matConcreto, q[0], 13, q[1], 2.2, 26, 2.2, 0); cx.add(matAco, q[0], 26.6, q[1], 5, 1.2, 5, Math.PI / 4); }
+        else if (pc.forma === 'placar') {
           var cv = document.createElement('canvas'); cv.width = 256; cv.height = 96; var x2 = cv.getContext('2d');
           x2.fillStyle = '#0b0f19'; x2.fillRect(0, 0, 256, 96); x2.fillStyle = '#fbbf24'; x2.font = 'bold 34px system-ui, sans-serif'; x2.textAlign = 'center'; x2.textBaseline = 'middle';
           x2.fillText((info.times[0].sigla || 'CASA') + '  x  ' + (info.times[1].sigla || 'FORA'), 128, 48);
-          var tela = new T.Mesh(new T.PlaneGeometry(9, 3.4), new T.MeshBasicMaterial({ map: self.texturaCanvas ? self.texturaCanvas(cv) : null, side: T.DoubleSide }));
-          tela.position.set(px + sx * 5, 9, pz + sz * 5); tela.lookAt(0, 6, 0); grupoC.add(tela);
-          cc.add(matConcreto, px + sx * 5 - 3, 3.8, pz + sz * 5, 0.4, 7.6, 0.4, 0); cc.add(matConcreto, px + sx * 5 + 3, 3.8, pz + sz * 5, 0.4, 7.6, 0.4, 0);
+          var q2 = F(m, 6), tela = new T.Mesh(new T.PlaneGeometry(9, 3.4), new T.MeshBasicMaterial({ map: self.texturaCanvas ? self.texturaCanvas(cv) : null, side: T.DoubleSide }));
+          tela.position.set(q2[0], 9, q2[1]); tela.lookAt(0, 6, 0); grupoE.add(tela);
+          var tx = -m.nz * 3, tz = m.nx * 3;
+          cx.add(matConcreto, q2[0] - tx, 3.8, q2[1] - tz, 0.4, 7.6, 0.4, 0); cx.add(matConcreto, q2[0] + tx, 3.8, q2[1] + tz, 0.4, 7.6, 0.4, 0);
         }
-        cc.montar(grupoC); g.add(grupoC);
-      });
-    }
+      }
+    });
+    cx.montar(grupoE); g.add(grupoE);
     this.alturaEstadio = maiorAltura;
     this.torcida(g, assentos, info, est);
     this.refletores(g, est, maiorAltura);
@@ -496,8 +470,11 @@
     var matLampada = new T.MeshStandardMaterial({ color: 0xffffff, emissive: 0xf8fbff, emissiveIntensity: this.noite ? 3 : 0.6 });
     this.brilhos = [];
     var self = this;
-    [-1, 1].forEach(function (s) { [-1, 1].forEach(function (u) {
-      var px = s * (MW + 14), pz = u * (MH + 16);
+    // as torres ficam por fora das arquibancadas, no canto (a planta diz onde); sem planta, no lugar de sempre
+    var pos = this.planta ? Object.keys(this.planta.torres).map(function (k) { return self.planta.torres[k]; })
+      : [[-1, -1], [-1, 1], [1, -1], [1, 1]].map(function (q) { return { x: q[0] * (MW + 14), z: q[1] * (MH + 16) }; });
+    pos.forEach(function (tp) {
+      var px = tp.x, pz = tp.z;
       var torre = new T.Mesh(new T.CylinderGeometry(0.35, 0.6, altura, 8), matTorre); torre.position.set(px, altura / 2, pz); g.add(torre);
       var painel = new T.Group(); painel.position.set(px, altura, pz); painel.lookAt(0, 0, 0);
       for (var a = 0; a < 3 + nivel; a++) for (var b = 0; b < 3; b++) {
@@ -508,19 +485,30 @@
         var sp = new T.Sprite(new T.SpriteMaterial({ map: texBrilho, color: 0xdfe9ff, transparent: true, blending: T.AdditiveBlending, depthWrite: false }));
         sp.position.set(px, altura, pz); sp.scale.setScalar(10 + nivel * 3); g.add(sp); self.brilhos.push(sp);
       }
-    }); });
+    });
   };
 
+  // telões: onde o dono escolheu (lados e cantos), presos em cima do muro de trás olhando pro campo, então não tampam
+  // cadeira nenhuma. O tamanho se ajeita à largura daquele pedaço. Todos mostram a mesma imagem (o placar).
   Visao3D.prototype.telao = function (g, est, alturaEstadio) {
-    var T = this.T, C = this.C, MW = C.w / 2;
+    var T = this.T, C = this.C, MW = C.w / 2, EP = raiz.LigaEstadio, P = this.planta;
     var cv = document.createElement('canvas'); cv.width = 512; cv.height = 256; this.cvTelao = cv;
     this.texTelao = this.texturaCanvas(cv);
     var tam = (est.telao | 0) >= 2 ? 1.5 : 1;
-    var tela = new T.Mesh(new T.PlaneGeometry(16 * tam, 8 * tam),
-      new T.MeshStandardMaterial({ map: this.texTelao, emissiveMap: this.texTelao, emissive: 0xffffff, emissiveIntensity: 1 }));
-    tela.position.set(MW + this.fundoGol + 5 + 4, alturaEstadio + 5 * tam + 2, 0); tela.rotation.y = -Math.PI / 2; g.add(tela);
-    var moldura = new T.Mesh(new T.BoxGeometry(0.4, 8 * tam + 0.6, 16 * tam + 0.6), new T.MeshStandardMaterial({ color: 0x111827 }));
-    moldura.position.copy(tela.position); moldura.position.x += 0.25; g.add(moldura);
+    var matTela = new T.MeshStandardMaterial({ map: this.texTelao, emissiveMap: this.texTelao, emissive: 0xffffff, emissiveIntensity: 1 });
+    var matMoldura = new T.MeshStandardMaterial({ color: 0x111827 }), matPe = new T.MeshStandardMaterial({ color: 0x4b5563, metalness: 0.5, roughness: 0.5 });
+    var lugares = P && EP && EP.teloesDe ? EP.teloesDe(est).map(function (k) { return P.lugares[k]; }).filter(Boolean)
+      : [{ x: MW + (this.fundoGol || 2) + 9, z: 0, nx: 1, nz: 0, topo: alturaEstadio, comp: 40, temArquibancada: true }];
+    lugares.forEach(function (L) {
+      var larg = L.canto ? 11 * tam : Math.max(6, Math.min(16 * tam, L.comp * 0.8)), alt = larg / 2;
+      var px = L.x + L.nx * (L.temArquibancada ? 0.9 : 7), pz = L.z + L.nz * (L.temArquibancada ? 0.9 : 7);
+      var base = Math.max(L.temArquibancada ? L.topo + 1.6 : 0, 5), yc = base + alt / 2 + 0.4;
+      var gT = new T.Group(); gT.position.set(px, yc, pz); gT.lookAt(0, yc, 0);
+      var tela = new T.Mesh(new T.PlaneGeometry(larg, alt), matTela); gT.add(tela);
+      var mold = new T.Mesh(new T.BoxGeometry(larg + 0.6, alt + 0.6, 0.4), matMoldura); mold.position.z = -0.25; gT.add(mold);
+      [-1, 1].forEach(function (s) { var pe = new T.Mesh(new T.BoxGeometry(0.35, yc, 0.35), matPe); pe.position.set(s * larg * 0.32, -yc / 2, -0.4); gT.add(pe); });
+      g.add(gT);
+    });
     this.placarTelao = '';
   };
   Visao3D.prototype.atualizarTelao = function (texto, sub) {
@@ -545,11 +533,12 @@
     x.fillStyle = c2; x.font = 'bold 84px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(info.times[0].sigla, 256, 130);
     var mat = new T.MeshStandardMaterial({ map: this.texturaCanvas(cv), side: T.DoubleSide, roughness: 0.9 });
     this.panos = [];
-    var qtd = clamp(est.bandeiras | 0, 1, 3);
+    var qtd = clamp(est.bandeiras | 0, 1, 3), PL = this.planta && this.planta.porK.leste, frente = MH + 6.5;
+    if (PL) frente = PL.pts[Math.floor(PL.pts.length / 2)].z; // beira da arquibancada leste, onde ela estiver
     for (var k = 0; k < qtd; k++) {
       var geo = new T.PlaneGeometry(10, 5, 16, 4);
       var pano = new T.Mesh(geo, mat);
-      pano.position.set((k - (qtd - 1) / 2) * 18, 4.5, MH + 6.5 + 4.5); pano.rotation.x = -0.75; g.add(pano);
+      pano.position.set((k - (qtd - 1) / 2) * 18, 4.5, frente + 4.5); pano.rotation.x = -0.75; g.add(pano);
       this.panos.push({ m: pano, base: geo.attributes.position.array.slice() });
     }
   };
@@ -1458,7 +1447,27 @@
     for (var b = 0; this.brilhos && b < this.brilhos.length; b++) this.brilhos[b].material.opacity = 0.8 + Math.sin(this.tempo * 3 + b) * 0.04 + (this.festa > 0 ? 0.15 : 0);
     if (this.cvTelao && this.ctx.placar) { var p = this.ctx.placar(); this.atualizarTelao(p.texto, p.sub); }
     this.camera3D(fA, fB, bx, by, dt, esc, MW, MH, n, carregador);
-    if (this.composer && !pref.contraste) this.composer.render(dt); else this.renderer.render(this.cena, this.camera);
+    this.ajustarQualidade();
+    if (this.composer && !pref.contraste && !this.semBrilho) this.composer.render(dt); else this.renderer.render(this.cena, this.camera);
+  };
+  // computador mais fraco: se a tela ficar abaixo de uns 40 quadros por segundo por uns segundos, alivia sozinho,
+  // um degrau por vez (resolução, depois o brilho, depois as sombras), pra correr liso. Só alivia, nunca muda o jogo.
+  Visao3D.prototype.ajustarQualidade = function () {
+    var agora = (raiz.performance && raiz.performance.now) ? raiz.performance.now() : Date.now();
+    var q = this.qual || (this.qual = { ult: agora, media: 16, lentos: 0, nivel: 0, inicio: agora });
+    var d = agora - q.ult; q.ult = agora;
+    if (d <= 0 || d > 250 || agora - q.inicio < 3000 || (raiz.document && raiz.document.hidden)) return; // aba escondida ou carregando: não conta
+    q.media = q.media * 0.95 + d * 0.05;
+    q.lentos = q.media > 25 ? q.lentos + 1 : 0;
+    if (q.lentos < 120 || q.nivel >= 4) return;
+    q.lentos = 0; q.nivel++;
+    var R = this.renderer, pr = R.getPixelRatio ? R.getPixelRatio() : 1;
+    if (q.nivel === 1) R.setPixelRatio(Math.min(pr, 1));
+    else if (q.nivel === 2) this.semBrilho = true;
+    else if (q.nivel === 3) { if (R.shadowMap) { R.shadowMap.enabled = false; this.cena.traverse(function (o) { if (o.material) o.material.needsUpdate = true; }); } }
+    else R.setPixelRatio(0.75);
+    if (this.composer && this.composer.setPixelRatio) this.composer.setPixelRatio(R.getPixelRatio());
+    if (this.ctx.avisoQualidade) this.ctx.avisoQualidade(q.nivel);
   };
 
   Visao3D.prototype.animar = function (J, dt, calmo, carregando, comBola) {

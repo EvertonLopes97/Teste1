@@ -319,6 +319,16 @@
           <label class="inline"><input type="radio" name="ment" value="equilibrado" checked> Equilibrado (tecla 2)</label>
           <label class="inline"><input type="radio" name="ment" value="ofensivo"> Pra frente (tecla 3)</label>
         </fieldset>
+        <div class="taticas-vivo">
+          <label for="sel-tat-pressao">Marcação</label>
+          <select id="sel-tat-pressao" data-tatica="pressao"><option value="baixa">Esperar no campo dele (baixa)</option><option value="media">Média</option><option value="alta">Marcar em cima (pressão alta)</option></select>
+          <label for="sel-tat-estiloPasse">Passe</label>
+          <select id="sel-tat-estiloPasse" data-tatica="estiloPasse"><option value="curto">Curto (toque de bola)</option><option value="misto">Misto</option><option value="longo">Longo (lançamentos)</option></select>
+          <label for="sel-tat-linha">Linha de defesa</label>
+          <select id="sel-tat-linha" data-tatica="linha"><option value="recuada">Recuada</option><option value="media">Média</option><option value="alta">Alta (adiantada)</option></select>
+          <label for="sel-tat-finalizacao">Finalização</label>
+          <select id="sel-tat-finalizacao" data-tatica="finalizacao"><option value="trabalhada">Trabalhar até a área</option><option value="normal">Normal</option><option value="de_longe">Arriscar de fora</option></select>
+        </div>
         <label for="sel-formacao">Formação</label>
         <select id="sel-formacao"></select>
         <p class="ajuda" id="ajuda-campo">Arraste cada jogador no campinho, ou clique num jogador e use as setas do teclado. O time ataca pra direita. Depois aperte Aplicar no jogo.</p>

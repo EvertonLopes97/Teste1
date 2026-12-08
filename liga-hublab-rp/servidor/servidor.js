@@ -402,6 +402,15 @@ function ligaGet(req, res, ip) {
   if (quem.admin) extra.convitesDono = LIGA.convitesDono(quem);
   responder(res, 200, Object.assign({ pessoa: quem.pessoa, admin: quem.admin, site: LIGA.contas.temSite(quem.pessoa), logins: LIGA.contas.quantosSite(quem.pessoa), versao: LIGA.versao(), liga: LIGA.ligaPara(quem) }, extra));
 }
+// o jogo que está passando: a tela de cada um confere a cada pouco (times do apito + mudanças dos treinadores)
+function ligaJogo(req, res, ip, url) {
+  if (!podeIP(ip, 90, 60000)) return responder(res, 429, { erro: 'muitos pedidos, espera um pouquinho' });
+  const quem = quemDoPedido(req);
+  if (!quem) return responder(res, 401, { erro: 'Código de acesso inválido.' });
+  const j = LIGA.jogoAoVivo(url.searchParams.get('id'), Date.now(), quem);
+  if (!j) return responder(res, 404, { erro: 'Esse jogo não existe.' });
+  responder(res, 200, { ok: true, jogo: j, agora: Date.now() });
+}
 // ---------- entrar com o login do site (Google ou Discord), sem código ----------
 // O painel no hublab.agency pede ao site um bilhete curto (5 min, só serve pra liga) e manda pra cá.
 // Aqui o servidor pergunta ao próprio site se o bilhete vale (servidor com servidor) e devolve um código de sessão.
@@ -569,6 +578,8 @@ function ligaImagemGet(res, nome) {
   });
 }
 if (LIGA_AUTO) setInterval(() => { try { LIGA.simularVencidos(); } catch (e) { log('Liga automática:', e.message); } }, 60000).unref();
+// no apito, guarda os times de cada jogo que começou (todo mundo vê o mesmo jogo, mesmo se alguém mexer no elenco)
+setInterval(() => { try { LIGA.congelarAoVivo(); } catch (e) { log('Congelar jogos:', e.message); } }, 10000).unref();
 
 function historico(res, nome) {
   if (!nome) {
@@ -608,6 +619,7 @@ const servidor = http.createServer((req, res) => {
   if (req.method === 'POST' && p === '/presenca') return presenca(req, res, ip);
   if (req.method === 'GET' && p === '/liga/info') return responder(res, 200, { modo: 'servidor', versao: LIGA.versao(), automatico: LIGA_AUTO });
   if (req.method === 'GET' && p === '/liga') return ligaGet(req, res, ip);
+  if (req.method === 'GET' && p === '/liga/jogo') return ligaJogo(req, res, ip, url);
   if (req.method === 'POST' && p === '/liga/acao') return ligaAcao(req, res, ip).catch(e => responder(res, 500, { erro: 'falhou' }));
   if (req.method === 'POST' && p === '/liga/entrar') return ligaEntrar(req, res, ip).catch(e => responder(res, 500, { erro: 'falhou' }));
   if (req.method === 'POST' && p === '/liga/vincular') return ligaVincular(req, res, ip).catch(e => responder(res, 500, { erro: 'falhou' }));

@@ -77,12 +77,33 @@
       }
       if (!r.liga) { aviso(r.erro || 'O servidor não respondeu direito.', true); return false; }
       guardarTreino();
+      versaoVista = r.versao; vigiarVersao();
       liga = r.liga; servidor = { pessoa: r.pessoa, admin: !!r.admin, site: !!r.site, logins: r.logins || 0, convites: r.convites || [], convitesTime: r.convitesTime || [], convitesDono: r.convitesDono || [] }; oficialFora = false;
       pref.dono = r.pessoa; if (!pref.sigla || !liga.clubes[pref.sigla]) pref.sigla = liga.ordem[0]; salvarPref();
       try { localStorage.setItem(CHAVE, JSON.stringify(liga)); localStorage.setItem('ligaHubLab.servidor', '1'); if (BASE_OFICIAL) localStorage.setItem('ligaHubLab.base', BASE_OFICIAL); } catch (e) { /* cópia só pro 3D */ }
       if (ESC && ESC.usarDaLiga) ESC.usarDaLiga(liga);
       render(); processarConvites(); return true;
     });
+  }
+  // Liga oficial sempre em dia: a cada 15 s pergunta ao servidor se alguém mudou alguma coisa (versão nova).
+  // Mudou: baixa de novo na hora. Só espera se a pessoa estiver digitando ou com uma janela aberta, pra não apagar o que ela faz.
+  var versaoVista = null, vigia = null;
+  function ocupado() {
+    var a = document.activeElement;
+    if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== 'button' && a.type !== 'checkbox' && a.type !== 'radio') return true;
+    return !!document.querySelector('dialog[open]');
+  }
+  function vigiarVersao() {
+    if (vigia || !window.fetch) return;
+    vigia = setInterval(function () {
+      if (!servidor || document.hidden) return;
+      fetch(urlOficial('liga/info'), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (info) {
+        if (!info || info.versao === undefined || info.versao === versaoVista || ocupado()) return;
+        versaoVista = info.versao;
+        filaServidor = filaServidor.then(function () { return baixarDoServidor(); }).catch(function () { /* tenta de novo na próxima */ });
+      }).catch(function () { /* sem rede agora: tenta na próxima */ });
+    }, 15000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden && servidor) versaoVista = null; });
   }
   // pega o login que a pessoa já tem no site e troca por um código de sessão da liga
   function tentarLoginSite(forcar) {
@@ -614,7 +635,7 @@
     var est = G.estadoHorario ? G.estadoHorario(liga, j) : (j.placar ? 'encerrado' : 'livre');
     var livre = !servidor && liga.config.livre && !j.placar;
     var txt = livre ? 'Jogar agora em 3D' : est === 'aovivo' ? '🔴 Ao vivo agora' : est === 'encerrado' ? 'Ver a reprise' : est === 'antes' ? 'Assistir (começa ' + G.horaLocal(j.inicio, liga.config.fuso) + ')' : 'Assistir em 3D';
-    return h('a', { class: 'botao ' + (est === 'aovivo' ? 'principal ' : '') + (cls || ''), href: 'index.html?ligaJogo=' + encodeURIComponent(j.id) + (livre ? '&autoplay=1' : '') }, txt);
+    return h('a', { class: 'botao ' + (est === 'aovivo' ? 'principal ' : '') + (cls || ''), href: 'index.html?ligaJogo=' + encodeURIComponent(j.id) + (servidor ? '&oficial=1' : '&treino=1') + (livre ? '&autoplay=1' : '') }, txt);
   }
   // faixa de chamada do layout aplicativo: o selo, o nome e os dois botões que mais se usa
   function bannerApp(m, modo) {
@@ -1022,11 +1043,12 @@
     var sp = selecao([['baixa', 'Baixa'], ['media', 'Média'], ['alta', 'Alta']], t.pressao, dis);
     var se = selecao([['curto', 'Curto (toque de bola)'], ['misto', 'Misto'], ['longo', 'Longo (lançamentos)']], t.estiloPasse, dis);
     var sl = selecao([['recuada', 'Recuada'], ['media', 'Média'], ['alta', 'Alta']], t.linha, dis);
-    function mudar() { acao(G.mudarTatica(liga, c.sigla, { mentalidade: sm.value, pressao: sp.value, estiloPasse: se.value, linha: sl.value }), 'Tática salva.'); }
-    [sm, sp, se, sl].forEach(function (s) { s.addEventListener('change', mudar); });
+    var sf = selecao([['trabalhada', 'Trabalhar até a área'], ['normal', 'Normal'], ['de_longe', 'Arriscar de fora']], t.finalizacao || 'normal', dis);
+    function mudar() { acao(G.mudarTatica(liga, c.sigla, { mentalidade: sm.value, pressao: sp.value, estiloPasse: se.value, linha: sl.value, finalizacao: sf.value }), 'Tática salva.'); }
+    [sm, sp, se, sl, sf].forEach(function (s) { s.addEventListener('change', mudar); });
     return cartao('Como o time joga',
-      h('div', { class: 'campos' }, campo('Postura', sm), campo('Pressão', sp), campo('Passe', se), campo('Linha de defesa', sl)),
-      h('p', { class: 'ajuda' }, 'Passe curto: o time troca passe e o goleiro sai jogando. Passe longo: mais lançamento e bola na área. Misto fica no meio. Drible e chute dependem de cada jogador.'));
+      h('div', { class: 'campos' }, campo('Postura', sm), campo('Marcação (pressão)', sp), campo('Passe', se), campo('Linha de defesa', sl), campo('Finalização', sf)),
+      h('p', { class: 'ajuda' }, 'Passe curto: o time troca passe e o goleiro sai jogando. Passe longo: mais lançamento e bola na área. Marcação alta rouba mais bola lá na frente, mas cansa e deixa espaço atrás. Finalização: trabalhar até a área só chuta em chance boa; arriscar de fora chuta mais de longe. O jeito de cada jogador (passe, chute, drible) pesa junto, então a mesma tática rende diferente em cada time. Dá pra mudar tudo isso com o jogo rolando, na tela do jogo.'));
   }
 
   // ---------- ficha do jogador (janela) ----------
@@ -1338,7 +1360,7 @@
       h('p', {}, nome(prox.casa) + ' x ' + nome(prox.fora) + (prox.torneio ? ' (campeonato)' : ' (rodada ' + prox.rodada + ')') + '.'),
       h('p', { class: 'ajuda' }, 'Sem esperar horário: os jogos antes desse são simulados na hora, você joga o seu em 3D (pode acelerar até 16x) e, no fim, o resto da rodada fecha e aparece o próximo.'),
       h('div', { class: 'botoes' },
-        h('a', { class: 'botao principal', href: 'index.html?ligaJogo=' + encodeURIComponent(prox.id) + '&autoplay=1' }, 'Jogar agora em 3D'),
+        h('a', { class: 'botao principal', href: 'index.html?ligaJogo=' + encodeURIComponent(prox.id) + '&treino=1&autoplay=1' }, 'Jogar agora em 3D'),
         botao('Simular sem assistir', function () {
           G.simularAte(liga, Date.parse(prox.inicio));
           var r = G.simularJogo(liga, prox.id);

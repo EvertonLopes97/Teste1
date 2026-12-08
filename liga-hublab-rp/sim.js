@@ -81,10 +81,12 @@
   var TATICAS = {
     pressao: ['baixa', 'media', 'alta'],
     estiloPasse: ['curto', 'misto', 'longo'],
-    linha: ['recuada', 'media', 'alta']
+    linha: ['recuada', 'media', 'alta'],
+    finalizacao: ['trabalhada', 'normal', 'de_longe']
   };
-  var NOME_TATICA = { pressao: 'pressão', estiloPasse: 'passe', linha: 'linha de defesa' };
-  var NOME_VALOR = { baixa: 'baixa', media: 'média', alta: 'alta', curto: 'curto', misto: 'misto', longo: 'longo', recuada: 'recuada' };
+  var NOME_TATICA = { pressao: 'marcação', estiloPasse: 'passe', linha: 'linha de defesa', finalizacao: 'finalização' };
+  var NOME_VALOR = { baixa: 'baixa', media: 'média', alta: 'alta', curto: 'curto', misto: 'misto', longo: 'longo', recuada: 'recuada',
+                     trabalhada: 'trabalhar até a área', normal: 'normal', de_longe: 'arriscar de fora' };
   function taticaOk(k, v) { return TATICAS[k] && TATICAS[k].indexOf(v) >= 0; }
   var POSICOES = ['GOL', 'ZAG', 'LAT', 'VOL', 'MEI', 'ATA'];
   var NOME_POSICAO = { GOL: 'goleiro', ZAG: 'zagueiro', LAT: 'lateral', VOL: 'volante', MEI: 'meia', ATA: 'atacante' };
@@ -171,6 +173,14 @@
     };
   }
   // copia só dados simples (texto, número, sim/não) de um objeto raso; o resto é ignorado
+  // estádio: além dos campos simples, leva as peças, os cantos, o lado de fora, as placas do gol e os telões
+  // (antes iam só os campos simples e o 3D do jogo perdia o formato escolhido no painel). Não mexe no resultado.
+  function copiaEstadio(o) {
+    var r = copiaSimples(o); if (!r) return r;
+    ['pecas', 'cantos', 'extras', 'patroGol'].forEach(function (k) { var c = copiaSimples(o[k]); if (c) r[k] = c; });
+    if (Array.isArray(o.teloes)) r.teloes = o.teloes.filter(function (t) { return typeof t === 'string'; }).slice(0, 8).map(function (t) { return t.slice(0, 12); });
+    return r;
+  }
   function copiaSimples(o) {
     if (!o || typeof o !== 'object') return null;
     var r = {}, n = 0;
@@ -215,12 +225,13 @@
       sigla: sigla,
       cores: { primaria: (td.cores && td.cores.primaria) || (idx === 0 ? '#1d4ed8' : '#dc2626'),
                secundaria: (td.cores && td.cores.secundaria) || '#ffffff' },
-      formacao: formacao, slots: slots, escalacao: escalacao, estadio: copiaSimples(td.estadio), uniforme: copiaSimples(td.uniforme), cidade: String(td.cidade || ''), estado: String(td.estado || ''),
+      formacao: formacao, slots: slots, escalacao: escalacao, estadio: copiaEstadio(td.estadio), uniforme: copiaSimples(td.uniforme), cidade: String(td.cidade || ''), estado: String(td.estado || ''),
       reservas: livres.slice(0, 9), saíram: [], subs: 0,
       mentalidade: MENTALIDADES.indexOf(td.mentalidade) >= 0 ? td.mentalidade : 'equilibrado',
       pressao: taticaOk('pressao', td.pressao) ? td.pressao : 'media',
       estiloPasse: taticaOk('estiloPasse', td.estiloPasse) ? td.estiloPasse : 'misto',
       linha: taticaOk('linha', td.linha) ? td.linha : 'media',
+      finalizacao: taticaOk('finalizacao', td.finalizacao) ? td.finalizacao : 'normal',
       insta: td.insta ? String(td.insta).replace(/[^A-Za-z0-9._]/g, '').slice(0, 30) : '',
       // quem bate falta, pênalti e quem é o capitão (escolhido no painel do time)
       funcoes: { faltas: String((td.funcoes && td.funcoes.faltas) || ''), penaltis: String((td.funcoes && td.funcoes.penaltis) || ''), capitao: String((td.funcoes && td.funcoes.capitao) || '') },
@@ -787,7 +798,10 @@
       }
       var jp = J(p), apetite = Hab.vontadeDeChutar(jp), alcance = Hab.alcanceDoChute(jp);
       var xg = xgDe(p.x, p.y, p.t) * (0.8 + a.chute / 250) * (pressao < 1.5 ? 0.8 : 1);
-      var minimo = XG_MIN * (ment === 'ofensivo' ? 0.8 : (ment === 'defensivo' ? 1.2 : 1)) / (1 + (apetite - 1) * 0.5);
+      // finalização: 'trabalhada' só chuta em chance boa (troca mais passe), 'de_longe' arrisca mais e de mais longe
+      var fin = times[p.t].finalizacao, kFin = fin === 'trabalhada' ? 1.35 : (fin === 'de_longe' ? 0.72 : 1);
+      if (fin === 'de_longe') alcance += 4;
+      var minimo = XG_MIN * (ment === 'ofensivo' ? 0.8 : (ment === 'defensivo' ? 1.2 : 1)) / (1 + (apetite - 1) * 0.5) * kFin;
       var mp = null;
       if (xg >= minimo) {
         // boa chance: chuta. Só rola pro lado se o colega estiver bem melhor (o passe pra empurrar pro gol)
@@ -795,7 +809,7 @@
         var rolar = mp.idx >= 0 && mp.score > 4 && rng() < 0.6;
         if (!rolar && rng() < clamp((0.3 + xg * 1.6) * apetite, 0.3, 0.95) * ritmoChute + 0.05) { chutar(p, pressao, false); return; }
         if (rolar) { passar(p, mp.idx, false); return; }
-      } else if (dg < C.area * 2.2 + alcance * escala && (a.chute > 70 || alcance >= 5) && pressao > 2.5 && rng() < 0.03 * ritmoChute * apetite * (1 + alcance / 6)) { chutar(p, pressao, false); return; } // chute de fora, de vez em quando (mais pra quem tem carta de chute de longe)
+      } else if (fin !== 'trabalhada' && dg < C.area * 2.2 + alcance * escala && (a.chute > 70 || alcance >= 5) && pressao > 2.5 && rng() < 0.03 * ritmoChute * apetite * (1 + alcance / 6) * (fin === 'de_longe' ? 2.2 : 1)) { chutar(p, pressao, false); return; } // chute de fora, de vez em quando (mais pra quem tem carta de chute de longe)
       if (p.s !== 0 && p.x * dirTime(p.t) > -MW * 0.25 && rng() < 0.3 * (1 + (a.passe - 65) / 60) && passeEmProfundidade(p)) return;
       var estilo = times[p.t].estiloPasse;
       if ((estilo === 'longo' && rng() < 0.34 * Hab.gostoDePasse(jp, 'alto')) || (estilo !== 'longo' && Hab.tem(jp, 'lancador') && rng() < 0.12)) {
@@ -1422,7 +1436,7 @@
         return true;
       }
       var mudou = false;
-      ['pressao', 'estiloPasse', 'linha'].forEach(function (k) {
+      ['pressao', 'estiloPasse', 'linha', 'finalizacao'].forEach(function (k) {
         if (cmd[k] && taticaOk(k, cmd[k]) && T[k] !== cmd[k]) {
           T[k] = cmd[k]; mudou = true;
           var c = { tick: st.tick, time: tm }; c[k] = cmd[k]; comandosAplicados.push(c);
@@ -1704,7 +1718,7 @@
         versao: VERSAO, n: n, campo: C, semente: semente, minutoTicks: MT, extras: EXTRAS, idxExtras: 5 + n * 4 + 3, gandulas: GANDULAS.map(function (g) { return [r2(g[0]), r2(g[1])]; }), duracaoSeg: duracaoSeg, totalTicks: totalTicks,
         times: times.map(function (T) {
           return { nome: T.nome, sigla: T.sigla, cores: T.cores, formacao: T.formacao, mentalidade: T.mentalidade, subs: T.subs, estadio: T.estadio, uniforme: T.uniforme, cidade: T.cidade, estado: T.estado,
-                   pressao: T.pressao, estiloPasse: T.estiloPasse, linha: T.linha, insta: T.insta, slots: T.slots.map(function (x) { return x.slice(); }),
+                   pressao: T.pressao, estiloPasse: T.estiloPasse, linha: T.linha, finalizacao: T.finalizacao, insta: T.insta, slots: T.slots.map(function (x) { return x.slice(); }),
                    escalacao: T.escalacao.map(copiaJog), reservas: T.reservas.map(copiaJog) };
         })
       };

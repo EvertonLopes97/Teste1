@@ -58,6 +58,7 @@
   // estádio por peças (desenho em estadio-pecas.js): o formato é só visual, a capacidade continua vindo do nível
   var FORMAS_ESTADIO = ['reta', 'curva', 'ferradura', 'ingreme', 'baixaLarga', 'doisAneis', 'camarote', 'centroAlto', 'pontasAltas', 'arco'];
   var CANTOS_ESTADIO = ['aberto', 'reto', 'curvo', 'torre', 'placar'];
+  var LUGARES_TELAO = ['norte', 'leste', 'sul', 'oeste', 'ne', 'se', 'so', 'no'];
   function capacidade(e) {
     var c = 0;
     ['norte', 'sul', 'leste', 'oeste'].forEach(function (s) { c += SETORES[s].lugares[clamp(e[s] | 0, 0, 5)]; });
@@ -148,7 +149,7 @@
       publico: { total: 0, jogos: 0, lotacao: 0 },
       estadio: Object.assign(estadioPadrao(t.estadio && t.estadio.nome, t.cores), t.estadioCustom || {}),
       elenco: (t.jogadores || []).map(function (j) { return prepararJogador(clone(j)); }),
-      titulares: [], tatica: { mentalidade: 'equilibrado', pressao: 'media', estiloPasse: 'misto', linha: 'media' },
+      titulares: [], tatica: { mentalidade: 'equilibrado', pressao: 'media', estiloPasse: 'misto', linha: 'media', finalizacao: 'normal' },
       financas: []
     };
     liga.clubes[c.sigla] = c; liga.ordem.push(c.sigla);
@@ -244,12 +245,57 @@
     est.pecas = clone(e.pecas || {}); est.cantos = clone(e.cantos || {});
     return { nome: c.nome, sigla: c.sigla, cidade: c.cidade, estado: c.estado, cores: c.cores, uniforme: c.uniforme, insta: c.insta,
              formacao: c.formacao, jogadores: jogs, titulares: c.titulares.slice(), slotsFixos: !!c.slotsFixos, estadio: est,
-             mentalidade: c.tatica.mentalidade, pressao: c.tatica.pressao, estiloPasse: c.tatica.estiloPasse, linha: c.tatica.linha };
+             mentalidade: c.tatica.mentalidade, pressao: c.tatica.pressao, estiloPasse: c.tatica.estiloPasse, linha: c.tatica.linha, finalizacao: c.tatica.finalizacao || 'normal' };
   }
   function opcoesPartida(liga, jogo) {
     var cfg = liga.config;
+    // jogo que já começou: os times ficam congelados como estavam no apito (congelarAoVivo), pra todo mundo ver o mesmo
+    // jogo e o placar oficial bater com o que passou na tela, mesmo se alguém mexer no elenco durante a partida
+    if (jogo.op && jogo.op.casa && jogo.op.fora) {
+      var o = clone(jogo.op); o.comandos = clone(jogo.comandos || []); return o;
+    }
     return { casa: timeParaPartida(liga, jogo.casa, jogo), fora: timeParaPartida(liga, jogo.fora, jogo), semente: jogo.semente,
              jogadoresPorTime: cfg.jogadoresPorTime, duracaoSeg: cfg.duracaoSeg, comandos: jogo.comandos || [] };
+  }
+  // no horário do apito, guarda os dois times do jeito que estão (o servidor chama a cada pouco)
+  function congelarJogo(liga, jogo, agoraMs) {
+    if (!jogo || jogo.placar || jogo.op || !jogo.inicio || (liga.config && liga.config.livre)) return false;
+    if ((agoraMs || Date.now()) < Date.parse(jogo.inicio)) return false;
+    var o = opcoesPartida(liga, jogo); delete o.comandos; jogo.op = o; return true;
+  }
+  function congelarAoVivo(liga, agoraMs) {
+    var t = agoraMs || Date.now(), n = 0;
+    liga.jogos.concat(jogosTorneios(liga), (liga.amistosos || []).filter(function (a) { return a.status === 'aceito'; }))
+      .forEach(function (j) { if (estadoHorario(liga, j, t) === 'aovivo' && congelarJogo(liga, j, t)) n++; });
+    return n;
+  }
+  // o treinador mexe no time durante o jogo ao vivo: o comando vale num tick marcado (um pouco à frente),
+  // e fica guardado no jogo, então todo mundo que assiste aplica no mesmo lance e o placar oficial também
+  function comandoAoVivo(liga, sigla, jogoId, cmd, tick, agoraMs) {
+    var jogo = acharJogo(liga, String(jogoId || '')), t = agoraMs || Date.now();
+    if (!jogo) return erro('Esse jogo não existe.');
+    if (estadoHorario(liga, jogo, t) !== 'aovivo') return erro('Esse jogo não está rolando agora.');
+    var lado = jogo.casa === sigla ? 0 : (jogo.fora === sigla ? 1 : -1);
+    if (lado < 0) return erro('Seu time não está nesse jogo.');
+    congelarJogo(liga, jogo, t);
+    cmd = cmd && typeof cmd === 'object' ? cmd : {};
+    var n = liga.config.jogadoresPorTime, c = { time: lado };
+    var tat = ['pressao', 'estiloPasse', 'linha', 'finalizacao'].filter(function (k) { return Sim.TATICAS[k] && Sim.TATICAS[k].indexOf(cmd[k]) >= 0; });
+    if (['defensivo', 'equilibrado', 'ofensivo'].indexOf(cmd.mentalidade) >= 0) c.mentalidade = cmd.mentalidade;
+    else if (tat.length) tat.forEach(function (k) { c[k] = cmd[k]; });
+    else if (cmd.formacao && Sim.FORMACOES[cmd.formacao] && Sim.FORMACOES[cmd.formacao].length === n) c.formacao = cmd.formacao;
+    else if (Array.isArray(cmd.posicoes) && cmd.posicoes.length === n && cmd.posicoes.every(function (q) { return Array.isArray(q) && isFinite(q[0]) && isFinite(q[1]); }))
+      c.posicoes = cmd.posicoes.map(function (q) { return [Math.round(+q[0] * 1000) / 1000, Math.round(+q[1] * 1000) / 1000]; });
+    else if (cmd.substituir && typeof cmd.substituir === 'object') c.substituir = { sai: clamp(cmd.substituir.sai | 0, 0, n - 1), entra: clamp(cmd.substituir.entra | 0, 0, 30) };
+    else return erro('Comando que não existe.');
+    jogo.comandos = jogo.comandos || [];
+    if (jogo.comandos.length >= 80) return erro('Já foram muitas mudanças nesse jogo.');
+    // o tick que a tela pediu, dentro do que o relógio permite (não volta no tempo nem pula muito pra frente)
+    var el = Math.max(0, (t - Date.parse(jogo.inicio)) / 100), ult = jogo.comandos.length ? jogo.comandos[jogo.comandos.length - 1].tick : 0;
+    var minimo = Math.max(ult, Math.floor(el - liga.config.intervaloTempoSeg * 10 - 60), 0), maximo = Math.ceil(el + 300);
+    c.tick = clamp(Math.round(Number(tick) || 0), minimo, Math.max(minimo, maximo));
+    jogo.comandos.push(c);
+    return { ok: true, tick: c.tick };
   }
 
   // ===================== dinheiro =====================
@@ -418,6 +464,17 @@
       e.cantos = e.cantos || {};
       ['ne', 'no', 'se', 'so'].forEach(function (k) { if (CANTOS_ESTADIO.indexOf(p.cantos[k]) >= 0) e.cantos[k] = p.cantos[k]; });
     }
+    if (Array.isArray(p.teloes)) { // onde ficam os telões (atrás das arquibancadas, sem tapar cadeira)
+      var tl = [];
+      p.teloes.forEach(function (l) { if (LUGARES_TELAO.indexOf(l) >= 0 && tl.indexOf(l) < 0 && tl.length < 8) tl.push(l); });
+      e.teloes = tl;
+    }
+    if (p.patroGol && typeof p.patroGol === 'object') { // placas ao lado do gol
+      e.patroGol = { txt: String(p.patroGol.txt || '').replace(/[<>]/g, '').slice(0, 22), arte: p.patroGol.arte !== false };
+    }
+    if (p.extras && typeof p.extras === 'object') { // lado de fora: estacionamento, centro médico, CT
+      e.extras = { estacionamento: clamp(p.extras.estacionamento | 0, 0, 2), medico: !!p.extras.medico, ct: !!p.extras.ct };
+    }
     return { ok: true, estadio: clone(e) };
   }
   function comprarLivre(liga, sigla, id) {
@@ -518,7 +575,7 @@
   function mudarTatica(liga, sigla, t) {
     var c = liga.clubes[sigla]; if (!c) return erro('Clube não existe.');
     if (Sim.MENTALIDADES.indexOf(t.mentalidade) >= 0) c.tatica.mentalidade = t.mentalidade;
-    ['pressao', 'estiloPasse', 'linha'].forEach(function (k) { if (Sim.TATICAS[k].indexOf(t[k]) >= 0) c.tatica[k] = t[k]; });
+    ['pressao', 'estiloPasse', 'linha', 'finalizacao'].forEach(function (k) { if (Sim.TATICAS[k] && Sim.TATICAS[k].indexOf(t[k]) >= 0) c.tatica[k] = t[k]; });
     return { ok: true, tatica: clone(c.tatica) };
   }
   function editarClube(liga, sigla, p) { // nome, cores, insta: o nome provisório vira o que a pessoa quiser
@@ -1982,7 +2039,7 @@
     trocarSigla: trocarSigla, criarTorneio: criarTorneio, cancelarTorneio: cancelarTorneio, refazerCalendario: refazerCalendario, tabelaTorneio: tabelaTorneio, jogosTorneios: jogosTorneios,
     torneioDe: torneioDe, vencedorConfronto: vencedorConfronto, FORMATOS: FORMATOS, TIPOS_TORNEIO: TIPOS_TORNEIO, tabela: tabela, ranking: ranking, resumoClube: resumoClube, estatisticasJogadores: estatisticasJogadores,
     fimPrevisto: fimPrevisto, estadoHorario: estadoHorario, fecharVencidos: fecharVencidos, acharJogo: acharJogo,
-    melhorarEstadio: melhorarEstadio, personalizarEstadio: personalizarEstadio, comprarLivre: comprarLivre, venderParaLiga: venderParaLiga,
+    melhorarEstadio: melhorarEstadio, personalizarEstadio: personalizarEstadio, congelarAoVivo: congelarAoVivo, comandoAoVivo: comandoAoVivo, congelarJogo: congelarJogo, comprarLivre: comprarLivre, venderParaLiga: venderParaLiga,
     anunciar: anunciar, comprarAnunciado: comprarAnunciado, darVitamina: darVitamina, escalar: escalar, mudarTatica: mudarTatica,
     editarClube: editarClube, handleInsta: handleInsta,
     proporAmistoso: proporAmistoso, responderAmistoso: responderAmistoso,

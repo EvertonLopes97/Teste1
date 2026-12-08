@@ -69,7 +69,7 @@
       self.raf = raiz.requestAnimationFrame(quadro);
       var r = cv.getBoundingClientRect(), w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
       if (self.tam !== w + 'x' + h) { self.tam = w + 'x' + h; self.render.setSize(w, h, false); self.camera.aspect = w / h; self.camera.updateProjectionMatrix(); }
-      var raio = 175 - self.zoom * 115;
+      var raio = 230 - self.zoom * 170;
       self.camera.position.set(Math.sin(self.giro) * raio * Math.cos(self.altura), raio * Math.sin(self.altura), Math.cos(self.giro) * raio * Math.cos(self.altura));
       self.camera.lookAt(0, 4, 0);
       self.render.render(self.cena, self.camera);
@@ -92,6 +92,8 @@
     v.luzes(g, est); v.gramado(g); v.gols(g);
     try { v.placas(g, info); } catch (e) { /* placas são enfeite */ }
     v.estadio(g, est, info);
+    // o lado de fora também (estacionamento, centro médico, CT), igual no jogo
+    try { if (raiz.LigaEntorno && est.entorno !== 0) v.entorno(g, est, info); } catch (e) { /* enfeite */ }
     this.cena.fog = new T.Fog(0x9fcbe8, 260, 700);
   };
   Previa.prototype.fechar = function () {

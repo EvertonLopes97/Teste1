@@ -43,7 +43,7 @@
     '  }',
     '  if (p.y > 0.935 && p.y < topo) { pano = 1.0; return 1.0; }',
     '  if (p.y <= 0.935 && p.y > 0.6) { pano = 1.0; return 3.0; }',
-    '  if (p.y <= 0.105 || (p.y < 0.13 && p.z > 0.06)) { pano = 0.6; return 5.0; }',
+    '  if (p.y <= 0.105 || (p.y < 0.13 && p.z > 0.06) || (uCano > 0.5 && p.y < 0.165)) { pano = 0.6; return 5.0; }',
     '  if (p.y < uTopoMeiao) { pano = 1.0; return 4.0; }',
     '  return 0.0;',
     '}'
@@ -80,6 +80,36 @@
       '}'
     ].join('\n');
   }
+  // estilos da chuteira e do meião (a segunda cor vem da escolha do jogador e do time)
+  var KIT_GLSL = [
+    'vec3 chutCor(vec3 p, vec3 n) {',
+    '  float ax = abs(p.x); vec3 c = uChut;',
+    '  if (uEstChut > 0.5 && uEstChut < 1.5) c = mix(uChut, uChut2, smoothstep(0.0, 0.025, p.z));',
+    '  else if (uEstChut > 1.5 && uEstChut < 2.5) c = mix(uChut, uChut2, faixaB(0.03, 0.052, p.y + p.z * 0.45, 0.003) * step(0.022, abs(ax - 0.106)) * step(-0.006, p.y));',
+    '  else if (uEstChut > 2.5 && uEstChut < 3.5) c = mix(uChut, uChut2, smoothstep(-0.12, 0.1, p.z));',
+    '  if (uCano > 0.5 && p.y > 0.105 && !(p.y < 0.13 && p.z > 0.06)) c = uEstChut > 0.5 ? uChut2 : uChut * 0.8;',
+    '  if (n.y < -0.55 || p.y < -0.018) c = uEstChut > 3.5 ? uChut2 : c * 0.5 + vec3(0.02);',
+    '  return c;',
+    '}',
+    'vec3 meiaoCor(vec3 p) {',
+    '  float t = uTopoMeiao;',
+    '  if (uEstMeiao > 0.5 && uEstMeiao < 1.5) return mix(uMeiao, uMeiao2, clamp(faixaB(t - 0.06, t - 0.042, p.y, 0.002) + faixaB(t - 0.032, t - 0.016, p.y, 0.002), 0.0, 1.0));',
+    '  if (uEstMeiao > 1.5 && uEstMeiao < 2.5) return mix(uMeiao, uMeiao2, step(0.5, fract((p.y - 0.11) * 15.0)) * step(p.y, t - 0.014));',
+    '  if (uEstMeiao > 2.5) return p.y > t - 0.075 ? uMeiao2 : uMeiao;',
+    '  return uMeiao;',
+    '}',
+    // uniforme que o dono subiu (imagem da camisa chapada): vai por cima da camisa e das mangas, frente e costas
+    'vec4 uniformeImg(vec3 p) {',
+    '  if (uTemUni < 0.5) return vec4(0.0);',
+    '  bool costas = p.z < -0.005;',
+    '  if (costas && uTemUni < 1.5) return vec4(0.0);',
+    '  float hh = 0.625, ww = hh * uUniAsp;',
+    '  vec2 uv = vec2(0.5 + (costas ? -p.x : p.x) / ww, (1.56 - p.y) / hh);',
+    '  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec4(0.0);',
+    '  uv = vec2(costas ? 0.5 + uv.x * 0.5 : uv.x * 0.5, 1.0 - uv.y);',
+    '  return texture2D(uUni, uv);',
+    '}'
+  ].join('\n');
   var VOLUME_GLSL = [
     'float volumeDe(vec3 p) {',
     '  float ax = abs(p.x);',
@@ -104,18 +134,23 @@
       uGolaFrente: { value: cfg.golaV ? 1.43 : 1.49 }, uArte: { value: cfg.arte || null }, uTemArte: { value: cfg.arte ? 1 : 0 },
       uFoto: { value: null }, uTemFoto: { value: 0 }, uFotoO: { value: new T.Vector2(0.5, 0.42) },
       uFotoAx: { value: new T.Vector2(-4.4, 0) }, uFotoAy: { value: new T.Vector2(0, -3.3) },
-      uBarba: { value: cfg.barba || 0 }, uCorBarba: { value: cfg.corBarba || new T.Color('#1a120c') }, uRaspa: { value: cfg.raspa || 0 }
+      uBarba: { value: cfg.barba || 0 }, uCorBarba: { value: cfg.corBarba || new T.Color('#1a120c') }, uRaspa: { value: cfg.raspa || 0 },
+      uEstChut: { value: cfg.estChut || 0 }, uChut2: { value: cfg.chuteira2 || cfg.chuteira }, uCano: { value: cfg.cano ? 1 : 0 },
+      uEstMeiao: { value: cfg.estMeiao || 0 }, uMeiao2: { value: cfg.meiao2 || cfg.meiao },
+      uUni: { value: cfg.uni ? cfg.uni.tex : null }, uTemUni: { value: cfg.uni ? (cfg.uni.costas ? 2 : 1) : 0 }, uUniAsp: { value: cfg.uni ? cfg.uni.asp : 1 }
     };
     var padrao = cfg.padrao || 'if (p.y > 1.49) c = uC2;';
     m.onBeforeCompile = function (sh) {
       for (var k in U) sh.uniforms[k] = U[k];
       var decl = 'uniform vec3 uCam; uniform vec3 uC2; uniform vec3 uManga; uniform vec3 uCalcao; uniform vec3 uMeiao; uniform vec3 uChut; uniform vec3 uLuvaCor;\n' +
-                 'uniform float uLuva; uniform float uFimManga; uniform float uTopoMeiao; uniform float uGolaFrente; uniform float uBarba; uniform vec3 uCorBarba; uniform float uRaspa;\n';
+                 'uniform float uLuva; uniform float uFimManga; uniform float uTopoMeiao; uniform float uGolaFrente; uniform float uBarba; uniform vec3 uCorBarba; uniform float uRaspa;\n' +
+                 'uniform float uEstChut; uniform vec3 uChut2; uniform float uCano; uniform float uEstMeiao; uniform vec3 uMeiao2;\n';
       sh.vertexShader = decl + 'varying vec3 vBind; varying vec3 vNBind;\n' + VOLUME_GLSL + '\n' +
         sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvBind = position; vNBind = normal;\n\ttransformed += normal * volumeDe(position);');
       sh.fragmentShader = decl + 'varying vec3 vBind; varying vec3 vNBind;\nuniform sampler2D uArte; uniform float uTemArte;\n' +
         'uniform sampler2D uFoto; uniform float uTemFoto; uniform vec2 uFotoO; uniform vec2 uFotoAx; uniform vec2 uFotoAy;\n' +
-        ZONAS_GLSL + '\n' + barbaGlsl() + '\n' +
+        'uniform sampler2D uUni; uniform float uTemUni; uniform float uUniAsp;\n' +
+        ZONAS_GLSL + '\n' + barbaGlsl() + '\n' + KIT_GLSL + '\n' +
         'float gPano = 0.0; float gZona = 0.0;\n' +
         'vec3 camisaCor(vec3 p) { vec3 c = uCam; ' + padrao + ' return c; }\n' +
         'vec4 arteCamisa(vec3 p) {\n' +
@@ -132,7 +167,8 @@
           .replace('vec4 diffuseColor = vec4( diffuse, opacity );',
             'vec4 diffuseColor = vec4( diffuse, opacity );\n' +
             '\tgZona = zonaDe(vBind, gPano);\n' +
-            '\tvec3 cPano = gZona < 1.5 ? camisaCor(vBind) : gZona < 2.5 ? uManga : gZona < 3.5 ? uCalcao : gZona < 4.5 ? uMeiao : gZona < 5.5 ? uChut : uLuvaCor;\n' +
+            '\tvec3 cPano = gZona < 1.5 ? camisaCor(vBind) : gZona < 2.5 ? uManga : gZona < 3.5 ? uCalcao : gZona < 4.5 ? meiaoCor(vBind) : gZona < 5.5 ? chutCor(vBind, vNBind) : uLuvaCor;\n' +
+            '\tif (gZona > 0.5 && gZona < 2.5) { vec4 ui = uniformeImg(vBind); cPano = mix(cPano, ui.rgb, ui.a); }\n' +
             '\tif (gZona > 0.5 && gZona < 1.5) { vec4 a = arteCamisa(vBind); cPano = mix(cPano, a.rgb, a.a); }\n')
           .replace('#include <map_fragment>',
             '#include <map_fragment>\n' +
@@ -142,7 +178,7 @@
           .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\troughnessFactor = gZona > 4.5 && gZona < 5.5 ? 0.32 : mix(roughnessFactor, 0.8, gPano);')
           .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n\tnormal = normalize(mix(normal, nonPerturbedNormal, gPano * 0.8));');
     };
-    m.customProgramCacheKey = function () { return 'atleta2|' + ROSTO.olhoY + '|' + ROSTO.bocaY + '|' + padrao; };
+    m.customProgramCacheKey = function () { return 'atleta3|' + ROSTO.olhoY + '|' + ROSTO.bocaY + '|' + padrao; };
     return m;
   }
   // olhos: com a foto, mostram os olhos da própria foto (projetados do mesmo jeito)
