@@ -426,22 +426,86 @@
     ctx.fillStyle = '#334155'; ctx.fillRect(0, 0, t, t);
   }
   // foto: reduz pra 256 x 256 JPG (cabe no limite da liga) sem mandar pra lugar nenhum
+  // foto: a pessoa escolhe o recorte (arrasta, aproxima) antes de usar; o mesmo arquivo não pergunta duas vezes
+  var recortesFeitos = [];
   function lerFoto(arquivo, cb) {
     if (!arquivo) return cb('');
     if (!/^image\/(png|jpeg|webp)$/.test(arquivo.type)) { aviso('A foto precisa ser PNG, JPG ou WEBP.', true); return cb(null); }
+    for (var i = 0; i < recortesFeitos.length; i++) if (recortesFeitos[i].f === arquivo) return cb(recortesFeitos[i].img);
     var fr = new FileReader();
     fr.onload = function () {
       var im = new Image();
       im.onload = function () {
-        var cv = document.createElement('canvas'); cv.width = cv.height = 256;
-        var lado = Math.min(im.width, im.height), ctx = cv.getContext('2d');
-        ctx.drawImage(im, (im.width - lado) / 2, (im.height - lado) / 2, lado, lado, 0, 0, 256, 256);
-        cb(cv.toDataURL('image/jpeg', 0.85));
+        recortarFoto(im, function (img) {
+          if (img) { recortesFeitos.push({ f: arquivo, img: img }); if (recortesFeitos.length > 6) recortesFeitos.shift(); }
+          cb(img);
+        });
       };
       im.onerror = function () { aviso('Não consegui abrir essa foto.', true); cb(null); };
       im.src = fr.result;
     };
     fr.readAsDataURL(arquivo);
+  }
+  function recorteQuadrado(im, cx, cy, lado, tam) {
+    var cv = document.createElement('canvas'); cv.width = cv.height = tam;
+    var ctx = cv.getContext('2d'); ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, tam, tam);
+    ctx.drawImage(im, cx - lado / 2, cy - lado / 2, lado, lado, 0, 0, tam, tam);
+    return cv;
+  }
+  function recortarFoto(im, cb) {
+    var W = im.naturalWidth || im.width, H = im.naturalHeight || im.height, base = Math.min(W, H);
+    var dlg = $('dlg-jogador'), corpo = $('dlg-corpo');
+    var st = { cx: W / 2, cy: H / 2, zoom: 1 }, feito = false;
+    function fim(r) {
+      if (feito) return; feito = true;
+      if (dlg) { if (dlg.close) dlg.close(); else dlg.removeAttribute('open'); }
+      cb(r);
+    }
+    if (!dlg || !corpo) return fim(recorteQuadrado(im, W / 2, H / 2, base, 512).toDataURL('image/jpeg', 0.85));
+    var cv = h('canvas', { width: 300, height: 300, class: 'recorte-foto', tabindex: '0', role: 'img', 'aria-label': 'Recorte da foto. Setas mexem, mais e menos aproximam.' });
+    var zoom = h('input', { type: 'range', min: '1', max: '4', step: '0.05', value: '1', 'aria-label': 'Aproximar' });
+    function prender() {
+      var lado = base / st.zoom;
+      st.cx = Math.max(lado / 2, Math.min(W - lado / 2, st.cx)); st.cy = Math.max(lado / 2, Math.min(H - lado / 2, st.cy));
+    }
+    function desenhar() {
+      prender();
+      var x = cv.getContext('2d'), lado = base / st.zoom;
+      x.clearRect(0, 0, 300, 300); x.drawImage(im, st.cx - lado / 2, st.cy - lado / 2, lado, lado, 0, 0, 300, 300);
+      // guia do rosto: o oval onde os olhos e a boca ficam melhor
+      x.save(); x.strokeStyle = 'rgba(255,255,255,0.75)'; x.setLineDash([6, 5]); x.lineWidth = 2;
+      x.beginPath(); x.ellipse(150, 140, 78, 100, 0, 0, Math.PI * 2); x.stroke(); x.restore();
+    }
+    var arrasto = null;
+    cv.addEventListener('pointerdown', function (e) { arrasto = { x: e.clientX, y: e.clientY, cx: st.cx, cy: st.cy }; if (cv.setPointerCapture) cv.setPointerCapture(e.pointerId); });
+    cv.addEventListener('pointermove', function (e) {
+      if (!arrasto) return;
+      var k = (base / st.zoom) / (cv.clientWidth || 300);
+      st.cx = arrasto.cx - (e.clientX - arrasto.x) * k; st.cy = arrasto.cy - (e.clientY - arrasto.y) * k; desenhar();
+    });
+    cv.addEventListener('pointerup', function () { arrasto = null; });
+    cv.addEventListener('wheel', function (e) { e.preventDefault(); st.zoom = Math.max(1, Math.min(4, st.zoom * (e.deltaY < 0 ? 1.08 : 0.93))); zoom.value = st.zoom; desenhar(); }, { passive: false });
+    cv.addEventListener('keydown', function (e) {
+      var passo = (base / st.zoom) * 0.05, m = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+      if (m) { st.cx += m[0] * passo; st.cy += m[1] * passo; }
+      else if (e.key === '+' || e.key === '=') st.zoom = Math.min(4, st.zoom * 1.1);
+      else if (e.key === '-') st.zoom = Math.max(1, st.zoom / 1.1);
+      else return;
+      e.preventDefault(); zoom.value = st.zoom; desenhar();
+    });
+    zoom.addEventListener('input', function () { st.zoom = +zoom.value; desenhar(); });
+    corpo.textContent = '';
+    corpo.appendChild(h('h2', { id: 'dlg-titulo' }, 'Ajustar a foto'));
+    corpo.appendChild(h('p', { class: 'ajuda' }, 'Arraste pra mexer e use o controle pra aproximar. Deixe o rosto dentro do oval: é esse recorte que vai pro rosto do boneco e pras artes.'));
+    corpo.appendChild(h('div', { class: 'recorte-caixa' }, cv));
+    corpo.appendChild(campo('Aproximar', zoom));
+    corpo.appendChild(h('div', { class: 'botoes' },
+      botao('Usar esse recorte', function () { prender(); fim(recorteQuadrado(im, st.cx, st.cy, base / st.zoom, 512).toDataURL('image/jpeg', 0.85)); }, 'principal'),
+      botao('Centralizar', function () { st = { cx: W / 2, cy: H / 2, zoom: 1 }; zoom.value = 1; desenhar(); }),
+      botao('Cancelar', function () { fim(null); })));
+    if (dlg.addEventListener) dlg.addEventListener('close', function () { fim(null); }, { once: true });
+    if (dlg.showModal) { if (!dlg.open) dlg.showModal(); } else dlg.setAttribute('open', '');
+    desenhar(); cv.focus();
   }
 
   // ---------- cabeçalho ----------
@@ -1639,16 +1703,18 @@
     var nome = entrada('text', e.nome, { maxlength: 40 }), c1 = corVisual(e.corAssento || c.cores.primaria), c2 = corVisual(e.corAssento2 || c.cores.secundaria);
     var mos = selecao([['lisa', 'Lisa'], ['listras', 'Listras'], ['xadrez', 'Xadrez'], ['sigla', 'Sigla do time']], e.mosaico || 'lisa');
     var band = selecao([[0, 'Nenhuma'], [1, '1'], [2, '2'], [3, '3']], e.bandeiras || 0);
-    var rasc = { pecas: EP ? EP.pecasDe(e) : {}, cantos: EP ? EP.cantosDe(e) : {} };
+    var rasc = { pecas: EP ? EP.pecasDe(e) : {}, cantos: EP ? EP.cantosDe(e) : {}, teloes: EP && EP.teloesDe ? EP.teloesDe(e).slice() : ['norte'],
+                 extras: EP && EP.extrasDe ? EP.extrasDe(e) : { estacionamento: 1, medico: false, ct: false },
+                 patroGol: { txt: (e.patroGol && e.patroGol.txt) || '', arte: !(e.patroGol && e.patroGol.arte === false) } };
     function salvarTudo() {
       acao(G.personalizarEstadio(liga, c.sigla, { nome: nome.value, corAssento: c1.value, corAssento2: c2.value, mosaico: mos.value, bandeiras: +band.value,
-        pecas: rasc.pecas, cantos: rasc.cantos }), 'Estádio salvo. Aparece no jogo 3D.');
+        pecas: rasc.pecas, cantos: rasc.cantos, teloes: rasc.teloes, extras: rasc.extras, patroGol: rasc.patroGol }), 'Estádio salvo. Aparece no jogo 3D.');
     }
     if (EP) {
       var parte = 'leste';
       var mapa = h('canvas', { width: 700, height: 540, class: 'mapa-estadio', role: 'img', 'aria-label': 'Desenho do estádio visto de cima' });
       var descMapa = h('p', { class: 'dica', 'aria-live': 'polite' });
-      function estRasc() { return Object.assign({}, e, { pecas: rasc.pecas, cantos: rasc.cantos, corAssento: c1.value, corAssento2: c2.value }); }
+      function estRasc() { return Object.assign({}, e, { pecas: rasc.pecas, cantos: rasc.cantos, teloes: rasc.teloes, extras: rasc.extras, patroGol: rasc.patroGol, corAssento: c1.value, corAssento2: c2.value }); }
       // ver de cima (2D) ou o estádio de verdade em 3D, o mesmo do jogo
       var modoVer = '2d', previa3d = null, cv3d = h('canvas', { class: 'mapa-estadio mapa-3d', tabindex: '0', role: 'img', 'aria-label': 'Estádio em 3D. Arraste pra girar, roda ou pinça pra aproximar, setas também giram.', hidden: true });
       var aviso3d = h('p', { class: 'dica', 'aria-live': 'polite' });
@@ -1673,7 +1739,7 @@
       }
       function desenharMapa() {
         atualizar3d();
-        try { EP.desenharMapa(mapa.getContext('2d'), mapa.width, mapa.height, estRasc(), { destaque: parte === 'cantos' ? null : parte }); } catch (er) { /* sem canvas */ }
+        try { EP.desenharMapa(mapa.getContext('2d'), mapa.width, mapa.height, estRasc(), { destaque: EP.LADOS.indexOf(parte) >= 0 ? parte : null }); } catch (er) { /* sem canvas */ }
         var nomes = {}; EP.FORMAS.forEach(function (f) { nomes[f.id] = f.nome; }); var nc = {}; EP.CANTOS.forEach(function (f) { nc[f.id] = f.nome; });
         descMapa.textContent = EP.LADOS.map(function (l) { return l.charAt(0).toUpperCase() + l.slice(1) + ': ' + nomes[rasc.pecas[l]] + ' (nível ' + (e[l] | 0) + ')'; }).join('. ') +
           '. Cantos: ' + Object.keys(EP.CANTOS_LADO).map(function (k) { return nc[rasc.cantos[k]]; }).join(', ') + '.';
@@ -1683,6 +1749,46 @@
       function mostrar() {
         abas.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.parte === parte ? 'true' : 'false'); });
         area.innerHTML = '';
+        if (parte === 'teloes') {
+          var nTel = e.telao | 0;
+          area.appendChild(h('h4', {}, 'Onde ficam os telões'));
+          area.appendChild(h('p', { class: 'dica' }, nTel ? 'Os telões ficam em cima, atrás da arquibancada, sem tapar cadeira. Marque um ou mais lugares.' : 'O estádio ainda não tem telão: faça a obra "Telão" em Obras. Dá pra deixar os lugares escolhidos desde já.'));
+          var gradeT = h('div', { class: 'campos' });
+          (EP.LUGARES || []).forEach(function (l) {
+            var cb = h('input', { type: 'checkbox' }); cb.checked = rasc.teloes.indexOf(l) >= 0;
+            cb.addEventListener('change', function () {
+              rasc.teloes = rasc.teloes.filter(function (x) { return x !== l; }); if (cb.checked) rasc.teloes.push(l);
+              if (!rasc.teloes.length) { rasc.teloes = ['norte']; mostrar(); }
+              desenharMapa();
+            });
+            gradeT.appendChild(h('label', { class: 'linha' }, cb, (EP.NOMES_LUGAR && EP.NOMES_LUGAR[l]) || l));
+          });
+          area.appendChild(gradeT);
+          return;
+        }
+        if (parte === 'fora') {
+          var est = selecao([[0, 'Sem estacionamento'], [1, 'Estacionamento pequeno'], [2, 'Estacionamento grande']], rasc.extras.estacionamento);
+          var med = h('input', { type: 'checkbox' }), ct = h('input', { type: 'checkbox' }); med.checked = !!rasc.extras.medico; ct.checked = !!rasc.extras.ct;
+          est.addEventListener('change', function () { rasc.extras.estacionamento = +est.value; desenharMapa(); });
+          med.addEventListener('change', function () { rasc.extras.medico = med.checked; desenharMapa(); });
+          ct.addEventListener('change', function () { rasc.extras.ct = ct.checked; desenharMapa(); });
+          area.appendChild(h('h4', {}, 'Lado de fora do estádio'));
+          area.appendChild(h('p', { class: 'dica' }, 'Aparece em volta do estádio, no desenho de cima, no 3D e no jogo.'));
+          area.appendChild(h('div', { class: 'campos' }, campo('Estacionamento', est)));
+          area.appendChild(h('label', { class: 'linha' }, med, 'Centro médico'));
+          area.appendChild(h('label', { class: 'linha' }, ct, 'CT (centro de treinamento)'));
+          return;
+        }
+        if (parte === 'placas') {
+          var txt = entrada('text', rasc.patroGol.txt, { maxlength: 22, placeholder: 'Ex.: LOJA DO ZÉ' }), usaArte = h('input', { type: 'checkbox' }); usaArte.checked = rasc.patroGol.arte;
+          txt.addEventListener('input', function () { rasc.patroGol.txt = txt.value; atualizar3d(); });
+          usaArte.addEventListener('change', function () { rasc.patroGol.arte = usaArte.checked; atualizar3d(); });
+          area.appendChild(h('h4', {}, 'Placas do lado do gol'));
+          area.appendChild(h('p', { class: 'dica' }, 'São os tapetes de patrocínio no gramado, dos dois lados de cada gol, que a TV mostra em pé. Sem texto, vai o patrocínio da camisa.'));
+          area.appendChild(h('div', { class: 'campos' }, campo('Texto da placa', txt)));
+          area.appendChild(h('label', { class: 'linha' }, usaArte, 'Usar a arte de patrocínio que o time subiu (em Clube), quando tiver'));
+          return;
+        }
         if (parte !== 'cantos') {
           var nivel = e[parte] | 0, nomesF = {}, descF = {}; EP.FORMAS.forEach(function (f) { nomesF[f.id] = f.nome; descF[f.id] = f.desc; });
           var info = h('p', { class: 'dica' });
@@ -1707,16 +1813,18 @@
           })));
         }
       }
-      EP.LADOS.concat(['cantos']).forEach(function (l) {
-        abas.appendChild(h('button', { type: 'button', 'data-parte': l, onclick: function () { parte = l; mostrar(); desenharMapa(); } }, l === 'cantos' ? 'Cantos' : l.charAt(0).toUpperCase() + l.slice(1)));
+      var NOME_ABA = { cantos: 'Cantos', teloes: 'Telões', fora: 'Lado de fora', placas: 'Placas do gol' };
+      EP.LADOS.concat(['cantos', 'teloes', 'fora', 'placas']).forEach(function (l) {
+        abas.appendChild(h('button', { type: 'button', 'data-parte': l, onclick: function () { parte = l; mostrar(); desenharMapa(); } }, NOME_ABA[l] || l.charAt(0).toUpperCase() + l.slice(1)));
       });
       [c1, c2].forEach(function (x) { x.addEventListener('change', function () { desenharMapa(); mostrar(); }); });
       [mos, band].forEach(function (x) { x.addEventListener('change', atualizar3d); });
       mostrar(); desenharMapa();
       m.appendChild(cartao('Montar o estádio por peças (de graça)',
         h('p', { class: 'dica' }, 'Escolha o formato de cada arquibancada e dos cantos, que vão se encaixando no desenho. O nível de cada lado (obras) dá o tamanho; o formato muda o desenho, em todo nível.'),
-        h('div', { class: 'previa-fixa' }, h('div', { class: 'abas-estadio', role: 'group', 'aria-label': 'Como ver o estádio' }, bt2d, bt3d), mapa, cv3d, aviso3d), descMapa, abas, area,
-        h('div', { class: 'botoes' }, botao('Salvar estádio', salvarTudo, 'principal'))));
+        h('div', { class: 'estadio-montar' },
+          h('div', { class: 'previa-fixa' }, h('div', { class: 'abas-estadio', role: 'group', 'aria-label': 'Como ver o estádio' }, bt2d, bt3d), mapa, cv3d, aviso3d),
+          h('div', {}, descMapa, abas, area, h('div', { class: 'botoes' }, botao('Salvar estádio', salvarTudo, 'principal'))))));
     }
     m.appendChild(cartao('Deixar com a cara do time (de graça)',
       h('div', { class: 'campos' }, campo('Nome do estádio', nome), campo('Cor das cadeiras', c1), campo('Segunda cor', c2), campo('Mosaico', mos), campo('Bandeirões', band)),
@@ -1924,7 +2032,7 @@
     // editar
     var nome = entrada('text', j.nome, { maxlength: 30 }), num = entrada('number', j.numero, { min: 1, max: 99 }), insta = entrada('text', j.insta || '', { maxlength: 31 });
     var foto = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp' }), cons = h('input', { type: 'checkbox' });
-    var vis = camposVisual(j.visual || (V && V.gerarVisual(j.id, j.pos)) || {}, null, c ? c.cores : null);
+    var vis = camposVisual(j.visual || (V && V.gerarVisual(j.id, j.pos)) || {}, function () { if (vit3d) vit3d.atualizar(); }, c ? c.cores : null);
     var fotoAtual = null;
     if (j.img) { fotoAtual = new Image(); fotoAtual.src = j.img; }
     var vit3d = cartaoVitrine3D(function () {
@@ -1932,6 +2040,8 @@
                time: c ? { cores: c.cores, uniforme: c.uniforme, sigla: c.sigla } : null, foto: fotoAtual };
     });
     m.appendChild(vit3d);
+    [nome, num].forEach(function (el) { el.addEventListener('input', function () { vit3d.atualizar(); }); });
+    foto.addEventListener('change', function () { lerFoto(foto.files[0], function (img) { if (!img) return; var im = new Image(); im.onload = function () { fotoAtual = im; vit3d.atualizar(); }; im.src = img; }); });
     m.appendChild(cartao('Editar meu jogador',
       h('div', { class: 'campos' }, campo('Nome', nome), campo('Número', num), campo('@ do Instagram', insta)),
       h('h3', {}, 'Rosto desenhado'), vis.el,
@@ -2092,11 +2202,13 @@
     var nomesPost = { contratado: 'Fui contratado', estreia: 'Dia de estreia', gol: 'Gol', treino: 'Dia de treino', livre: 'Disponível no mercado', diario: 'Dia a dia' };
     var tipo = selecao(A.POSTS.map(function (t) { return [t, nomesPost[t] || t]; }), c ? 'contratado' : 'livre');
     var frase = entrada('text', '', { maxlength: 80, placeholder: 'Frase (opcional)' });
+    var estilo = selecao((A.ESTILOS_POST || ['circulo']).map(function (e) { return [e, (A.NOMES_ESTILO_POST || {})[e] || e]; }), 'circulo');
+    var fotoArte = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp' });
     var cv = h('canvas', { width: 540, height: 675, class: 'post-rp', role: 'img', 'aria-label': 'Prévia do post' });
     var rosto = document.createElement('canvas'); rosto.width = rosto.height = 512;
     var desc = h('p', { class: 'ajuda', 'aria-live': 'polite' });
     function op() {
-      return { tipo: tipo.value, nome: j.nome, numero: j.numero, pos: NOME_POS[Sim.normalizarPos(j.pos)], texto: frase.value.trim(), insta: j.insta || '',
+      return { tipo: tipo.value, estilo: estilo.value, nome: j.nome, numero: j.numero, pos: NOME_POS[Sim.normalizarPos(j.pos)], texto: frase.value.trim(), insta: j.insta || '',
         clube: c ? { nome: c.nome, sigla: c.sigla, cores: c.cores } : null, rosto: rosto,
         escudo: c ? function (ctx, t) { if (!(ESC && ESC.desenharDoTime(ctx, t, c.sigla)) && V) V.desenharEscudo(ctx, t, c.cores, c.sigla); } : null };
     }
@@ -2108,13 +2220,17 @@
     }
     var rctx = rosto.getContext && rosto.getContext('2d');
     if (rctx) {
-      if (j.img) { var im = new Image(); im.onload = function () { rctx.drawImage(im, 0, 0, 512, 512); previa(); }; im.src = j.img; }
+      var porFoto = function (src) { var im = new Image(); im.onload = function () {
+        var e = Math.max(512 / im.width, 512 / im.height), w = im.width * e, hh = im.height * e;
+        rctx.clearRect(0, 0, 512, 512); rctx.drawImage(im, (512 - w) / 2, (512 - hh) / 2, w, hh); previa(); }; im.src = src; };
+      fotoArte.addEventListener('change', function () { lerFoto(fotoArte.files[0], function (img) { if (img) porFoto(img); }); });
+      if (j.img) porFoto(j.img);
       else if (V) V.desenharRosto(rctx, 512, V.normalizarVisual(j.visual || V.gerarVisual(j.id || j.nome, j.pos), j.nome, j.pos), c ? c.cores.primaria : '#1d4ed8', '#ffffff');
     }
-    tipo.addEventListener('change', previa); frase.addEventListener('input', previa);
+    tipo.addEventListener('change', previa); frase.addEventListener('input', previa); estilo.addEventListener('change', previa);
     var sec = cartao('Posts do RP',
       h('p', { class: 'ajuda' }, 'Monte a arte do seu momento: contratação, estreia, gol, treino, mercado ou dia a dia. A imagem fica no seu aparelho; postar é com você.'),
-      h('div', { class: 'campos' }, campo('Tipo', tipo), campo('Frase', frase)),
+      h('div', { class: 'campos' }, campo('Tipo', tipo), campo('Estilo', estilo), campo('Frase', frase), campo('Outra foto só pra arte (você ajusta o recorte)', fotoArte)),
       cv, desc,
       h('div', { class: 'botoes' }, botao('Baixar imagem (1080 x 1350)', function () {
         var big = document.createElement('canvas'); big.width = 1080; big.height = 1350;
@@ -2202,10 +2318,13 @@
     var gAcess = h('div', {}, h('p', { class: 'dica' }, 'Toque pra pôr ou tirar. As 3 primeiras vagas são grátis; da 4ª à 6ª são vagas pagas, liberadas de graça enquanto a liga está em teste. Os itens "só fora de campo" aparecem na vitrine, nas artes e na entrevista, e somem no jogo.'), contador, gradeA);
     // corpo e uniforme (o resto continua em lista)
     var linhaCorpo = h('div', { class: 'campos' });
-    [['porte', null], ['altura', null], ['manga', null], ['meiao', null], ['chuteira', null], ['cano', null], ['luva', null]].forEach(function (par) {
+    var ROT = { estiloChuteira: { lisa: 'Lisa', bico: 'Bico de outra cor', risca: 'Risca do lado', degrade: 'Degradê', sola: 'Sola colorida' },
+                estiloMeiao: { liso: 'Liso', listras: 'Duas listras no topo', listrado: 'Listrado', punho: 'Punho colorido' } };
+    [['porte', null], ['altura', null], ['manga', null], ['meiao', null], ['estiloMeiao', null], ['chuteira', null], ['estiloChuteira', null], ['corChuteira2', null], ['cano', null], ['luva', null]].forEach(function (par) {
       var k = par[0], el;
+      if (!V.OPCOES[k] && k !== 'altura') return;
       if (k === 'altura') el = entrada('number', atual.altura || 178, { min: 150, max: 210 });
-      else el = selecao(V.OPCOES[k], atual[k] || V.OPCOES[k][0]);
+      else el = selecao(V.OPCOES[k].map(function (id) { return [id, (ROT[k] && ROT[k][id]) || id]; }), atual[k] || V.OPCOES[k][0]);
       sels[k] = el; el.addEventListener('change', function () { atual[k] = k === 'altura' ? +el.value : el.value; if (aoMudar) aoMudar(); });
       linhaCorpo.appendChild(campo(V.NOMES[k] || k, el));
     });
@@ -2228,7 +2347,9 @@
         .catch(function () { estado.textContent = 'Não deu pra abrir o 3D neste aparelho. O resto do painel funciona normal.'; });
     }, 'principal');
     var c = cartao('Seu jogador em 3D', h('p', { class: 'ajuda' }, 'O mesmo boneco do jogo, com o uniforme do time, o cabelo, os acessórios e a sua foto moldada no rosto.'), cv, estado, h('div', { class: 'botoes' }, abrir));
-    c.atualizar = function () { if (vit && vit.ok) vit.trocar(dadosFn()); };
+    // muda junto com o que a pessoa escolhe (espera parar de mexer um tiquinho pra não pesar)
+    var tempo = null;
+    c.atualizar = function () { if (!vit || !vit.ok) return; clearTimeout(tempo); tempo = setTimeout(function () { if (vit && vit.ok) vit.trocar(dadosFn()); }, 220); };
     return c;
   }
   function formCriarJogador(m, p) {
@@ -2241,7 +2362,7 @@
     var lugar = selecao([['', 'Só entrar no elenco']], ''), infoTime = h('p', { class: 'ajuda', 'aria-live': 'polite' });
     var cv = h('canvas', { width: 220, height: 220, class: 'avatar-previa', role: 'img', 'aria-label': 'Prévia do seu jogador' });
     var legenda = h('p', { class: 'avatar-nome' }), desc = h('p', { class: 'ajuda avatar-desc', 'aria-live': 'polite' });
-    var fotoImg = '';
+    var fotoImg = '', fotoIm = null, vit3dC = null;
     var vis = camposVisual(V ? V.gerarVisual(p, 'ATA') : {}, previa, function () { return corTime(); });
     function corTime() { var c = sc.value && liga.clubes[sc.value]; return c ? c.cores : { primaria: '#1d4ed8', secundaria: '#ffffff' }; }
     function previa() {
@@ -2251,6 +2372,7 @@
       else if (V) { ctx.clearRect(0, 0, cv.width, cv.height); V.desenharRosto(ctx, cv.width, V.normalizarVisual(vis.valor(), nome.value || p, pos.value), cor.primaria, cor.secundaria || '#ffffff'); }
       legenda.textContent = (nome.value.trim() || 'Seu jogador') + ' • ' + (+num.value || '') + ' • ' + NOME_POS[pos.value] + ' • ' + (+idade.value || 22) + ' anos';
       desc.textContent = V && V.descrever ? V.descrever(V.normalizarVisual(vis.valor(), nome.value || p, pos.value)) : '';
+      if (vit3dC) vit3dC.atualizar();
     }
     function atualizarTime() {
       lugar.textContent = ''; lugar.appendChild(h('option', { value: '' }, 'Só entrar no elenco'));
@@ -2270,7 +2392,17 @@
     }
     [nome, num, idade].forEach(function (el) { el.addEventListener('input', previa); });
     pos.addEventListener('change', atualizarTime); sc.addEventListener('change', atualizarTime);
-    foto.addEventListener('change', function () { lerFoto(foto.files[0], function (img) { fotoImg = img || ''; previa(); }); });
+    foto.addEventListener('change', function () { lerFoto(foto.files[0], function (img) {
+      fotoImg = img || ''; fotoIm = null;
+      if (!img) return previa();
+      var im = new Image(); im.onload = function () { fotoIm = im; previa(); }; im.src = img;
+    }); });
+    // o boneco 3D do jogo na criação, mudando junto com cada escolha
+    vit3dC = cartaoVitrine3D(function () {
+      var c = sc.value && liga.clubes[sc.value];
+      return { jogador: { id: 'novo-' + p, nome: nome.value || 'Seu jogador', pos: pos.value, numero: +num.value || 10, visual: vis.valor() },
+               time: c ? { cores: c.cores, uniforme: c.uniforme, sigla: c.sigla } : { cores: corTime(), uniforme: {} }, foto: fotoIm };
+    });
     var lado = h('div', { class: 'avatar-lado' }, cv, legenda, desc,
       h('p', { class: 'ajuda' }, 'Mais roupas, cabelos e itens feitos com IA entram aqui depois.'));
     var form = h('div', { class: 'avatar-form' },
@@ -2292,6 +2424,7 @@
                          : r.entrada && r.entrada.erro ? 'Jogador criado, mas não entrou no time: ' + r.entrada.erro : 'Jogador criado.'; });
       }, 'principal'));
     m.appendChild(cartao(conv ? 'Criar meu jogador pro ' + conv.nome : 'Criar meu jogador', h('div', { class: 'criar-jogador' }, lado, form)));
+    m.appendChild(vit3dC);
     atualizarTime();
   }
 

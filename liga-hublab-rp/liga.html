@@ -248,8 +248,10 @@
   .paleta { display: grid; grid-template-columns: repeat(6, 2.4rem); gap: .3rem; padding: .5rem 0; }
   .paleta .bolinha { width: 2.4rem; height: 2.4rem; min-height: 0; padding: 0; border-radius: 50%; border: 2px solid rgba(255,255,255,.7); }
   .paleta .bolinha[aria-pressed="true"] { outline: 3px solid var(--foco); outline-offset: 2px; }
+  .estadio-montar { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+  .estadio-montar .mapa-estadio { max-width: 100%; height: auto; }
   .previa-fixa { position: sticky; top: 4.2rem; align-self: start; }
-  @media (max-width: 860px) { .previa-fixa { position: static; } }
+  @media (max-width: 860px) { .previa-fixa { position: static; } .estadio-montar { grid-template-columns: 1fr; } }
   details.dobra-reserva > summary { font-weight: 700; min-height: 44px; }
   .mapa-estadio { width: 100%; max-width: 700px; height: auto; border-radius: .6rem; display: block; background: #0b1220; }
   .mapa-estadio[hidden] { display: none; }
@@ -259,6 +261,9 @@
   .abas-estadio button[aria-pressed="true"] { outline: 3px solid var(--foco); background: #1e3a8a; }
   .vitrine3d { display: none; width: 100%; max-width: 420px; height: 460px; border-radius: .8rem; background: radial-gradient(#334155, #0b1220); touch-action: none; }
   .vitrine3d:focus { outline: 3px solid var(--foco); }
+  .recorte-caixa { display: flex; justify-content: center; margin: .6rem 0; }
+  .recorte-foto { width: 100%; max-width: 300px; height: auto; aspect-ratio: 1; border-radius: .6rem; touch-action: none; cursor: grab; background: #0f172a; }
+  .recorte-foto:focus { outline: 3px solid var(--foco); }
   .escolha-visual.acessorios .opcao-img[aria-pressed="true"] { outline: 3px solid var(--foco); background: #1e3a8a; }
   .opcao-img .vaga { font-size: .8rem; font-weight: 700; color: #fde68a; min-height: 1em; }
   .grupo-visual h4 { margin: .8rem 0 .3rem; }

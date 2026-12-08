@@ -130,7 +130,7 @@
     var U = m.userData.u = {
       uCam: { value: cfg.camisa }, uC2: { value: cfg.c2 }, uManga: { value: cfg.manga }, uCalcao: { value: cfg.calcao },
       uMeiao: { value: cfg.meiao }, uChut: { value: cfg.chuteira }, uLuvaCor: { value: cfg.luvaCor },
-      uLuva: { value: cfg.luva ? 1 : 0 }, uFimManga: { value: cfg.mangaLonga ? 0.69 : 0.405 }, uTopoMeiao: { value: cfg.meiaoBaixo ? 0.17 : 0.47 },
+      uLuva: { value: cfg.luva ? 1 : 0 }, uFimManga: { value: cfg.mangaLonga ? 0.69 : 0.405 }, uTopoMeiao: { value: cfg.meiaoBaixo ? 0.24 : 0.47 },
       uGolaFrente: { value: cfg.golaV ? 1.43 : 1.49 }, uArte: { value: cfg.arte || null }, uTemArte: { value: cfg.arte ? 1 : 0 },
       uFoto: { value: null }, uTemFoto: { value: 0 }, uFotoO: { value: new T.Vector2(0.5, 0.42) },
       uFotoAx: { value: new T.Vector2(-4.4, 0) }, uFotoAy: { value: new T.Vector2(0, -3.3) },
@@ -213,17 +213,17 @@
     texto(num, 128, 150, num.length > 1 ? 132 : 150, contorno);
     // frente: escudo no peito esquerdo (lado direito de quem olha), número pequeno do outro lado, patrocínio no meio
     var E = raiz.LigaEscudo;
-    if (E && E.desenharDoTime && Tm.sigla) {
+    if (!cores.semPeito && E && E.desenharDoTime && Tm.sigla) { // com o uniforme subido, o escudo e o patrocínio já vêm na imagem
       var ce = document.createElement('canvas'); ce.width = ce.height = 128;
       try { E.desenharDoTime(ce.getContext('2d'), 128, Tm.sigla); x.drawImage(ce, 256 + 160, 18, 62, 62); } catch (e) { /* sem escudo */ }
     }
     texto(num, 256 + 92, 50, 40, contorno);
     var patro = goleiro ? (u.patrocinio || '') : (u.patrocinio || '');
-    var pimg = E && E.imagemDoTime && Tm.sigla ? E.imagemDoTime(Tm.sigla, 'patrocinio') : null;
+    var pimg = !cores.semPeito && E && E.imagemDoTime && Tm.sigla ? E.imagemDoTime(Tm.sigla, 'patrocinio') : null;
     if (pimg) { // arte do patrocínio que o dono subiu, no meio do peito
       var pe = Math.min(220 / pimg.naturalWidth, 78 / pimg.naturalHeight), pw = pimg.naturalWidth * pe, ph = pimg.naturalHeight * pe;
       try { x.drawImage(pimg, 256 + 128 - pw / 2, 150 - ph / 2, pw, ph); } catch (e) { /* imagem ainda carregando */ }
-    } else if (patro) {
+    } else if (patro && !cores.semPeito) {
       x.save(); x.font = '900 36px "Arial Black", Impact, system-ui, sans-serif';
       var w = x.measureText(patro.toUpperCase()).width, esc = Math.min(1, 220 / Math.max(1, w));
       x.translate(256 + 128, 150); x.scale(esc, 1);
@@ -259,6 +259,55 @@
     return ud.ligaTipo === 'realista';
   }
 
+  // desenho da chuteira e do meião escolhido pelo jogador (número que o shader entende)
+  var EST_CHUT = { lisa: 0, bico: 1, risca: 2, degrade: 3, sola: 4 }, EST_MEIAO = { liso: 0, listras: 1, listrado: 2, punho: 3 };
+  // uniforme que o dono subiu: tira o fundo, separa frente e costas e guarda uma textura por time
+  var CACHE_UNI = {};
+  function recortarFundo(img) {
+    var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+    if (!w || !h) return null;
+    var esc = Math.min(1, 1400 / Math.max(w, h)), cw = Math.max(1, Math.round(w * esc)), ch = Math.max(1, Math.round(h * esc));
+    var cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+    var x = cv.getContext('2d'); x.drawImage(img, 0, 0, cw, ch);
+    try {
+      var d = x.getImageData(0, 0, cw, ch), px = d.data;
+      // cor do fundo: média dos quatro cantos (se for transparente, já está recortado)
+      var cant = [[0, 0], [cw - 1, 0], [0, ch - 1], [cw - 1, ch - 1]], fr = 0, fg = 0, fb = 0, fa = 0;
+      cant.forEach(function (q) { var i = (q[1] * cw + q[0]) * 4; fr += px[i]; fg += px[i + 1]; fb += px[i + 2]; fa += px[i + 3]; });
+      fr /= 4; fg /= 4; fb /= 4; fa /= 4;
+      var minX = cw, minY = ch, maxX = -1, maxY = -1;
+      for (var y = 0; y < ch; y++) for (var xx = 0; xx < cw; xx++) {
+        var i = (y * cw + xx) * 4;
+        if (fa > 200) { var dd = Math.abs(px[i] - fr) + Math.abs(px[i + 1] - fg) + Math.abs(px[i + 2] - fb); if (dd < 48) { px[i + 3] = 0; continue; } }
+        if (px[i + 3] < 40) continue;
+        if (xx < minX) minX = xx; if (xx > maxX) maxX = xx; if (y < minY) minY = y; if (y > maxY) maxY = y;
+      }
+      if (maxX < 0) return null;
+      x.putImageData(d, 0, 0);
+      return { cv: cv, x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
+    } catch (e) { return { cv: cv, x: 0, y: 0, w: cw, h: ch }; } // imagem de outro site: usa inteira
+  }
+  P.texturaUniforme = function (Tm) {
+    var E = raiz.LigaEscudo, T = this.T;
+    if (!E || !E.imagemDoTime || !Tm || !Tm.sigla) return null;
+    var img = E.imagemDoTime(Tm.sigla, 'uniforme');
+    if (!img || !(img.naturalWidth || img.width)) return null;
+    var ch = Tm.sigla + '|' + (img.src || '').length + '|' + (img.src || '').slice(-40);
+    if (CACHE_UNI[ch]) return CACHE_UNI[ch];
+    var r = recortarFundo(img);
+    if (!r) return null;
+    var costas = r.w / r.h > 1.6, out = document.createElement('canvas'); out.width = 1024; out.height = 512;
+    var o = out.getContext('2d'), meia = costas ? r.w / 2 : r.w, asp = meia / r.h;
+    // cada lado ocupa metade da textura (512 x 512), centrado e proporcional
+    function lado(sx, dx) { var e = Math.min(512 / meia, 512 / r.h), dw = meia * e, dh = r.h * e; o.drawImage(r.cv, sx, r.y, meia, r.h, dx + (512 - dw) / 2, (512 - dh) / 2, dw, dh); }
+    lado(r.x, 0);
+    if (costas) lado(r.x + meia, 512);
+    var tx = new T.CanvasTexture(out); tx.colorSpace = T.SRGBColorSpace; tx.anisotropy = 4; tx.needsUpdate = true;
+    // o shader estica a imagem em 0,625 m de altura; a largura sai da proporção da peça
+    void asp; // cada metade é quadrada: a peça vai centrada sem esticar
+    return (CACHE_UNI[ch] = { tex: tx, costas: costas, asp: 1 });
+  };
+
   // ---------- montar ----------
   P.montarAtleta = function (g, Tm, t, j, goleiro, V, hc, B, opcoes) {
     var T = this.T, G = this.geo, op = opcoes || {};
@@ -274,7 +323,8 @@
     var meiao = op.meiao || (hc ? c1 : (goleiro ? hexOk(u.goleiro, '#f97316') : hexOk(u.meiao, Tm.cores.primaria)));
     var manga = op.manga || hexOk(u.manga, c1);
     var escuro = luz(c1) < 0.55;
-    var arte = op.semArte ? null : this.texturaCanvas(arteCamisa(j, Tm, { num: goleiro ? (escuro ? '#ffffff' : '#111111') : hexOk(u.numero, escuro ? '#ffffff' : '#111111'), contorno: escuro ? 'rgba(0,0,0,0.55)' : 'rgba(255,255,255,0.6)' }, goleiro));
+    var uniImg = op.semUniforme || goleiro || hc ? null : this.texturaUniforme(Tm);
+    var arte = op.semArte ? null : this.texturaCanvas(arteCamisa(j, Tm, { semPeito: !!uniImg, num: goleiro ? (escuro ? '#ffffff' : '#111111') : hexOk(u.numero, escuro ? '#ffffff' : '#111111'), contorno: escuro ? 'rgba(0,0,0,0.55)' : 'rgba(255,255,255,0.6)' }, goleiro));
     var C = function (h) { return new T.Color(h); };
     var modeloG = B.clonar(B.cena), ossos = {}, malhas = {};
     modeloG.updateMatrixWorld(true);
@@ -284,7 +334,10 @@
     var mCorpo = corpoAtleta(T, mBase, { pele: op.pele || cor.pele, barba: barbaPintada ? (TIPO_BARBA[v.barba] || 0) : 0, corBarba: new T.Color(cor.cabelo).multiplyScalar(0.9),
       raspa: barbaPintada ? (RASPA[v.cabelo] || 0) : 0, camisa: C(c1), c2: C(c2), manga: C(manga), calcao: C(calcao), meiao: C(meiao),
       chuteira: C(op.chuteira || cor.chuteira), luvaCor: C(goleiro ? hexOk(u.luva, '#f1f5f9') : '#f1f5f9'), luva: goleiro || v.luva === 'sim',
-      mangaLonga: goleiro || op.mangaLonga || (u.mangaTipo ? u.mangaTipo === 'longa' : v.manga === 'longa'), meiaoBaixo: v.meiao === 'baixo', golaV: u.gola === 'v', padrao: padraoGlsl, arte: arte });
+      mangaLonga: goleiro || op.mangaLonga || (u.mangaTipo ? u.mangaTipo === 'longa' : v.manga === 'longa'), meiaoBaixo: v.meiao === 'baixo', golaV: u.gola === 'v', padrao: padraoGlsl, arte: arte,
+      estChut: EST_CHUT[v.estiloChuteira] || 0, chuteira2: C(op.chuteira2 || cor.chuteira2 || '#f2f2f2'), cano: v.cano === 'alto',
+      estMeiao: EST_MEIAO[v.estiloMeiao] || 0, meiao2: C(op.meiao2 || (hc ? '#000000' : c2)),
+      uni: uniImg });
     var U = mCorpo.userData.u;
     malhas.Corpo.material = mCorpo;
     var mOlhos = olhosAtleta(T, malhas.Olhos.material, U); malhas.Olhos.material = mOlhos;

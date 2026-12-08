@@ -242,42 +242,123 @@
     if (at) linhas.push(at);
     return linhas.slice(0, 3);
   }
+  // letra que cabe: diminui até caber na largura (nunca corta o texto)
+  function fonteQueCabe(ctx, texto, peso, maxPx, minPx, larg) {
+    var px = maxPx;
+    for (; px > minPx; px -= 2) { ctx.font = peso + ' ' + px + 'px system-ui, sans-serif'; if (ctx.measureText(texto).width <= larg) break; }
+    ctx.font = peso + ' ' + px + 'px system-ui, sans-serif';
+    return px;
+  }
+  // imagem preenchendo a caixa sem esticar (corta o que sobra, centrado; ajusteY puxa pra cima ou pra baixo)
+  function cobrir(ctx, im, x, y, w, h, ajusteY) {
+    var iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height; if (!iw || !ih) return;
+    var e = Math.max(w / iw, h / ih), sw = w / e, sh = h / e;
+    var sx = (iw - sw) / 2, sy = Math.max(0, Math.min(ih - sh, (ih - sh) / 2 + (ajusteY || 0) * (ih - sh) / 2));
+    try { ctx.drawImage(im, sx, sy, sw, sh, x, y, w, h); } catch (e) { /* imagem ainda carregando */ }
+  }
+  function linhaNome(op) { return String(op.nome || '').toUpperCase().slice(0, 28) + (op.pos ? '  •  ' + op.pos : ''); }
+  var ESTILOS_POST = ['circulo', 'foto', 'cartao', 'dividido'];
+  var NOMES_ESTILO_POST = { circulo: 'Foto no círculo', foto: 'Foto grande', cartao: 'Carta de jogador', dividido: 'Foto do lado' };
   function desenharPostRP(ctx, w, h, op) {
     op = op || {};
     var P = POSTS[op.tipo] || POSTS.diario, c1 = (op.clube && op.clube.cores && op.clube.cores.primaria) || '#1e293b',
-        c2 = (op.clube && op.clube.cores && op.clube.cores.secundaria) || '#fbbf24', s = w / 1080;
+        c2 = (op.clube && op.clube.cores && op.clube.cores.secundaria) || '#fbbf24', s = w / 1080, est = ESTILOS_POST.indexOf(op.estilo) >= 0 ? op.estilo : 'circulo';
+    // cor de destaque que aparece em cima do fundo escuro
+    var dest = claro(c2) ? c2 : claro(c1) ? c1 : '#fbbf24';
     ctx.save(); ctx.scale(s, s);
     var g = ctx.createLinearGradient(0, 0, 0, 1350); g.addColorStop(0, c1); g.addColorStop(1, '#0b1020');
     ctx.fillStyle = g; ctx.fillRect(0, 0, 1080, 1350);
-    // faixas diagonais com a segunda cor
-    ctx.globalAlpha = 0.18; ctx.fillStyle = c2;
-    for (var k = -2; k < 6; k++) { ctx.beginPath(); ctx.moveTo(k * 260, 0); ctx.lineTo(k * 260 + 120, 0); ctx.lineTo(k * 260 + 520, 1350); ctx.lineTo(k * 260 + 400, 1350); ctx.closePath(); ctx.fill(); }
-    ctx.globalAlpha = 1;
-    // rosto ou foto num círculo
-    ctx.save(); ctx.beginPath(); ctx.arc(540, 540, 330, 0, Math.PI * 2); ctx.closePath();
-    ctx.fillStyle = '#0f172a'; ctx.fill(); ctx.clip();
-    if (op.rosto) { try { ctx.drawImage(op.rosto, 210, 210, 660, 660); } catch (e) { /* imagem ainda carregando */ } }
-    ctx.restore();
-    ctx.lineWidth = 16; ctx.strokeStyle = c2; ctx.beginPath(); ctx.arc(540, 540, 330, 0, Math.PI * 2); ctx.stroke();
-    // número
-    if (op.numero) {
-      ctx.fillStyle = c2; ctx.beginPath(); ctx.arc(820, 300, 90, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = contraste(c2); ctx.font = 'bold 96px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(String(op.numero), 820, 306);
+    function faixas(alfa) {
+      ctx.globalAlpha = alfa; ctx.fillStyle = c2;
+      for (var k = -2; k < 6; k++) { ctx.beginPath(); ctx.moveTo(k * 260, 0); ctx.lineTo(k * 260 + 120, 0); ctx.lineTo(k * 260 + 520, 1350); ctx.lineTo(k * 260 + 400, 1350); ctx.closePath(); ctx.fill(); }
+      ctx.globalAlpha = 1;
     }
-    // escudo do clube
-    if (op.escudo && op.clube) { ctx.save(); ctx.translate(120, 120); op.escudo(ctx, 180); ctx.restore(); }
-    ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-    ctx.fillStyle = '#ffffff'; ctx.font = 'bold 112px system-ui, sans-serif';
-    var tit = P.titulo; while (ctx.measureText(tit).width > 980 && parseInt(ctx.font, 10) > 60) ctx.font = 'bold ' + (parseInt(ctx.font, 10) - 6) + 'px system-ui, sans-serif';
-    ctx.fillText(tit, 540, 1010);
-    ctx.fillStyle = c2; ctx.font = 'bold 64px system-ui, sans-serif';
-    ctx.fillText(String(op.nome || '').toUpperCase().slice(0, 28) + (op.pos ? '  •  ' + op.pos : ''), 540, 1095);
-    ctx.fillStyle = '#e2e8f0'; ctx.font = '44px system-ui, sans-serif';
-    quebrar(ctx, P.linha(op), 940).forEach(function (l, i) { ctx.fillText(l, 540, 1170 + i * 54); });
-    ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.font = '34px system-ui, sans-serif';
-    ctx.fillText('Liga HubLab RP' + (op.insta ? '  •  @' + op.insta : ''), 540, 1320);
+    function numeroBola(x, y, r) {
+      if (!op.numero) return;
+      ctx.fillStyle = dest; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = contraste(dest); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      fonteQueCabe(ctx, String(op.numero), 'bold', Math.round(r * 1.05), 30, r * 1.6); ctx.fillText(String(op.numero), x, y + r * 0.06);
+    }
+    function escudo(x, y, t) { if (op.escudo && op.clube) { ctx.save(); ctx.translate(x, y); op.escudo(ctx, t); ctx.restore(); } }
+    // bloco de textos: título, nome e posição, frase, rodapé (tudo cabe na largura)
+    function textos(cx, yTit, larg, alinhar) {
+      ctx.textAlign = alinhar || 'center'; ctx.textBaseline = 'alphabetic';
+      ctx.fillStyle = '#ffffff'; var pt = fonteQueCabe(ctx, P.titulo, 'bold', 112, 48, larg); ctx.fillText(P.titulo, cx, yTit);
+      ctx.fillStyle = dest; var pn = fonteQueCabe(ctx, linhaNome(op), 'bold', 64, 30, larg); ctx.fillText(linhaNome(op), cx, yTit + pn + 22);
+      ctx.fillStyle = '#e2e8f0'; ctx.font = '44px system-ui, sans-serif';
+      quebrar(ctx, P.linha(op), larg).forEach(function (l, i) { ctx.fillText(l, cx, yTit + pn + 100 + i * 54); });
+      void pt;
+    }
+    function rodape() {
+      ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(255,255,255,0.75)';
+      var t = 'Liga HubLab RP' + (op.insta ? '  •  @' + op.insta : ''); fonteQueCabe(ctx, t, '', 34, 22, 980); ctx.fillText(t, 540, 1320);
+    }
+    if (est === 'foto') {
+      // foto grande ocupando o topo, escurecendo pra baixo, texto por cima
+      if (op.rosto) cobrir(ctx, op.rosto, 0, 0, 1080, 1000, -0.4);
+      var gf = ctx.createLinearGradient(0, 560, 0, 1000); gf.addColorStop(0, 'rgba(11,16,32,0)'); gf.addColorStop(1, 'rgba(11,16,32,1)');
+      ctx.fillStyle = gf; ctx.fillRect(0, 560, 1080, 440); ctx.fillStyle = '#0b1020'; ctx.fillRect(0, 1000, 1080, 350);
+      ctx.fillStyle = dest; ctx.fillRect(0, 0, 1080, 14);
+      escudo(60, 60, 150); numeroBola(950, 130, 80);
+      textos(540, 1000, 980); rodape();
+    } else if (est === 'cartao') {
+      // carta de jogador: moldura na cor do time, foto em cima, faixa com o nome
+      faixas(0.12);
+      ctx.fillStyle = dest; roundRect(ctx, 60, 50, 960, 1250, 46); ctx.fill();
+      ctx.fillStyle = '#0b1020'; roundRect(ctx, 78, 68, 924, 1214, 34); ctx.fill();
+      ctx.save(); roundRect(ctx, 78, 68, 924, 760, 34); ctx.clip();
+      var gc = ctx.createLinearGradient(0, 68, 0, 828); gc.addColorStop(0, c1); gc.addColorStop(1, '#0b1020'); ctx.fillStyle = gc; ctx.fillRect(78, 68, 924, 760);
+      if (op.rosto) cobrir(ctx, op.rosto, 180, 90, 720, 740, -0.3);
+      var gc2 = ctx.createLinearGradient(0, 640, 0, 828); gc2.addColorStop(0, 'rgba(11,16,32,0)'); gc2.addColorStop(1, 'rgba(11,16,32,1)'); ctx.fillStyle = gc2; ctx.fillRect(78, 640, 924, 190);
+      ctx.restore();
+      if (op.numero) { ctx.fillStyle = dest; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; fonteQueCabe(ctx, String(op.numero), 'bold', 150, 60, 200); ctx.fillText(String(op.numero), 120, 100); }
+      escudo(840, 110, 130);
+      ctx.fillStyle = dest; ctx.beginPath(); ctx.moveTo(78, 820); ctx.lineTo(1002, 790); ctx.lineTo(1002, 880); ctx.lineTo(78, 910); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = contraste(dest); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      var nm = String(op.nome || '').toUpperCase().slice(0, 28); fonteQueCabe(ctx, nm, 'bold', 70, 30, 860); ctx.fillText(nm, 540, 852);
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillStyle = '#ffffff'; fonteQueCabe(ctx, P.titulo, 'bold', 96, 44, 860); ctx.fillText(P.titulo, 540, 1030);
+      if (op.pos) { ctx.fillStyle = dest; fonteQueCabe(ctx, op.pos.toUpperCase(), 'bold', 46, 26, 860); ctx.fillText(op.pos.toUpperCase(), 540, 1095); }
+      ctx.fillStyle = '#e2e8f0'; ctx.font = '40px system-ui, sans-serif';
+      quebrar(ctx, P.linha(op), 840).slice(0, 2).forEach(function (l, i) { ctx.fillText(l, 540, 1165 + i * 48); });
+      ctx.fillStyle = 'rgba(255,255,255,0.75)'; var tr = 'Liga HubLab RP' + (op.insta ? '  •  @' + op.insta : ''); fonteQueCabe(ctx, tr, '', 30, 20, 860); ctx.fillText(tr, 540, 1262);
+    } else if (est === 'dividido') {
+      // foto na metade esquerda com corte diagonal, texto empilhado à direita
+      faixas(0.1);
+      ctx.save(); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(640, 0); ctx.lineTo(470, 1350); ctx.lineTo(0, 1350); ctx.closePath(); ctx.clip();
+      ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, 640, 1350);
+      if (op.rosto) cobrir(ctx, op.rosto, 0, 0, 640, 1350, -0.2);
+      ctx.restore();
+      ctx.strokeStyle = dest; ctx.lineWidth = 18; ctx.beginPath(); ctx.moveTo(649, -10); ctx.lineTo(479, 1360); ctx.stroke();
+      escudo(690, 70, 130); numeroBola(965, 135, 68);
+      ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      var palavras = P.titulo.split(' '), y = 560;
+      ctx.fillStyle = '#ffffff';
+      var px = 110; palavras.forEach(function (pw) { ctx.font = 'bold ' + px + 'px system-ui, sans-serif'; while (ctx.measureText(pw).width > 400 && px > 40) { px -= 4; ctx.font = 'bold ' + px + 'px system-ui, sans-serif'; } });
+      palavras.forEach(function (pw) { ctx.fillText(pw, 650, y); y += px * 1.02; });
+      ctx.fillStyle = dest; y += 30;
+      var partes = [String(op.nome || '').toUpperCase().slice(0, 28)].concat(op.pos ? [op.pos] : []);
+      partes.forEach(function (t) { fonteQueCabe(ctx, t, 'bold', 54, 26, 400); ctx.fillText(t, 650, y); y += 64; });
+      ctx.fillStyle = '#e2e8f0'; ctx.font = '36px system-ui, sans-serif'; y += 16;
+      quebrar(ctx, P.linha(op), 400).forEach(function (l) { ctx.fillText(l, 650, y); y += 44; });
+      ctx.fillStyle = 'rgba(255,255,255,0.75)'; var td = 'Liga HubLab RP' + (op.insta ? '  •  @' + op.insta : ''); fonteQueCabe(ctx, td, '', 30, 18, 400); ctx.fillText(td, 650, 1310);
+    } else {
+      faixas(0.18);
+      // rosto ou foto num círculo
+      ctx.save(); ctx.beginPath(); ctx.arc(540, 520, 330, 0, Math.PI * 2); ctx.closePath();
+      ctx.fillStyle = '#0f172a'; ctx.fill(); ctx.clip();
+      if (op.rosto) cobrir(ctx, op.rosto, 210, 190, 660, 660, -0.1);
+      ctx.restore();
+      ctx.lineWidth = 16; ctx.strokeStyle = dest; ctx.beginPath(); ctx.arc(540, 520, 330, 0, Math.PI * 2); ctx.stroke();
+      numeroBola(820, 280, 90);
+      escudo(90, 90, 170);
+      textos(540, 1000, 980); rodape();
+    }
     ctx.restore();
+  }
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath(); ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r); ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h); ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r); ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
   }
   function descreverPost(op) {
     var P = POSTS[(op || {}).tipo] || POSTS.diario;
@@ -308,7 +389,7 @@
               ESTILOS_TORCIDA: ['classica', 'listrada', 'retro', 'treino'],
               desenharUniforme: desenharUniforme, desenharBandeira: desenharBandeira, desenharCamisaTorcida: desenharCamisaTorcida,
               baixarPNG: baixarPNG, descreverUniforme: descreverUniforme, descreverBandeira: descreverBandeira, descreverTorcida: descreverTorcida,
-              contraste: contraste, claro: claro, POSTS: Object.keys(POSTS), desenharPostRP: desenharPostRP, descreverPost: descreverPost };
+              contraste: contraste, claro: claro, POSTS: Object.keys(POSTS), ESTILOS_POST: ESTILOS_POST, NOMES_ESTILO_POST: NOMES_ESTILO_POST, desenharPostRP: desenharPostRP, descreverPost: descreverPost };
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (raiz) raiz.LigaArte = api;
 })(typeof window !== 'undefined' ? window : null);

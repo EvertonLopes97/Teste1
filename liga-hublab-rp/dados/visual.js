@@ -27,6 +27,9 @@
     chuteira: Object.keys(COR_CHUTEIRA),
     cano: ['baixo', 'alto'],
     meiao: ['alto', 'baixo'],
+    estiloChuteira: ['lisa', 'bico', 'risca', 'degrade', 'sola'],
+    corChuteira2: Object.keys(COR_CHUTEIRA),
+    estiloMeiao: ['liso', 'listras', 'listrado', 'punho'],
     luva: ['nao', 'sim'],
     faixa: ['nenhuma', 'testeira'],
     porte: ['magro', 'normal', 'forte'],
@@ -146,7 +149,7 @@
   var COR_METAL = { prata: '#d1d5db', dourado: '#e0b43a', preto: '#1f1f1f', diamante: '#bfefff' };
   var NOMES = {
     pele: 'tom de pele', cabelo: 'cabelo', corCabelo: 'cor do cabelo', barba: 'barba', manga: 'manga', chuteira: 'chuteira',
-    cano: 'cano da chuteira', meiao: 'meião', luva: 'luva', faixa: 'faixa na cabeça', porte: 'porte', oculos: 'óculos esportivo', altura: 'altura (cm)',
+    cano: 'cano da chuteira', meiao: 'meião', estiloChuteira: 'desenho da chuteira', corChuteira2: 'segunda cor da chuteira', estiloMeiao: 'desenho do meião', luva: 'luva', faixa: 'faixa na cabeça', porte: 'porte', oculos: 'óculos esportivo', altura: 'altura (cm)',
     brinco: 'brinco', corBrinco: 'cor do brinco', corrente: 'corrente', munhequeira: 'munhequeira', tatuagem: 'tatuagem'
   };
 
@@ -185,6 +188,7 @@
       luva: pos === 'GOL' ? 'sim' : 'nao',
       faixa: r() < 0.08 ? 'testeira' : 'nenhuma',
       porte: sorteio(r, { magro: 1, normal: 3, forte: pos === 'ZAG' || pos === 'GOL' ? 2.5 : 1 }),
+      estiloChuteira: 'lisa', corChuteira2: 'branca', estiloMeiao: 'liso',
       oculos: 'nao', brinco: 'nenhum', corBrinco: 'prata', corrente: 'nao', munhequeira: 'nao', tatuagem: 'nao',
       altura: Math.round((pos === 'GOL' || pos === 'ZAG' ? 182 : 172) + r() * 18 - 6),
       formato: Math.floor(r() * 4), olhos: Math.floor(r() * 3), nariz: Math.floor(r() * 3), acessorios: []
@@ -220,7 +224,7 @@
 
   function cores(v) {
     return { pele: PELE[v.pele] || PELE[4], cabelo: COR_CABELO[v.corCabelo] || COR_CABELO.preto,
-             chuteira: COR_CHUTEIRA[v.chuteira] || COR_CHUTEIRA.preta };
+             chuteira: COR_CHUTEIRA[v.chuteira] || COR_CHUTEIRA.preta, chuteira2: COR_CHUTEIRA[v.corChuteira2] || COR_CHUTEIRA.branca };
   }
 
   function sombra(hex, f) { // escurece (f<1) ou clareia (f>1) uma cor
@@ -237,7 +241,8 @@
     if (v.cabelo === 'careca') p.push('careca'); else p.push('cabelo ' + v.cabelo + ' ' + v.corCabelo);
     if (v.barba !== 'nenhuma') p.push(v.barba === 'cheia' ? 'barba cheia' : v.barba === 'rala' ? 'barba rala' : v.barba);
     p.push('camisa de manga ' + v.manga);
-    p.push('chuteira ' + v.chuteira + (v.cano === 'alto' ? ' de cano alto' : ''));
+    p.push('chuteira ' + v.chuteira + (v.estiloChuteira && v.estiloChuteira !== 'lisa' ? ' com ' + ({ bico: 'bico', risca: 'risca', degrade: 'degradê', sola: 'sola' })[v.estiloChuteira] + ' ' + (v.corChuteira2 || 'branca') : '') + (v.cano === 'alto' ? ' de cano alto' : ''));
+    if (v.estiloMeiao && v.estiloMeiao !== 'liso') p.push('meião ' + ({ listras: 'com listras no topo', listrado: 'listrado', punho: 'de punho colorido' })[v.estiloMeiao]);
     if (v.meiao === 'baixo') p.push('meião baixo');
     if (v.luva === 'sim') p.push('luvas');
     if (v.faixa === 'testeira') p.push('faixa na cabeça');
