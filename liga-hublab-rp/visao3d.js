@@ -1003,7 +1003,8 @@
   };
   // acessórios no boneco: cabeça e pescoço aqui; pulso e braço em acessoriosBraco. No jogo, os "só fora de campo" somem.
   var MET = { prata: 0xd1d5db, ouro: 0xe0b43a, diamante: 0xbfefff };
-  Visao3D.prototype.acessoriosCabeca = function (cab, v, G, add, Tm) {
+  // orelha: onde fica o lóbulo no boneco (no espaço do grupo da cabeça); sem ela, a medida do boneco antigo
+  Visao3D.prototype.acessoriosCabeca = function (cab, v, G, add, Tm, orelha) {
     var T = this.T, VV = raiz.LigaVisual, lista = VV && VV.acessoriosVisiveis ? VV.acessoriosVisiveis(v, !this.vitrine) : [];
     if (!lista.length) return;
     var tem = function (id) { return lista.indexOf(id) >= 0; };
@@ -1011,12 +1012,13 @@
     var M = function (c, metal) { var k = c + '|' + (metal ? 1 : 0); return cache[k] || (cache[k] = new T.MeshStandardMaterial({ color: c, metalness: metal ? 0.85 : 0, roughness: metal ? 0.25 : 0.7 })); };
     var corT = Tm && Tm.cores ? Tm.cores.primaria : '#1d4ed8', corT2 = Tm && Tm.cores ? Tm.cores.secundaria : '#ffffff';
     [-1, 1].forEach(function (l) {
-      var x = l * 0.118, y = -0.03, z = 0.0;
-      if (tem('brincoPonto')) add(cab, G.brincoPonto, M(MET.prata, 1), x, y, z);
-      if (tem('brincoDiamante')) add(cab, G.brincoPonto, M(MET.diamante, 1), x, y, z, 1.4);
-      if (tem('brincoDuplo')) { add(cab, G.brincoPonto, M(MET.prata, 1), x, y, z); add(cab, G.brincoPonto, M(MET.prata, 1), x, y + 0.022, z - 0.004, 0.8); }
-      if (tem('brincoArgola')) add(cab, G.argola, M(MET.ouro, 1), x, y - 0.014, z).rotation.y = Math.PI / 2;
-      if (tem('brincoCruz')) { add(cab, G.cruzV, M(MET.prata, 1), x, y - 0.02, z); add(cab, G.cruzH, M(MET.prata, 1), x, y - 0.014, z).rotation.y = Math.PI / 2; }
+      var x = l * (orelha ? orelha.x : 0.118), y = orelha ? orelha.y : -0.03, z = orelha ? orelha.z : 0.0;
+      var e = orelha && orelha.esc || 1, ep = 0.65 * e; // no boneco realista a orelha é menor: brinco proporcional
+      if (tem('brincoPonto')) add(cab, G.brincoPonto, M(MET.prata, 1), x, y, z, orelha ? ep : 0);
+      if (tem('brincoDiamante')) add(cab, G.brincoPonto, M(MET.diamante, 1), x, y, z, orelha ? ep * 1.3 : 1.4);
+      if (tem('brincoDuplo')) { add(cab, G.brincoPonto, M(MET.prata, 1), x, y, z, orelha ? ep : 0); add(cab, G.brincoPonto, M(MET.prata, 1), x, y + (orelha ? 0.014 : 0.022), z - 0.004, orelha ? ep * 0.8 : 0.8); }
+      if (tem('brincoArgola')) add(cab, G.argola, M(MET.ouro, 1), x, y - (orelha ? 0.008 : 0.014), z, orelha ? 0.7 * e : 0).rotation.y = Math.PI / 2;
+      if (tem('brincoCruz')) { var ec = orelha ? 0.75 * e : 1; add(cab, G.cruzV, M(MET.prata, 1), x, y - 0.02 * ec, z, orelha ? ec : 0); add(cab, G.cruzH, M(MET.prata, 1), x, y - 0.014 * ec, z, orelha ? ec : 0).rotation.y = Math.PI / 2; }
       if (tem('brincoPena')) add(cab, G.pena, M('#b45309'), x, y - 0.035, z, 0.7, 2.2, 0.4);
     });
     if (tem('tiara')) add(cab, G.tiara, M('#111827'), 0, 0.02, 0.0).rotation.y = Math.PI / 2;
@@ -1027,7 +1029,8 @@
     if (tem('fone')) { add(cab, G.fone, M('#111827'), 0, 0.0, 0).rotation.y = Math.PI / 2; [-1, 1].forEach(function (l) { add(cab, G.concha, M('#ef4444'), l * 0.13, -0.01, 0).rotation.z = Math.PI / 2; }); }
     if (tem('oculosEsporte') || tem('oculosEscuro')) {
       var mo = tem('oculosEscuro') ? M('#0b0b12', 1) : M('#38bdf8', 1);
-      [-1, 1].forEach(function (l) { add(cab, G.lente, mo, l * 0.04, 0.012, 0.112).rotation.y = l * 0.25; }); add(cab, G.ponte, M('#111111'), 0, 0.016, 0.118);
+      var yo = orelha && typeof orelha.olhoY === 'number' ? orelha.olhoY : 0.012, xo = orelha ? 0.036 : 0.04, so = orelha ? 0.8 : 0;
+      [-1, 1].forEach(function (l) { add(cab, G.lente, mo, l * xo, yo, 0.112, so).rotation.y = l * 0.25; }); add(cab, G.ponte, M('#111111'), 0, yo + 0.004, 0.118, so);
     }
     if (tem('fitaNariz')) add(cab, G.fita, M('#f8fafc'), 0, -0.012, 0.125);
     if (tem('piercing')) add(cab, G.brincoPonto, M(MET.prata, 1), 0.06, 0.04, 0.105, 0.6);

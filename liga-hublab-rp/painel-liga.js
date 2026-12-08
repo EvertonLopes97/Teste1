@@ -2250,7 +2250,7 @@
     if (!v.acessorios && V.normalizarVisual) atual.acessorios = V.normalizarVisual(v, 'x').acessorios;
     function mudou() { grades.forEach(function (g) { g.redesenhar(); }); if (aoMudar) aoMudar(); }
     // cada opção aparece no próprio boneco 3D do jogo (o desenho 2D fica só enquanto o 3D carrega, ou se o aparelho não tiver 3D)
-    var L3 = window.LigaVitrine3D, ENQUADRA = { cabelo: 'cabelo' }, GIRO = { cabelo: 0.6, nariz: 0.45 };
+    var L3 = window.LigaVitrine3D, ENQUADRA = { cabelo: 'cabelo' }, GIRO = { cabelo: 0.6, nariz: 0.45, queixo: 0.5, macas: 0.45, orelhas: 1.25, marca: 0.25 };
     if (L3 && L3.limparFila) L3.limparFila();
     function rostoCom(k, val) { return function (ctx, w, hh, id) {
       var o = {}; o[k] = val ? val(id) : id; var c = cores(), vis = V.normalizarVisual(Object.assign({}, atual, o, { acessorios: [] }), 'x');
@@ -2287,7 +2287,15 @@
       h('h4', {}, 'Formato do rosto'), grade('formato', idx(V.FORMATOS_ROSTO), nomesDe(V.FORMATOS_ROSTO), 'Formato do rosto', num),
       h('h4', {}, 'Olhos'), grade('olhos', idx(V.NOMES_OLHOS), nomesDe(V.NOMES_OLHOS), 'Olhos', num),
       h('h4', {}, 'Nariz'), grade('nariz', idx(V.NOMES_NARIZ), nomesDe(V.NOMES_NARIZ), 'Nariz', num),
-      h('h4', {}, 'Barba'), grade('barba', V.OPCOES.barba, V.NOMES_BARBA, 'Barba'));
+      h('h4', {}, 'Barba'), grade('barba', V.OPCOES.barba, V.NOMES_BARBA, 'Barba'),
+      h('h4', {}, 'Cor da barba'), bolinhasCor('corBarba', (function () { var m = {}; (V.OPCOES.corBarba || []).forEach(function (id) { m[id] = id === 'cabelo' ? (V.COR_CABELO[atual.corCabelo] || '#3b2a1e') : V.COR_CABELO[id]; }); return m; })(), V.NOMES_COR_BARBA || {}));
+    // detalhes do rosto (cada um muda o próprio boneco 3D)
+    var gDetalhes = h('div', {});
+    if (V.DETALHES_ROSTO) Object.keys(V.DETALHES_ROSTO).forEach(function (k) {
+      if (atual[k] === undefined) atual[k] = 0;
+      gDetalhes.appendChild(h('h4', {}, V.NOMES_DETALHE[k]));
+      gDetalhes.appendChild(grade(k, idx(V.DETALHES_ROSTO[k]), nomesDe(V.DETALHES_ROSTO[k]), V.NOMES_DETALHE[k], num));
+    });
     var gCabelo = h('div', {},
       grade('cabelo', V.OPCOES.cabelo, V.NOMES_CABELO, 'Cabelo', null, 80),
       h('h4', {}, 'Cor do cabelo'), bolinhasCor('corCabelo', V.COR_CABELO, V.NOMES_COR_CABELO));
@@ -2328,7 +2336,7 @@
       sels[k] = el; el.addEventListener('change', function () { atual[k] = k === 'altura' ? +el.value : el.value; if (aoMudar) aoMudar(); });
       linhaCorpo.appendChild(campo(V.NOMES[k] || k, el));
     });
-    [['Rosto', gRosto, true], ['Cabelo', gCabelo, true], ['Acessórios', gAcess, false], ['Corpo e uniforme', linhaCorpo, false]].forEach(function (g) {
+    [['Rosto', gRosto, true], ['Detalhes do rosto', gDetalhes, false], ['Cabelo', gCabelo, true], ['Acessórios', gAcess, false], ['Corpo e uniforme', linhaCorpo, false]].forEach(function (g) {
       box.appendChild(h('details', { class: 'grupo-visual', open: g[2] }, h('summary', {}, g[0]), g[1]));
     });
     return { el: box, valor: function () { return Object.assign({}, atual, { acessorios: atual.acessorios.slice() }); }, redesenhar: mudou };

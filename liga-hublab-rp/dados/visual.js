@@ -23,6 +23,7 @@
     cabelo: ['careca', 'raspado', 'curto', 'degrade', 'social', 'franja', 'espetado', 'topete', 'undercut', 'black', 'cacheado', 'trancas', 'dreads', 'moicano', 'longo', 'rabo', 'coque'],
     corCabelo: Object.keys(COR_CABELO),
     barba: ['nenhuma', 'rala', 'bigode', 'cavanhaque', 'cheia'],
+    corBarba: ['cabelo', 'preto', 'castanho', 'ruivo', 'loiro', 'grisalho'],
     manga: ['curta', 'longa'],
     chuteira: Object.keys(COR_CHUTEIRA),
     cano: ['baixo', 'alto'],
@@ -65,6 +66,17 @@
   var FORMATOS_ROSTO = ['Oval', 'Redondo', 'Fino', 'Largo', 'Comprido', 'Quadrado'];
   var NOMES_OLHOS = ['Abertos', 'Puxados', 'Sérios', 'Grandes'];
   var NOMES_NARIZ = ['Fino', 'Médio', 'Largo', 'Pontudo'];
+  // detalhes do rosto que mexem no próprio boneco 3D (cada um muda o desenho de verdade)
+  var DETALHES_ROSTO = {
+    queixo: ['Normal', 'Fino', 'Largo', 'Pra frente', 'Com furinho'],
+    macas: ['Normais', 'Altas', 'Fundas'],
+    boca: ['Média', 'Fina', 'Carnuda', 'Larga'],
+    orelhas: ['Normais', 'Pequenas', 'Grandes', 'De abano'],
+    sobrancelha: ['Média', 'Grossa', 'Fina', 'Arqueada'],
+    marca: ['Nenhuma', 'Sardas', 'Pinta', 'Cicatriz', 'Olheiras']
+  };
+  var NOMES_DETALHE = { queixo: 'Queixo', macas: 'Maçãs do rosto', boca: 'Boca', orelhas: 'Orelhas', sobrancelha: 'Sobrancelha', marca: 'Marca no rosto' };
+  var NOMES_COR_BARBA = { cabelo: 'Combina com o cabelo', preto: 'Preta', castanho: 'Castanha', ruivo: 'Ruiva', loiro: 'Loira', grisalho: 'Grisalha' };
   var NOMES_BARBA = { nenhuma: 'Sem barba', rala: 'Rala', bigode: 'Bigode', cavanhaque: 'Cavanhaque', cheia: 'Cheia' };
   var NOMES_COR_CABELO = { preto: 'Preto', castanho: 'Castanho', loiro: 'Loiro', ruivo: 'Ruivo', grisalho: 'Grisalho', platinado: 'Platinado',
     azul: 'Azul', verde: 'Verde', rosa: 'Rosa', vermelho: 'Vermelho' };
@@ -148,7 +160,8 @@
   function vagaDe(i) { return i < VAGAS.gratis ? 'gratis' : 'paga'; }
   var COR_METAL = { prata: '#d1d5db', dourado: '#e0b43a', preto: '#1f1f1f', diamante: '#bfefff' };
   var NOMES = {
-    pele: 'tom de pele', cabelo: 'cabelo', corCabelo: 'cor do cabelo', barba: 'barba', manga: 'manga', chuteira: 'chuteira',
+    pele: 'tom de pele', cabelo: 'cabelo', corCabelo: 'cor do cabelo', barba: 'barba', corBarba: 'cor da barba', manga: 'manga', chuteira: 'chuteira',
+    queixo: 'queixo', macas: 'maçãs do rosto', boca: 'boca', orelhas: 'orelhas', sobrancelha: 'sobrancelha', marca: 'marca no rosto',
     cano: 'cano da chuteira', meiao: 'meião', estiloChuteira: 'desenho da chuteira', corChuteira2: 'segunda cor da chuteira', estiloMeiao: 'desenho do meião', luva: 'luva', faixa: 'faixa na cabeça', porte: 'porte', oculos: 'óculos esportivo', altura: 'altura (cm)',
     brinco: 'brinco', corBrinco: 'cor do brinco', corrente: 'corrente', munhequeira: 'munhequeira', tatuagem: 'tatuagem'
   };
@@ -191,7 +204,10 @@
       estiloChuteira: 'lisa', corChuteira2: 'branca', estiloMeiao: 'liso',
       oculos: 'nao', brinco: 'nenhum', corBrinco: 'prata', corrente: 'nao', munhequeira: 'nao', tatuagem: 'nao',
       altura: Math.round((pos === 'GOL' || pos === 'ZAG' ? 182 : 172) + r() * 18 - 6),
-      formato: Math.floor(r() * 4), olhos: Math.floor(r() * 3), nariz: Math.floor(r() * 3), acessorios: []
+      formato: Math.floor(r() * 4), olhos: Math.floor(r() * 3), nariz: Math.floor(r() * 3), acessorios: [],
+      // sorteados por último: quem já existia mantém o resto igual
+      queixo: Math.floor(r() * 5), macas: Math.floor(r() * 3), boca: Math.floor(r() * 4), orelhas: r() < 0.7 ? 0 : 1 + Math.floor(r() * 3),
+      sobrancelha: Math.floor(r() * 4), marca: r() < 0.65 ? 0 : 1 + Math.floor(r() * 4), corBarba: 'cabelo'
     };
   }
 
@@ -211,7 +227,7 @@
     Object.keys(base).forEach(function (k) {
       var val = v[k];
       if (k === 'altura') { var a = parseInt(val, 10); r[k] = a >= 150 && a <= 210 ? a : base[k]; return; }
-      if (k === 'formato' || k === 'olhos' || k === 'nariz') { var n = parseInt(val, 10), max = k === 'formato' ? FORMATOS_ROSTO.length - 1 : 3; r[k] = n >= 0 && n <= max ? n : base[k]; return; }
+      if (k === 'formato' || k === 'olhos' || k === 'nariz' || DETALHES_ROSTO[k]) { var n = parseInt(val, 10), max = k === 'formato' ? FORMATOS_ROSTO.length - 1 : DETALHES_ROSTO[k] ? DETALHES_ROSTO[k].length - 1 : 3; r[k] = n >= 0 && n <= max ? n : base[k]; return; }
       if (k === 'acessorios') { r[k] = val === undefined || val === null ? null : limparAcessorios(val); return; }
       if (k === 'luva' && pos === 'GOL') { r[k] = 'sim'; return; }
       val = val === undefined || val === null ? '' : String(val).toLowerCase().trim();
@@ -223,7 +239,17 @@
   }
 
   function cores(v) {
-    return { pele: PELE[v.pele] || PELE[4], cabelo: COR_CABELO[v.corCabelo] || COR_CABELO.preto,
+    var cab = COR_CABELO[v.corCabelo] || COR_CABELO.preto;
+    var barba = v.corBarba && v.corBarba !== 'cabelo' && COR_CABELO[v.corBarba] ? COR_CABELO[v.corBarba] : cab;
+    // fio de barba clara some na pele: escurece um pouco pra aparecer
+    var n = parseInt(barba.slice(1), 16), lum = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+    var sat = Math.max((n >> 16) & 255, (n >> 8) & 255, n & 255) - Math.min((n >> 16) & 255, (n >> 8) & 255, n & 255);
+    if (lum > 0.4 && sat < 40) barba = sombra(barba, 0.75);
+    else if (lum > 0.4) { // escurece puxando pro dourado/acobreado, sem ficar esverdeado
+      var hx = function (x) { x = Math.round(Math.max(0, Math.min(255, x))).toString(16); return x.length < 2 ? '0' + x : x; };
+      barba = '#' + hx(((n >> 16) & 255) * 0.7) + hx(((n >> 8) & 255) * 0.55) + hx((n & 255) * 0.4);
+    }
+    return { pele: PELE[v.pele] || PELE[4], cabelo: cab, barba: barba,
              chuteira: COR_CHUTEIRA[v.chuteira] || COR_CHUTEIRA.preta, chuteira2: COR_CHUTEIRA[v.corChuteira2] || COR_CHUTEIRA.branca };
   }
 
@@ -473,5 +499,5 @@
            descrever: descrever, desenharRosto: desenharRosto, rngDe: rngDe, LOJA: LOJA, MOLDURAS: MOLDURAS,
            ACESSORIOS: ACESSORIOS, ACESSORIO: ACESSORIO, VAGAS: VAGAS, limparAcessorios: limparAcessorios, acessoriosVisiveis: acessoriosVisiveis, vagaDe: vagaDe,
            miniaturaAcessorio: miniaturaAcessorio, NOMES_CABELO: NOMES_CABELO, FORMATOS_ROSTO: FORMATOS_ROSTO, NOMES_OLHOS: NOMES_OLHOS, NOMES_NARIZ: NOMES_NARIZ,
-           NOMES_BARBA: NOMES_BARBA, NOMES_COR_CABELO: NOMES_COR_CABELO };
+           NOMES_BARBA: NOMES_BARBA, NOMES_COR_CABELO: NOMES_COR_CABELO, DETALHES_ROSTO: DETALHES_ROSTO, NOMES_DETALHE: NOMES_DETALHE, NOMES_COR_BARBA: NOMES_COR_BARBA };
 });
