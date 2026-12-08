@@ -113,7 +113,8 @@
     if (!E || !E.r) { if (!iniciar(W, H)) return null; }
     var T = E.T;
     try {
-      var chave = [d.jogador && (d.jogador.id || d.jogador.nome), d.time && d.time.sigla, d.reporter].join('|');
+      var ES = raiz.LigaEscudo, sg = d.time && d.time.sigla, temUni = !!(ES && ES.imagemDoTime && sg && ['uniforme', 'uniformeCostas', 'uniformeCalcao', 'uniformeMeiao', 'uniformeChuteira'].some(function (k) { return ES.imagemDoTime(sg, k); }));
+      var chave = [d.jogador && (d.jogador.id || d.jogador.nome), sg, d.reporter, temUni].join('|'); // a imagem do uniforme pode chegar depois: aí monta de novo
       if (chave !== E.chave) { montarPessoas(d); E.chave = chave; }
       var chP = JSON.stringify((d.patrocinios || []).map(function (p) { return p.placa || p.nome; }));
       if (chP !== E.chavePainel && raiz.LigaCenaEntrevista && raiz.LigaCenaEntrevista.painel) {

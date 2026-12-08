@@ -154,7 +154,9 @@
     J.g.rotation.y = pedido.giro || 0;
     mini.cena.add(J.g); J.g.updateMatrixWorld(true);
     var alvo = new T.Vector3();
-    if (pedido.enquadra === 'corpo' || !J.cabeca) { alvo.set(0, 0.95, 0); mini.cam.position.set(0, 1.05, 4.6); }
+    if (pedido.enquadra === 'pe') { alvo.set(0, 0.07, 0.02); mini.cam.position.set(0.55, 0.28, 0.75); }
+    else if (pedido.enquadra === 'meiao') { alvo.set(0, 0.28, 0); mini.cam.position.set(0.5, 0.38, 1.25); }
+    else if (pedido.enquadra === 'corpo' || !J.cabeca) { alvo.set(0, 0.95, 0); mini.cam.position.set(0, 1.05, 4.6); }
     else { J.cabeca.getWorldPosition(alvo); alvo.y += 0.03; mini.cam.position.set(alvo.x, alvo.y + 0.02, alvo.z + (pedido.enquadra === 'cabelo' ? 0.95 : 0.78)); }
     mini.cam.lookAt(alvo); mini.r.render(mini.cena, mini.cam);
     mini.cena.remove(J.g);
@@ -175,7 +177,7 @@
       ocupado = false; (raiz.requestIdleCallback || function (f) { setTimeout(f, 16); })(proximo);
     });
   }
-  // dados: { jogador: { visual, pos }, time: { cores, uniforme, sigla }, foto }; enquadra: 'rosto' | 'cabelo' | 'corpo'
+  // dados: { jogador: { visual, pos }, time: { cores, uniforme, sigla }, foto }; enquadra: 'rosto' | 'cabelo' | 'corpo' | 'pe' | 'meiao'
   function miniatura(dados, enquadra, giro) {
     var chave = JSON.stringify([dados.jogador && dados.jogador.visual, dados.time && dados.time.cores, dados.time && dados.time.uniforme, !!dados.foto, enquadra, giro || 0]);
     if (cacheMini[chave]) return Promise.resolve(cacheMini[chave]);

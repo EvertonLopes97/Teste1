@@ -17,7 +17,14 @@
                      platinado: '#efe9d8', azul: '#2a6fd6', verde: '#2e9e55', rosa: '#e0559a', vermelho: '#c21f2a' };
   var COR_CHUTEIRA = { preta: '#121212', branca: '#f2f2f2', laranja: '#ff7a00', rosa: '#ff4fa3', azul: '#1e88ff',
                        verde: '#19c25a', dourada: '#d4a017', vermelha: '#e11d2e', amarela: '#ffd400', roxa: '#8b5cf6' };
+  var NOMES_COR_CHUTEIRA = { preta: 'Preta', branca: 'Branca', laranja: 'Laranja', rosa: 'Rosa', azul: 'Azul', verde: 'Verde', dourada: 'Dourada', vermelha: 'Vermelha', amarela: 'Amarela', roxa: 'Roxa' };
 
+  // desenhos de chuteira e de meião (sem marca de fábrica: só cor, faixa e textura)
+  var NOMES_EST_CHUT = { lisa: 'Lisa', bico: 'Bico de outra cor', risca: 'Risca do lado', degrade: 'Degradê', sola: 'Sola colorida', faixas: 'Duas faixas',
+    calcanhar: 'Calcanhar colorido', colarinho: 'Colarinho', raio: 'Raio', pontilhada: 'Pontilhada', camuflada: 'Camuflada', dentro: 'Lado de dentro',
+    quadriculada: 'Quadriculada', chama: 'Chama', cadarco: 'Cadarço colorido', travas: 'Sola e calcanhar', marmore: 'Mármore', listrada: 'Listrada', time: 'Cores do time' };
+  var NOMES_EST_MEIAO = { liso: 'Liso', listras: 'Duas listras no topo', listrado: 'Listrado', punho: 'Punho colorido', faixa: 'Faixa larga', pontilhado: 'Pontilhado',
+    metade: 'Metade de cima', losango: 'Losangos' };
   var OPCOES = {
     pele: ['1', '2', '3', '4', '5', '6', '7'],
     cabelo: ['careca', 'raspado', 'curto', 'degrade', 'social', 'franja', 'espetado', 'topete', 'undercut', 'black', 'cacheado', 'trancas', 'dreads', 'moicano', 'longo', 'rabo', 'coque'],
@@ -28,9 +35,9 @@
     chuteira: Object.keys(COR_CHUTEIRA),
     cano: ['baixo', 'alto'],
     meiao: ['alto', 'baixo'],
-    estiloChuteira: ['lisa', 'bico', 'risca', 'degrade', 'sola'],
+    estiloChuteira: ['lisa', 'bico', 'risca', 'degrade', 'sola', 'faixas', 'calcanhar', 'colarinho', 'raio', 'pontilhada', 'camuflada', 'dentro', 'quadriculada', 'chama', 'cadarco', 'travas', 'marmore', 'listrada', 'time'],
     corChuteira2: Object.keys(COR_CHUTEIRA),
-    estiloMeiao: ['liso', 'listras', 'listrado', 'punho'],
+    estiloMeiao: ['liso', 'listras', 'listrado', 'punho', 'faixa', 'pontilhado', 'metade', 'losango'],
     luva: ['nao', 'sim'],
     faixa: ['nenhuma', 'testeira'],
     porte: ['magro', 'normal', 'forte'],
@@ -267,8 +274,9 @@
     if (v.cabelo === 'careca') p.push('careca'); else p.push('cabelo ' + v.cabelo + ' ' + v.corCabelo);
     if (v.barba !== 'nenhuma') p.push(v.barba === 'cheia' ? 'barba cheia' : v.barba === 'rala' ? 'barba rala' : v.barba);
     p.push('camisa de manga ' + v.manga);
-    p.push('chuteira ' + v.chuteira + (v.estiloChuteira && v.estiloChuteira !== 'lisa' ? ' com ' + ({ bico: 'bico', risca: 'risca', degrade: 'degradê', sola: 'sola' })[v.estiloChuteira] + ' ' + (v.corChuteira2 || 'branca') : '') + (v.cano === 'alto' ? ' de cano alto' : ''));
-    if (v.estiloMeiao && v.estiloMeiao !== 'liso') p.push('meião ' + ({ listras: 'com listras no topo', listrado: 'listrado', punho: 'de punho colorido' })[v.estiloMeiao]);
+    p.push(v.estiloChuteira === 'time' ? 'chuteira nas cores do time' + (v.cano === 'alto' ? ' de cano alto' : '') :
+      'chuteira ' + v.chuteira + (v.estiloChuteira && v.estiloChuteira !== 'lisa' ? ', desenho ' + (NOMES_EST_CHUT[v.estiloChuteira] || v.estiloChuteira).toLowerCase() + ' em ' + (v.corChuteira2 || 'branca') : '') + (v.cano === 'alto' ? ' de cano alto' : ''));
+    if (v.estiloMeiao && v.estiloMeiao !== 'liso') p.push('meião ' + (NOMES_EST_MEIAO[v.estiloMeiao] || v.estiloMeiao).toLowerCase());
     if (v.meiao === 'baixo') p.push('meião baixo');
     if (v.luva === 'sim') p.push('luvas');
     if (v.faixa === 'testeira') p.push('faixa na cabeça');
@@ -499,5 +507,6 @@
            descrever: descrever, desenharRosto: desenharRosto, rngDe: rngDe, LOJA: LOJA, MOLDURAS: MOLDURAS,
            ACESSORIOS: ACESSORIOS, ACESSORIO: ACESSORIO, VAGAS: VAGAS, limparAcessorios: limparAcessorios, acessoriosVisiveis: acessoriosVisiveis, vagaDe: vagaDe,
            miniaturaAcessorio: miniaturaAcessorio, NOMES_CABELO: NOMES_CABELO, FORMATOS_ROSTO: FORMATOS_ROSTO, NOMES_OLHOS: NOMES_OLHOS, NOMES_NARIZ: NOMES_NARIZ,
-           NOMES_BARBA: NOMES_BARBA, NOMES_COR_CABELO: NOMES_COR_CABELO, DETALHES_ROSTO: DETALHES_ROSTO, NOMES_DETALHE: NOMES_DETALHE, NOMES_COR_BARBA: NOMES_COR_BARBA };
+           NOMES_BARBA: NOMES_BARBA, NOMES_COR_CABELO: NOMES_COR_CABELO, DETALHES_ROSTO: DETALHES_ROSTO, NOMES_DETALHE: NOMES_DETALHE, NOMES_COR_BARBA: NOMES_COR_BARBA,
+           NOMES_EST_CHUT: NOMES_EST_CHUT, NOMES_EST_MEIAO: NOMES_EST_MEIAO, COR_CHUTEIRA: COR_CHUTEIRA, NOMES_COR_CHUTEIRA: NOMES_COR_CHUTEIRA };
 });

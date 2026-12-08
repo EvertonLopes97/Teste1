@@ -247,12 +247,31 @@
              formacao: c.formacao, jogadores: jogs, titulares: c.titulares.slice(), slotsFixos: !!c.slotsFixos, estadio: est,
              mentalidade: c.tatica.mentalidade, pressao: c.tatica.pressao, estiloPasse: c.tatica.estiloPasse, linha: c.tatica.linha, finalizacao: c.tatica.finalizacao || 'normal' };
   }
+  // foto do time pro jogo: só o que mexe no resultado (o boneco, a foto e as estatísticas voltam do elenco na hora de ver)
+  var CAMPOS_FOTO = ['id', 'nome', 'pos', 'numero', 'idade', 'criado', 'atributos', 'posicoes', 'estilo', 'habilidades', 'com'];
+  function fotoTime(t) {
+    if (!t) return t;
+    var r = {}; for (var k in t) if (k !== 'jogadores') r[k] = clone(t[k]);
+    r.jogadores = (t.jogadores || []).map(function (j) { var x = {}; CAMPOS_FOTO.forEach(function (k) { if (j[k] !== undefined) x[k] = clone(j[k]); }); return x; });
+    return r;
+  }
+  function fotoPartida(o) { var r = clone(o); delete r.comandos; r.casa = fotoTime(o.casa); r.fora = fotoTime(o.fora); return r; }
+  // devolve o boneco (visual), a foto e o @ de cada jogador da foto guardada, pelo elenco de agora (não mexe no resultado)
+  function vestirFoto(liga, t, sigla) {
+    var c = liga.clubes[sigla]; if (!t || !c) return t;
+    var porId = {}; c.elenco.forEach(function (j) { porId[j.id] = j; });
+    t.jogadores.forEach(function (j) { var a = porId[j.id]; if (!a) return; ['visual', 'img', 'alt', 'insta'].forEach(function (k) { if (j[k] === undefined && a[k] !== undefined) j[k] = clone(a[k]); }); });
+    if (c.uniforme) t.uniforme = clone(c.uniforme);
+    return t;
+  }
   function opcoesPartida(liga, jogo) {
     var cfg = liga.config;
-    // jogo que já começou: os times ficam congelados como estavam no apito (congelarAoVivo), pra todo mundo ver o mesmo
-    // jogo e o placar oficial bater com o que passou na tela, mesmo se alguém mexer no elenco durante a partida
+    // jogo que já começou ou já acabou: os times ficam como estavam no apito (congelarAoVivo ou no fim do jogo), pra todo
+    // mundo ver o mesmo jogo e a reprise bater com o placar oficial, mesmo depois do cansaço, das lesões e dos treinos
     if (jogo.op && jogo.op.casa && jogo.op.fora) {
-      var o = clone(jogo.op); o.comandos = clone(jogo.comandos || []); return o;
+      var o = clone(jogo.op); o.comandos = clone(jogo.comandos || []);
+      vestirFoto(liga, o.casa, jogo.casa); vestirFoto(liga, o.fora, jogo.fora);
+      return o;
     }
     return { casa: timeParaPartida(liga, jogo.casa, jogo), fora: timeParaPartida(liga, jogo.fora, jogo), semente: jogo.semente,
              jogadoresPorTime: cfg.jogadoresPorTime, duracaoSeg: cfg.duracaoSeg, comandos: jogo.comandos || [] };
@@ -261,7 +280,7 @@
   function congelarJogo(liga, jogo, agoraMs) {
     if (!jogo || jogo.placar || jogo.op || !jogo.inicio || (liga.config && liga.config.livre)) return false;
     if ((agoraMs || Date.now()) < Date.parse(jogo.inicio)) return false;
-    var o = opcoesPartida(liga, jogo); delete o.comandos; jogo.op = o; return true;
+    jogo.op = fotoPartida(opcoesPartida(liga, jogo)); return true;
   }
   function congelarAoVivo(liga, agoraMs) {
     var t = agoraMs || Date.now(), n = 0;
@@ -1424,11 +1443,20 @@
     });
     return n;
   }
+  // a liga de treino mora no aparelho (espaço curto): guarda a foto dos 80 jogos mais recentes; a oficial guarda todos
+  function limitarFotos(liga) {
+    if (!(liga.config && liga.config.livre)) return;
+    var feitos = liga.jogos.concat(jogosTorneios(liga), liga.amistosos || []).filter(function (j) { return j.op && j.placar; })
+      .sort(function (a, b) { return Date.parse(b.inicio || 0) - Date.parse(a.inicio || 0); });
+    feitos.slice(80).forEach(function (j) { delete j.op; });
+  }
   function simularJogo(liga, jogoId, agoraMs) {
     var jogo = acharJogo(liga, jogoId);
     if (!jogo || jogo.placar) return erro('Esse jogo não existe ou já foi jogado.');
     if (jogo.inicio && !liga.config.livre && (agoraMs || Date.now()) < fimPrevisto(liga, jogo))
       return erro('Esse jogo é ' + horaLocal(jogo.inicio, liga.config.fuso) + ' e acontece no horário, sem pular. O placar entra quando ele terminar.');
+    // guarda os times do jeito que entraram: a reprise refaz exatamente esse jogo, lance por lance
+    if (!jogo.op) { jogo.op = fotoPartida(opcoesPartida(liga, jogo)); limitarFotos(liga); }
     var partida = Sim.simularCompleta(opcoesPartida(liga, jogo)), r = partida.resumo(), esc = null;
     try { esc = partida.info().times.map(function (T) { return T.escalacao.map(function (j) { return j.id; }); }); } catch (e) { esc = null; }
     var rel = registrarResultado(liga, jogoId, r, esc);

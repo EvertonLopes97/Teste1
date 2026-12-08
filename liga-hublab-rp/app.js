@@ -72,7 +72,8 @@
     var Tm = app.info && app.info.times && app.info.times[ev.time]; if (!Tm) return { time: ev.time };
     var todos = [].concat(Tm.escalacao || [], Tm.reservas || [], Tm.saíram || []);
     function num(nome) { for (var i = 0; i < todos.length; i++) if (todos[i] && todos[i].nome === nome) return todos[i].numero; return ''; }
-    return { time: ev.time, sai: num(ev.nome), entra: num(ev.outro) };
+    var jEntra = null; for (var i = 0; i < todos.length; i++) if (todos[i] && todos[i].nome === ev.outro) { jEntra = todos[i]; break; }
+    return { time: ev.time, sai: num(ev.nome), entra: num(ev.outro), jEntra: jEntra };
   }
   function patroFaixa(nome) { var c = patroConfig().filter(function (x) { return x.nome === nome; })[0]; return c && c.faixa ? c.faixa : nome; }
   function patrocinios() { return window.LIGA_PATROCINIOS && window.LIGA_PATROCINIOS.length ? window.LIGA_PATROCINIOS : ['Seu anúncio aqui', 'Patrocinador oficial', 'HubLab Agency']; }
@@ -755,7 +756,8 @@
     var nome = j.oficial === false ? 'Amistoso marcado' : 'Jogo da liga' + (j.rodada ? ', rodada ' + j.rodada : '');
     if (!primeira) setStatus('status-vivo', 'Um treinador mudou o time: o jogo foi atualizado (igual pra todo mundo).', 'ok');
     else if (trava) setStatus('status-vivo', nome + ', ' + quando + '. Ao vivo de verdade, igual pra todo mundo: passa no horário, sem acelerar e sem pular.', 'ok');
-    else if (j.placar) setStatus('status-vivo', 'Reprise: ' + j.casa + ' ' + j.placar[0] + ' x ' + j.placar[1] + ' ' + j.fora + '. Na reprise pode acelerar e pular.', 'ok');
+    else if (j.placar && j.semFoto) setStatus('status-vivo', 'Placar oficial: ' + j.casa + ' ' + j.placar[0] + ' x ' + j.placar[1] + ' ' + j.fora + '. Esse jogo foi antes do servidor guardar os times do apito, então a reprise pode sair diferente. Os jogos de agora em diante repetem igualzinho.', 'erro');
+    else if (j.placar) setStatus('status-vivo', 'Reprise: ' + j.casa + ' ' + j.placar[0] + ' x ' + j.placar[1] + ' ' + j.fora + '. É o mesmo jogo que aconteceu, lance por lance. Na reprise pode acelerar e pular.', 'ok');
     else setStatus('status-vivo', 'Reprise do jogo. Na reprise pode acelerar e pular.', 'ok');
     perfilNoJogoDaLiga(null, { casa: j.casa, fora: j.fora }, o.meus);
   }

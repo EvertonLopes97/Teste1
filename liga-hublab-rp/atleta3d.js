@@ -14,6 +14,176 @@
  */
 (function (raiz) {
   'use strict';
+  // ---------- uniforme que o dono sobe: separa as peças da imagem (camisa, calção, meião, chuteira) ----------
+  // Trabalha só em números (pixels RGBA), então dá pra testar fora do navegador.
+  var UF = (function () {
+    // tira o fundo: pinta de transparente o que encosta na borda e tem a cor do fundo (a camisa branca num fundo branco fica,
+    // porque o fundo só "entra" pela borda, não vaza pra dentro da peça)
+    function recortar(px, w, h) {
+      var cant = [[0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1]], fr = 0, fg = 0, fb = 0, fa = 0;
+      cant.forEach(function (q) { var i = (q[1] * w + q[0]) * 4; fr += px[i]; fg += px[i + 1]; fb += px[i + 2]; fa += px[i + 3]; });
+      fr /= 4; fg /= 4; fb /= 4; fa /= 4;
+      if (fa > 200) {
+        var vis = new Uint8Array(w * h), fila = new Int32Array(w * h), ini = 0, fim = 0;
+        var fundo = function (k) { var i = k * 4; return px[i + 3] < 40 || Math.abs(px[i] - fr) + Math.abs(px[i + 1] - fg) + Math.abs(px[i + 2] - fb) < 60; };
+        var por = function (k) { if (!vis[k] && fundo(k)) { vis[k] = 1; fila[fim++] = k; } };
+        for (var x = 0; x < w; x++) { por(x); por((h - 1) * w + x); }
+        for (var y = 0; y < h; y++) { por(y * w); por(y * w + w - 1); }
+        while (ini < fim) {
+          var k = fila[ini++], kx = k % w; px[k * 4 + 3] = 0;
+          if (kx > 0) por(k - 1); if (kx < w - 1) por(k + 1); if (k >= w) por(k - w); if (k < w * (h - 1)) por(k + w);
+        }
+      }
+    }
+    // dentro da caixa de uma peça, o que o recorte tirou de ponta a ponta (listra clara, faixa clara) volta a ser peça;
+    // o que só encosta numa beirada (a gola, o vão das mangas) fica de fora
+    function restaurar(px, orig, w, cx) {
+      var x, y, k, n;
+      var cheio = [], pe = -1, pd = -1;
+      for (x = cx.x; x < cx.x + cx.w; x++) { n = 0; for (y = cx.y; y < cx.y + cx.h; y++) if (px[(y * w + x) * 4 + 3] < 60) n++;
+        cheio.push(n); if (n < cx.h) { if (pe < 0) pe = x; pd = x; } }
+      for (x = pe + 1; pe >= 0 && x < pd; x++) { n = cheio[x - cx.x];
+        if (n >= cx.h * 0.85) for (y = cx.y; y < cx.y + cx.h; y++) { k = (y * w + x) * 4 + 3; px[k] = orig[k]; } }
+      for (y = cx.y; y < cx.y + cx.h; y++) { // buraco no meio da linha, estreito: listra fina clara
+        var dentro = false, ini = -1;
+        for (x = cx.x; x < cx.x + cx.w; x++) { var op = px[(y * w + x) * 4 + 3] >= 60;
+          if (op) { if (dentro && ini >= 0 && x - ini < cx.w * 0.12) for (var q = ini; q < x; q++) { k = (y * w + q) * 4 + 3; px[k] = orig[k]; } dentro = true; ini = -1; }
+          else if (dentro && ini < 0) ini = x; } }
+    }
+    // pedaços separados da imagem (cada peça desenhada solta vira um pedaço)
+    function pedacos(px, w, h) {
+      var passo = Math.max(1, Math.round(Math.max(w, h) / 220)), gw = Math.ceil(w / passo), gh = Math.ceil(h / passo);
+      var m = new Uint8Array(gw * gh), lab = new Int32Array(gw * gh), lista = [];
+      for (var gy = 0; gy < gh; gy++) for (var gx = 0; gx < gw; gx++) { var x = Math.min(w - 1, gx * passo), y = Math.min(h - 1, gy * passo); m[gy * gw + gx] = px[(y * w + x) * 4 + 3] > 60 ? 1 : 0; }
+      var fila = new Int32Array(gw * gh);
+      for (var s0 = 0; s0 < gw * gh; s0++) {
+        if (!m[s0] || lab[s0]) continue;
+        var id = lista.length + 1, ini = 0, fim = 0, x0 = gw, y0 = gh, x1 = -1, y1 = -1, n = 0; lab[s0] = id; fila[fim++] = s0;
+        while (ini < fim) {
+          var k = fila[ini++], kx = k % gw, ky = (k - kx) / gw; n++;
+          if (kx < x0) x0 = kx; if (kx > x1) x1 = kx; if (ky < y0) y0 = ky; if (ky > y1) y1 = ky;
+          [kx > 0 ? k - 1 : -1, kx < gw - 1 ? k + 1 : -1, ky > 0 ? k - gw : -1, ky < gh - 1 ? k + gw : -1].forEach(function (v) { if (v >= 0 && m[v] && !lab[v]) { lab[v] = id; fila[fim++] = v; } });
+        }
+        lista.push({ x: x0 * passo, y: y0 * passo, w: Math.min(w, (x1 + 1) * passo) - x0 * passo, h: Math.min(h, (y1 + 1) * passo) - y0 * passo, area: n * passo * passo });
+      }
+      // listras claras num fundo claro somem no recorte e quebram a camisa em tiras: junta as tiras finas com as vizinhas
+      var fina = function (c) { return c.h > c.w * 3; }, juntou = true;
+      while (juntou) {
+        juntou = false;
+        for (var i = 0; i < lista.length && !juntou; i++) for (var j = 0; j < lista.length && !juntou; j++) {
+          var a = lista[i], b = lista[j]; if (i === j || !fina(a)) continue;
+          var sob = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y), vao = Math.max(a.x, b.x) - Math.min(a.x + a.w, b.x + b.w);
+          if (sob >= Math.min(a.h, b.h) * 0.6 && vao <= a.w * 1.2 + passo) {
+            var x0 = Math.min(a.x, b.x), y0 = Math.min(a.y, b.y);
+            b.w = Math.max(a.x + a.w, b.x + b.w) - x0; b.h = Math.max(a.y + a.h, b.y + b.h) - y0; b.x = x0; b.y = y0; b.area += a.area;
+            lista.splice(i, 1); juntou = true;
+          }
+        }
+      }
+      var maior = lista.reduce(function (a, b) { return Math.max(a, b.area); }, 0);
+      return lista.filter(function (c) { return c.area >= maior * 0.008; }).sort(function (a, b) { return a.y - b.y || a.x - b.x; });
+    }
+    function media(px, w, cx) { // cor média dos pixels visíveis numa caixa (com filtro opcional por coluna)
+      var r = 0, g = 0, b = 0, n = 0;
+      for (var y = cx.y; y < cx.y + cx.h; y += 2) for (var x = cx.x; x < cx.x + cx.w; x += 2) {
+        if (cx.fora && x >= cx.fora[0] && x <= cx.fora[1]) continue;
+        var i = (y * w + x) * 4; if (px[i + 3] < 120) continue; r += px[i]; g += px[i + 1]; b += px[i + 2]; n++;
+      }
+      return n ? [r / n, g / n, b / n] : null;
+    }
+    // duas cores que mais aparecem (pra meião e chuteira: a cor e o detalhe)
+    function duasCores(px, w, cx) {
+      var cont = {};
+      for (var y = cx.y; y < cx.y + cx.h; y += 2) for (var x = cx.x; x < cx.x + cx.w; x += 2) {
+        var i = (y * w + x) * 4; if (px[i + 3] < 120) continue;
+        var ch = (px[i] >> 5) + ',' + (px[i + 1] >> 5) + ',' + (px[i + 2] >> 5), c = cont[ch] || (cont[ch] = [0, 0, 0, 0]);
+        c[0] += px[i]; c[1] += px[i + 1]; c[2] += px[i + 2]; c[3]++;
+      }
+      var l = Object.keys(cont).map(function (k) { var c = cont[k]; return [c[0] / c[3], c[1] / c[3], c[2] / c[3], c[3]]; }).sort(function (a, b) { return b[3] - a[3]; });
+      if (!l.length) return null;
+      var seg = l.filter(function (c) { return Math.abs(c[0] - l[0][0]) + Math.abs(c[1] - l[0][1]) + Math.abs(c[2] - l[0][2]) > 90; })[0];
+      return [l[0].slice(0, 3), (seg && seg[3] > l[0][3] * 0.12 ? seg : l[0]).slice(0, 3)];
+    }
+    // camisa: o tronco é a parte de baixo (sem as mangas); as mangas são o que sobra dos lados lá em cima
+    function camisa(px, w, c) {
+      var larg = [];
+      for (var y = c.y; y < c.y + c.h; y++) {
+        var e = -1, d = -1;
+        for (var x = c.x; x < c.x + c.w; x++) if (px[(y * w + x) * 4 + 3] > 60) { if (e < 0) e = x; d = x; }
+        larg.push([e, d]);
+      }
+      var baixo = larg.slice(Math.floor(larg.length * 0.55)).filter(function (q) { return q[0] >= 0; });
+      var med = function (a) { a = a.slice().sort(function (p, q) { return p - q; }); return a.length ? a[a.length >> 1] : 0; };
+      var e0 = baixo.length ? med(baixo.map(function (q) { return q[0]; })) : c.x, d0 = baixo.length ? med(baixo.map(function (q) { return q[1]; })) : c.x + c.w - 1;
+      var tronco = { x: e0, y: c.y, w: Math.max(1, d0 - e0 + 1), h: c.h };
+      var mangas = tronco.w < c.w * 0.82;
+      var corTronco = media(px, w, tronco), corManga = mangas ? media(px, w, { x: c.x, y: c.y, w: c.w, h: Math.round(c.h * 0.45), fora: [e0 - 2, d0 + 2] }) : null;
+      return { tronco: tronco, cor: corTronco, corManga: corManga || corTronco };
+    }
+    // a imagem do uniforme inteiro: acha a camisa (e as costas, se vier do lado), o calção, o meião e a chuteira
+    function analisar(px, w, h) {
+      return analisar0(px, w, h, px.slice(0));
+    }
+    function devolver(px, orig, w, r) {
+      if (!r) return r;
+      [r.camisa, r.costas].forEach(function (c) { if (c) restaurar(px, orig, w, c.tronco); });
+      [r.calcao, r.calcaoCostas].forEach(function (c) { if (c) restaurar(px, orig, w, c.caixa); });
+      return r;
+    }
+    function analisar0(px, w, h, orig) {
+      recortar(px, w, h);
+      var l = pedacos(px, w, h); if (!l.length) return null;
+      var maior = l.reduce(function (a, b) { return b.area > a.area ? b : a; });
+      var grandes = l.filter(function (c) { return c.area >= maior.area * 0.25; });
+      var cam = grandes[0], r = { camisa: null, costas: null, calcao: null, calcaoCostas: null, meiao: null, chuteira: null };
+      // camisa da frente e de costas lado a lado (mesma altura, tamanho parecido)
+      var par = grandes.filter(function (c) { return c !== cam && Math.abs(c.y - cam.y) < cam.h * 0.25 && c.area > cam.area * 0.6; })[0];
+      if (par && par.x < cam.x) { var t = cam; cam = par; par = t; }
+      // uma peça só, bem comprida: é o uniforme inteiro numa peça (camisa em cima, calção, meião)
+      if (l.length === 1 && cam.h > cam.w * 1.5) {
+        var hc = Math.round(cam.h * 0.47), hk = Math.round(cam.h * 0.25);
+        r.camisa = camisa(px, w, { x: cam.x, y: cam.y, w: cam.w, h: hc });
+        r.calcao = { caixa: { x: cam.x, y: cam.y + hc, w: cam.w, h: hk } };
+        var resto = { x: cam.x, y: cam.y + hc + hk, w: cam.w, h: cam.h - hc - hk };
+        r.meiao = duasCores(px, w, { x: resto.x, y: resto.y, w: resto.w, h: Math.round(resto.h * 0.7) });
+        r.chuteira = duasCores(px, w, { x: resto.x, y: resto.y + Math.round(resto.h * 0.75), w: resto.w, h: resto.h - Math.round(resto.h * 0.75) });
+        return devolver(px, orig, w, r);
+      }
+      r.camisa = camisa(px, w, cam);
+      if (par) r.costas = camisa(px, w, par);
+      var abaixo = l.filter(function (c) { return c !== cam && c !== par && c.y > cam.y + cam.h * 0.6; });
+      var cal = abaixo.filter(function (c) { return c.area >= cam.area * 0.15; }).sort(function (a, b) { return a.y - b.y || a.x - b.x; });
+      if (cal.length) {
+        var c1 = cal[0], c2 = cal.filter(function (c) { return c !== c1 && Math.abs(c.y - c1.y) < c1.h * 0.3 && c.area > c1.area * 0.6; })[0];
+        if (c2 && c2.x < c1.x) { var tt = c1; c1 = c2; c2 = tt; }
+        r.calcao = { caixa: c1 }; if (c2) r.calcaoCostas = { caixa: c2 };
+        var embaixo = abaixo.filter(function (c) { return c !== c1 && c !== c2 && c.y > c1.y + c1.h * 0.5; });
+        var altos = embaixo.filter(function (c) { return c.h > c.w * 1.3; }), chat = embaixo.filter(function (c) { return c.h <= c.w * 1.3 && altos.every(function (a) { return c.y >= a.y + a.h * 0.6; }); });
+        if (altos.length && chat.length) {
+          r.meiao = duasCores(px, w, altos[0]); r.chuteira = duasCores(px, w, chat[0]);
+        } else if (embaixo.length) {
+          var x0 = Math.min.apply(null, embaixo.map(function (c) { return c.x; })), y0 = Math.min.apply(null, embaixo.map(function (c) { return c.y; }));
+          var x1 = Math.max.apply(null, embaixo.map(function (c) { return c.x + c.w; })), y1 = Math.max.apply(null, embaixo.map(function (c) { return c.y + c.h; }));
+          var hh = y1 - y0;
+          r.meiao = duasCores(px, w, { x: x0, y: y0, w: x1 - x0, h: Math.round(hh * 0.7) });
+          r.chuteira = duasCores(px, w, { x: x0, y: y0 + Math.round(hh * 0.75), w: x1 - x0, h: hh - Math.round(hh * 0.75) });
+        }
+      }
+      return devolver(px, orig, w, r);
+    }
+    // uma peça subida sozinha (costas, lado, calção, meião, chuteira): recorta e devolve a caixa e as cores
+    function peca(px, w, h) {
+      var orig = px.slice(0); recortar(px, w, h);
+      var l = pedacos(px, w, h); if (!l.length) return null;
+      var x0 = Math.min.apply(null, l.map(function (c) { return c.x; })), y0 = Math.min.apply(null, l.map(function (c) { return c.y; }));
+      var x1 = Math.max.apply(null, l.map(function (c) { return c.x + c.w; })), y1 = Math.max.apply(null, l.map(function (c) { return c.y + c.h; }));
+      var cx = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+      var cam = camisa(px, w, cx); restaurar(px, orig, w, cam.tronco); restaurar(px, orig, w, cx);
+      return { caixa: cx, cores: duasCores(px, w, cx), camisa: cam };
+    }
+    return { recortar: recortar, restaurar: restaurar, pedacos: pedacos, analisar: analisar, peca: peca, duasCores: duasCores };
+  })();
+  raiz.LigaUniformeFoto = UF;
   var V3 = raiz.LigaVisao3D; if (!V3) return;
   var P = V3.prototype;
   function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
@@ -60,22 +230,25 @@
       'float barbaMasc(vec3 p) {',
       '  if (uBarba < 0.5) return 0.0;',
       '  float ax = abs(p.x), y = p.y, z = p.z;',
-      '  if (z < -0.01 || ax > 0.08) return 0.0;',
+      '  if (z < -0.024 || ax > 0.08) return 0.0;',
       '  float bigode = faixaB(' + f(b + 0.016) + ', ' + f(b + 0.029) + ', y, 0.0025) * (1.0 - smoothstep(clamp(0.026 - (y - ' + f(b + 0.016) + ') * 0.4, 0.0, 0.03), 0.033, ax)) * smoothstep(' + f(nz - 0.05) + ', ' + f(nz - 0.035) + ', z);',
       '  float labios = 1.0 - smoothstep(0.85, 1.05, length(vec2(ax / 0.025, (y - ' + f(b + 0.004) + ') / 0.0105)));',
       '  float lq = min(0.008, 0.4 * max(0.0, y - ' + f(q - 0.022) + '));',
       '  float queixo = faixaB(' + f(q - 0.02) + ', ' + f(b - 0.006) + ', y, 0.003) * (1.0 - smoothstep(0.014 + lq, 0.02 + lq, ax));',
       '  float canto = faixaB(' + f(b - 0.01) + ', ' + f(b + 0.02) + ', y, 0.003) * faixaB(0.024, 0.031, ax, 0.0025);',
       '  float topo = ' + f(b + 0.03) + ' + ' + f(o - 0.035 - b - 0.022) + ' * smoothstep(0.03, 0.062, ax);',
-      '  float cheia = faixaB(' + f(q - 0.024) + ', topo, y, 0.005) * smoothstep(-0.01, 0.02, z) * (1.0 - labios) * (1.0 - smoothstep(0.07, 0.078, ax));',
+      // cheia: desce pelo queixo até o começo do pescoço (sumindo aos poucos), sobe afinando pela bochecha, e a costeleta encosta no cabelo
+      '  float subida = smoothstep(' + f(b - 0.01) + ', topo + 0.004, y);',
+      '  float cheia = faixaB(' + f(q - 0.042) + ', topo, y, 0.009) * smoothstep(-0.012, 0.016, z + 0.012 * subida) * (1.0 - labios) * (1.0 - smoothstep(0.066, 0.08, ax)) * (1.0 - 0.45 * subida * smoothstep(0.03, 0.06, ax));',
       '  return uBarba < 1.5 ? cheia * 0.55 : uBarba < 2.5 ? bigode : uBarba < 3.5 ? max(max(bigode, queixo), canto) * (1.0 - labios) : cheia;',
       '}',
       'float barbaDe(vec3 p) {',
       '  float m = barbaMasc(p); if (m <= 0.0) return 0.0;',
       '  float pl = peloB(p);',
       // borda falhada (fio a fio) e miolo fechado: não parece adesivo
-      '  float borda = smoothstep(0.0, 0.6, m);',
-      '  return uBarba < 1.5 ? m * (0.35 + 0.65 * pl) : clamp(borda * (0.8 + 0.2 * pl) + (pl - 0.5) * 0.5 * (1.0 - borda), 0.0, 1.0);',
+      // onde é mais cheia fecha tudo; na beirada vai falhando fio a fio (sem linha dura de adesivo)
+      '  float cob = smoothstep(pl * 0.75, pl * 0.75 + 0.3, m);',
+      '  return uBarba < 1.5 ? m * (0.35 + 0.65 * pl) : clamp(mix(cob, 1.0, smoothstep(0.75, 0.95, m)) * (0.82 + 0.18 * pl), 0.0, 1.0);',
       '}',
       // espessura da barba (metros): cheia tem volume de verdade
       'float espBarba() { return uBarba < 1.5 ? 0.0006 : uBarba < 3.5 ? 0.0022 : 0.0036; }',
@@ -145,32 +318,68 @@
   }
   // estilos da chuteira e do meião (a segunda cor vem da escolha do jogador e do time)
   var KIT_GLSL = [
+    // 19 desenhos de chuteira (sem marca nem logo de fábrica: só cor, faixa e textura). e = estilo, f = quanto vai da segunda cor
+    'float hashK(vec3 q) { return fract(sin(dot(q, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }',
+    'float chutFator(vec3 p, float e) {',
+    '  float ax = abs(p.x); float L = ax - 0.106; float lado = step(0.022, abs(L)); float d = p.y + p.z * 0.45; float emcima = step(-0.006, p.y);',
+    '  if (e < 0.5) return 0.0;',
+    '  if (e < 1.5) return smoothstep(0.0, 0.025, p.z);',
+    '  if (e < 2.5) return faixaB(0.03, 0.052, d, 0.003) * lado * emcima;',
+    '  if (e < 3.5) return smoothstep(-0.12, 0.1, p.z);',
+    '  if (e < 4.5) return 0.0;',
+    '  if (e < 5.5) return (faixaB(0.022, 0.032, d, 0.002) + faixaB(0.042, 0.052, d, 0.002)) * lado * emcima;',
+    '  if (e < 6.5) return 1.0 - smoothstep(-0.095, -0.07, p.z);',
+    '  if (e < 7.5) return smoothstep(0.075, 0.085, p.y);',
+    '  if (e < 8.5) { float zig = abs(fract(p.z * 14.0) - 0.5) * 0.03; return faixaB(0.026 + zig, 0.038 + zig, p.y, 0.002) * lado; }',
+    '  if (e < 9.5) return lado * (1.0 - smoothstep(0.22, 0.3, length(fract(vec2(p.z, p.y) * 70.0) - 0.5)));',
+    '  if (e < 10.5) return clamp(step(0.55, hashK(floor(p * vec3(30.0, 40.0, 30.0)))) * 0.65 + step(0.8, hashK(floor(p * vec3(55.0, 70.0, 55.0) + 3.0))) * 0.35, 0.0, 1.0);',
+    '  if (e < 11.5) return 1.0 - smoothstep(-0.014, -0.01, L);',
+    '  if (e < 12.5) return lado * max(step(0.82, fract(p.z * 55.0)), step(0.82, fract(p.y * 55.0)));',
+    '  if (e < 13.5) { float ch = 0.035 + 0.018 * sin(p.y * 160.0); return smoothstep(ch - 0.012, ch + 0.004, p.z) * emcima; }',
+    '  if (e < 14.5) return (1.0 - lado) * (1.0 - smoothstep(0.01, 0.014, abs(L))) * step(0.0, p.z) * step(0.04, p.y);',
+    '  if (e < 15.5) return 1.0 - smoothstep(-0.095, -0.07, p.z);',
+    '  if (e < 16.5) return smoothstep(0.35, 0.65, 0.5 + 0.5 * sin((p.z * 1.3 + p.y) * 110.0 + 4.0 * hashK(floor(p * 18.0))));',
+    '  if (e < 17.5) return step(0.5, fract(p.y * 70.0)) * emcima;',
+    '  return max(smoothstep(0.02, 0.045, p.z), faixaB(0.03, 0.052, d, 0.003) * lado * emcima);',
+    '}',
     'vec3 chutCor(vec3 p, vec3 n) {',
-    '  float ax = abs(p.x); vec3 c = uChut;',
-    '  if (uEstChut > 0.5 && uEstChut < 1.5) c = mix(uChut, uChut2, smoothstep(0.0, 0.025, p.z));',
-    '  else if (uEstChut > 1.5 && uEstChut < 2.5) c = mix(uChut, uChut2, faixaB(0.03, 0.052, p.y + p.z * 0.45, 0.003) * step(0.022, abs(ax - 0.106)) * step(-0.006, p.y));',
-    '  else if (uEstChut > 2.5 && uEstChut < 3.5) c = mix(uChut, uChut2, smoothstep(-0.12, 0.1, p.z));',
+    '  vec3 c = mix(uChut, uChut2, clamp(chutFator(p, uEstChut), 0.0, 1.0));',
+    '  bool solaCor = (uEstChut > 3.5 && uEstChut < 4.5) || (uEstChut > 14.5 && uEstChut < 15.5);',
     '  if (uCano > 0.5 && p.y > 0.105 && !(p.y < 0.13 && p.z > 0.06)) c = uEstChut > 0.5 ? uChut2 : uChut * 0.8;',
-    '  if (n.y < -0.55 || p.y < -0.018) c = uEstChut > 3.5 ? uChut2 : c * 0.5 + vec3(0.02);',
+    '  if (n.y < -0.55 || p.y < -0.018) c = solaCor ? uChut2 : c * 0.5 + vec3(0.02);',
     '  return c;',
     '}',
     'vec3 meiaoCor(vec3 p) {',
-    '  float t = uTopoMeiao;',
-    '  if (uEstMeiao > 0.5 && uEstMeiao < 1.5) return mix(uMeiao, uMeiao2, clamp(faixaB(t - 0.06, t - 0.042, p.y, 0.002) + faixaB(t - 0.032, t - 0.016, p.y, 0.002), 0.0, 1.0));',
-    '  if (uEstMeiao > 1.5 && uEstMeiao < 2.5) return mix(uMeiao, uMeiao2, step(0.5, fract((p.y - 0.11) * 15.0)) * step(p.y, t - 0.014));',
-    '  if (uEstMeiao > 2.5) return p.y > t - 0.075 ? uMeiao2 : uMeiao;',
-    '  return uMeiao;',
+    '  float t = uTopoMeiao, f = 0.0;',
+    '  if (uEstMeiao > 0.5 && uEstMeiao < 1.5) f = clamp(faixaB(t - 0.06, t - 0.042, p.y, 0.002) + faixaB(t - 0.032, t - 0.016, p.y, 0.002), 0.0, 1.0);',
+    '  else if (uEstMeiao > 1.5 && uEstMeiao < 2.5) f = step(0.5, fract((p.y - 0.11) * 15.0)) * step(p.y, t - 0.014);',
+    '  else if (uEstMeiao > 2.5 && uEstMeiao < 3.5) f = step(t - 0.075, p.y);',
+    '  else if (uEstMeiao > 3.5 && uEstMeiao < 4.5) f = faixaB(t - 0.11, t - 0.05, p.y, 0.002);',
+    '  else if (uEstMeiao > 4.5 && uEstMeiao < 5.5) f = 1.0 - smoothstep(0.2, 0.3, length(fract(vec2(atan(p.x - sign(p.x) * 0.1, p.z) * 3.0, p.y * 40.0)) - 0.5));',
+    '  else if (uEstMeiao > 5.5 && uEstMeiao < 6.5) f = step(t - 0.2, p.y) * step(p.y, t - 0.014);',
+    '  else if (uEstMeiao > 6.5) { vec2 q = vec2(atan(p.x - sign(p.x) * 0.1, p.z) * 2.0, (p.y - 0.11) * 18.0); f = step(abs(fract(q.x + q.y) - 0.5) + abs(fract(q.x - q.y) - 0.5), 0.35) * step(p.y, t - 0.014); }',
+    '  return mix(uMeiao, uMeiao2, f);',
     '}',
-    // uniforme que o dono subiu (imagem da camisa chapada): vai por cima da camisa e das mangas, frente e costas
-    'vec4 uniformeImg(vec3 p) {',
-    '  if (uTemUni < 0.5) return vec4(0.0);',
-    '  bool costas = p.z < -0.005;',
-    '  if (costas && uTemUni < 1.5) return vec4(0.0);',
-    '  float hh = 0.625, ww = hh * uUniAsp;',
-    '  vec2 uv = vec2(0.5 + (costas ? -p.x : p.x) / ww, (1.56 - p.y) / hh);',
-    '  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec4(0.0);',
-    '  uv = vec2(costas ? 0.5 + uv.x * 0.5 : uv.x * 0.5, 1.0 - uv.y);',
-    '  return texture2D(uUni, uv);',
+    // uniforme que o dono subiu: a camisa abraça o tronco inteiro (frente e costas), a manga leva a imagem do lado
+    // (ou a cor da manga), o calção leva a imagem do calção. A textura tem 6 casas: frente, costas, lado / calção, calção de costas.
+    'vec4 celulaUni(vec2 uv, float cx, float cy) { uv = clamp(uv, vec2(0.004), vec2(0.996)); return texture2D(uUni, vec2((cx + uv.x) / 3.0, 1.0 - (cy + uv.y) / 2.0)); }',
+    'vec4 uniformeImg(vec3 p, float zona) {',
+    '  if (uUniTem.x < 0.5) return vec4(0.0);',
+    '  if (zona < 1.5) {',
+    '    float a = atan(p.x / 0.17, (p.z + 0.01) / 0.12), v = (1.535 - p.y) / 0.605;',
+    '    if (abs(a) <= 1.5708) return celulaUni(vec2(0.5 + a / 3.14159, v), 0.0, 0.0);',
+    '    float ab = a > 0.0 ? 3.14159 - a : -3.14159 - a;',
+    '    return celulaUni(vec2(0.5 - ab / 3.14159, v), uUniTem.y > 0.5 ? 1.0 : 0.0, 0.0);',
+    '  }',
+    '  if (zona < 2.5) {',
+    '    if (uUniTem.w > 0.5) { float sx = p.x < 0.0 ? -1.0 : 1.0; return celulaUni(vec2(0.5 + sx * (p.z + 0.01) / 0.32, (1.535 - p.y) / 0.605), 2.0, 0.0); }',
+    '    return vec4(uUniManga, 1.0);',
+    '  }',
+    '  if (zona < 3.5 && uUniTem.z > 0.5) {',
+    '    bool tras = p.z < -0.01;',
+    '    return celulaUni(vec2(0.5 + (tras ? -p.x : p.x) / 0.40, (0.965 - p.y) / 0.38), tras && uUniCalCostas > 0.5 ? 1.0 : 0.0, 1.0);',
+    '  }',
+    '  return vec4(0.0);',
     '}'
   ].join('\n');
   var VOLUME_GLSL = [
@@ -226,7 +435,8 @@
       uEstChut: { value: cfg.estChut || 0 }, uChut2: { value: cfg.chuteira2 || cfg.chuteira }, uCano: { value: cfg.cano ? 1 : 0 },
       uEstMeiao: { value: cfg.estMeiao || 0 }, uMeiao2: { value: cfg.meiao2 || cfg.meiao },
       uRosto: { value: new T.Vector4(cfg.rosto ? cfg.rosto[0] : 0, cfg.rosto ? cfg.rosto[1] : 0, cfg.rosto ? cfg.rosto[2] : 0, cfg.rosto ? cfg.rosto[3] : 0) }, uMarca: { value: cfg.marca || 0 },
-      uUni: { value: cfg.uni ? cfg.uni.tex : null }, uTemUni: { value: cfg.uni ? (cfg.uni.costas ? 2 : 1) : 0 }, uUniAsp: { value: cfg.uni ? cfg.uni.asp : 1 }
+      uUni: { value: cfg.uni ? cfg.uni.tex : null }, uUniTem: { value: new T.Vector4(cfg.uni ? 1 : 0, cfg.uni && cfg.uni.costas ? 1 : 0, cfg.uni && cfg.uni.calcao ? 1 : 0, cfg.uni && cfg.uni.lado ? 1 : 0) },
+      uUniManga: { value: cfg.uni && cfg.uni.manga ? cfg.uni.manga : new T.Color('#888888') }, uUniCalCostas: { value: cfg.uni && cfg.uni.calcaoCostas ? 1 : 0 }
     };
     var padrao = cfg.padrao || 'if (p.y > 1.49) c = uC2;';
     m.onBeforeCompile = function (sh) {
@@ -244,7 +454,7 @@
             '\ttransformed += nLiso * volumeDe(position) + normal * barbaMasc(position) * espBarba() + rostoDe(position);');
       sh.fragmentShader = decl + 'varying vec3 vBind; varying vec3 vNBind;\nuniform sampler2D uArte; uniform float uTemArte;\n' +
         'uniform sampler2D uFoto; uniform float uTemFoto; uniform vec2 uFotoO; uniform vec2 uFotoAx; uniform vec2 uFotoAy;\n' +
-        'uniform sampler2D uUni; uniform float uTemUni; uniform float uUniAsp;\n' +
+        'uniform sampler2D uUni; uniform vec4 uUniTem; uniform vec3 uUniManga; uniform float uUniCalCostas;\n' +
         ZONAS_GLSL + '\n' + barbaGlsl() + '\n' + rostoGlsl() + '\n' + KIT_GLSL + '\n' +
         'float gPano = 0.0; float gZona = 0.0; float gBarba = 0.0;\n' +
         // pregas e bordas do pano: sombra leve que faz a camisa parecer peça, não pintura
@@ -281,7 +491,7 @@
             'vec4 diffuseColor = vec4( diffuse, opacity );\n' +
             '\tgZona = zonaDe(vBind, gPano);\n' +
             '\tvec3 cPano = gZona < 1.5 ? camisaCor(vBind) : gZona < 2.5 ? uManga : gZona < 3.5 ? uCalcao : gZona < 4.5 ? meiaoCor(vBind) : gZona < 5.5 ? chutCor(vBind, vNBind) : uLuvaCor;\n' +
-            '\tif (gZona > 0.5 && gZona < 2.5) { vec4 ui = uniformeImg(vBind); cPano = mix(cPano, ui.rgb, ui.a); }\n' +
+            '\tif (gZona > 0.5 && gZona < 3.5) { vec4 ui = uniformeImg(vBind, gZona); cPano = mix(cPano, ui.rgb, ui.a); }\n' +
             '\tif (gZona > 0.5 && gZona < 1.5) { vec4 a = arteCamisa(vBind); cPano = mix(cPano, a.rgb, a.a); }\n')
           .replace('#include <map_fragment>',
             '#include <map_fragment>\n' +
@@ -293,7 +503,7 @@
           .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n\tnormal = normalize(mix(normal, nonPerturbedNormal, gPano * 0.8));\n' +
             '\tif (gBarba > 0.0) normal = normalize(normal + (vec3(peloB(vBind * 1.3), peloB(vBind * 2.1), 0.5) - 0.5) * 0.9 * gBarba);');
     };
-    m.customProgramCacheKey = function () { return 'atleta4|' + ROSTO.olhoY + '|' + ROSTO.bocaY + '|' + padrao; };
+    m.customProgramCacheKey = function () { return 'atleta5|' + ROSTO.olhoY + '|' + ROSTO.bocaY + '|' + padrao; };
     return m;
   }
   // olhos: com a foto, mostram os olhos da própria foto (projetados do mesmo jeito)
@@ -377,52 +587,61 @@
   }
 
   // desenho da chuteira e do meião escolhido pelo jogador (número que o shader entende)
-  var EST_CHUT = { lisa: 0, bico: 1, risca: 2, degrade: 3, sola: 4 }, EST_MEIAO = { liso: 0, listras: 1, listrado: 2, punho: 3 };
+  var EST_CHUT = { lisa: 0, bico: 1, risca: 2, degrade: 3, sola: 4, faixas: 5, calcanhar: 6, colarinho: 7, raio: 8, pontilhada: 9, camuflada: 10, dentro: 11,
+                   quadriculada: 12, chama: 13, cadarco: 14, travas: 15, marmore: 16, listrada: 17, time: 18 },
+      EST_MEIAO = { liso: 0, listras: 1, listrado: 2, punho: 3, faixa: 4, pontilhado: 5, metade: 6, losango: 7 };
   // uniforme que o dono subiu: tira o fundo, separa frente e costas e guarda uma textura por time
   var CACHE_UNI = {};
-  function recortarFundo(img) {
-    var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
-    if (!w || !h) return null;
-    var esc = Math.min(1, 1400 / Math.max(w, h)), cw = Math.max(1, Math.round(w * esc)), ch = Math.max(1, Math.round(h * esc));
-    var cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
-    var x = cv.getContext('2d'); x.drawImage(img, 0, 0, cw, ch);
-    try {
-      var d = x.getImageData(0, 0, cw, ch), px = d.data;
-      // cor do fundo: média dos quatro cantos (se for transparente, já está recortado)
-      var cant = [[0, 0], [cw - 1, 0], [0, ch - 1], [cw - 1, ch - 1]], fr = 0, fg = 0, fb = 0, fa = 0;
-      cant.forEach(function (q) { var i = (q[1] * cw + q[0]) * 4; fr += px[i]; fg += px[i + 1]; fb += px[i + 2]; fa += px[i + 3]; });
-      fr /= 4; fg /= 4; fb /= 4; fa /= 4;
-      var minX = cw, minY = ch, maxX = -1, maxY = -1;
-      for (var y = 0; y < ch; y++) for (var xx = 0; xx < cw; xx++) {
-        var i = (y * cw + xx) * 4;
-        if (fa > 200) { var dd = Math.abs(px[i] - fr) + Math.abs(px[i + 1] - fg) + Math.abs(px[i + 2] - fb); if (dd < 48) { px[i + 3] = 0; continue; } }
-        if (px[i + 3] < 40) continue;
-        if (xx < minX) minX = xx; if (xx > maxX) maxX = xx; if (y < minY) minY = y; if (y > maxY) maxY = y;
-      }
-      if (maxX < 0) return null;
-      x.putImageData(d, 0, 0);
-      return { cv: cv, x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
-    } catch (e) { return { cv: cv, x: 0, y: 0, w: cw, h: ch }; } // imagem de outro site: usa inteira
-  }
+  // as peças que o dono subiu viram uma textura de 6 casas (frente, costas, lado / calção, calção de costas) e as cores
+  // do meião e da chuteira. A imagem do uniforme inteiro já é separada sozinha; as outras são opcionais.
+  var PECAS_UNI = { frente: 'uniforme', costas: 'uniformeCostas', lado: 'uniformeLado', calcao: 'uniformeCalcao', meiao: 'uniformeMeiao', chuteira: 'uniformeChuteira' };
   P.texturaUniforme = function (Tm) {
     var E = raiz.LigaEscudo, T = this.T;
     if (!E || !E.imagemDoTime || !Tm || !Tm.sigla) return null;
-    var img = E.imagemDoTime(Tm.sigla, 'uniforme');
-    if (!img || !(img.naturalWidth || img.width)) return null;
-    var ch = Tm.sigla + '|' + (img.src || '').length + '|' + (img.src || '').slice(-40);
-    if (CACHE_UNI[ch]) return CACHE_UNI[ch];
-    var r = recortarFundo(img);
-    if (!r) return null;
-    var costas = r.w / r.h > 1.6, out = document.createElement('canvas'); out.width = 1024; out.height = 512;
-    var o = out.getContext('2d'), meia = costas ? r.w / 2 : r.w, asp = meia / r.h;
-    // cada lado ocupa metade da textura (512 x 512), centrado e proporcional
-    function lado(sx, dx) { var e = Math.min(512 / meia, 512 / r.h), dw = meia * e, dh = r.h * e; o.drawImage(r.cv, sx, r.y, meia, r.h, dx + (512 - dw) / 2, (512 - dh) / 2, dw, dh); }
-    lado(r.x, 0);
-    if (costas) lado(r.x + meia, 512);
+    var ims = {}, chave = Tm.sigla, tem = false;
+    Object.keys(PECAS_UNI).forEach(function (k) { var im = E.imagemDoTime(Tm.sigla, PECAS_UNI[k]); if (im && (im.naturalWidth || im.width)) { ims[k] = im; tem = true; chave += '|' + k + (im.src || '').slice(-40); } });
+    if (!tem) return null;
+    if (CACHE_UNI[chave]) return CACHE_UNI[chave];
+    function ler(img) {
+      var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height, esc = Math.min(1, 900 / Math.max(w, h));
+      var cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(w * esc)); cv.height = Math.max(1, Math.round(h * esc));
+      var x = cv.getContext('2d'); x.drawImage(img, 0, 0, cv.width, cv.height);
+      try { var d = x.getImageData(0, 0, cv.width, cv.height); return { cv: cv, x: x, d: d }; } catch (e) { return null; }
+    }
+    var out = document.createElement('canvas'); out.width = 1536; out.height = 1024;
+    var o = out.getContext('2d'), res = { costas: false, calcao: false, calcaoCostas: false, lado: false, manga: null, meiao: null, chuteira: null };
+    function rgb(c) { return 'rgb(' + Math.round(c[0]) + ',' + Math.round(c[1]) + ',' + Math.round(c[2]) + ')'; }
+    function casa(L, cx, cy, caixa, cor) {
+      o.fillStyle = cor ? rgb(cor) : '#888888'; o.fillRect(cx * 512, cy * 512, 512, 512);
+      o.drawImage(L.cv, caixa.x, caixa.y, caixa.w, caixa.h, cx * 512, cy * 512, 512, 512);
+    }
+    function preparar(img) { var L = ler(img); return L; }
+    var F = ims.frente ? preparar(ims.frente) : null, A = null;
+    if (F) { A = UF.analisar(F.d.data, F.cv.width, F.cv.height); F.x.putImageData(F.d, 0, 0); }
+    if (A && A.camisa) {
+      casa(F, 0, 0, A.camisa.tronco, A.camisa.cor);
+      if (A.costas) { casa(F, 1, 0, A.costas.tronco, A.costas.cor); res.costas = true; }
+      res.manga = A.camisa.corManga;
+      if (A.calcao) { var cc = UF.duasCores(F.d.data, F.cv.width, A.calcao.caixa); casa(F, 0, 1, A.calcao.caixa, cc && cc[0]); res.calcao = true;
+        if (A.calcaoCostas) { casa(F, 1, 1, A.calcaoCostas.caixa, cc && cc[0]); res.calcaoCostas = true; } }
+      if (A.meiao) res.meiao = A.meiao;
+      if (A.chuteira) res.chuteira = A.chuteira;
+    } else if (!ims.costas && !ims.lado && !ims.calcao && !ims.meiao && !ims.chuteira) return null;
+    function sozinha(k) { var L = ims[k] ? ler(ims[k]) : null; if (!L) return null; var r = UF.peca(L.d.data, L.cv.width, L.cv.height); L.x.putImageData(L.d, 0, 0); return r ? { L: L, r: r } : null; }
+    var c = sozinha('costas'); if (c) { casa(c.L, 1, 0, c.r.camisa.tronco, c.r.camisa.cor); res.costas = true; if (!A || !A.camisa) { casa(c.L, 0, 0, c.r.camisa.tronco, c.r.camisa.cor); } }
+    var l = sozinha('lado'); if (l) { casa(l.L, 2, 0, l.r.caixa, l.r.cores && l.r.cores[0]); res.lado = true; res.manga = l.r.cores && l.r.cores[0]; }
+    var k2 = sozinha('calcao'); if (k2) { casa(k2.L, 0, 1, k2.r.caixa, k2.r.cores && k2.r.cores[0]); res.calcao = true; res.calcaoCostas = false; }
+    var m = sozinha('meiao'); if (m && m.r.cores) res.meiao = m.r.cores;
+    var ch = sozinha('chuteira'); if (ch && ch.r.cores) res.chuteira = ch.r.cores;
+    var temCamisa = !!(A && A.camisa) || !!c;
+    // sem foto das costas: as costas repetem o desenho da camisa (listras, cor) tirado da barra de baixo, sem o patrocínio do peito
+    if (!res.costas && A && A.camisa) { var tr = A.camisa.tronco, fy = Math.round(tr.h * 0.72);
+      o.fillStyle = rgb(A.camisa.cor || [128, 128, 128]); o.fillRect(512, 0, 512, 512);
+      o.drawImage(F.cv, tr.x, tr.y + fy, tr.w, Math.max(1, Math.round(tr.h * 0.96) - fy), 512, 0, 512, 512); res.costas = true; }
     var tx = new T.CanvasTexture(out); tx.colorSpace = T.SRGBColorSpace; tx.anisotropy = 4; tx.needsUpdate = true;
-    // o shader estica a imagem em 0,625 m de altura; a largura sai da proporção da peça
-    void asp; // cada metade é quadrada: a peça vai centrada sem esticar
-    return (CACHE_UNI[ch] = { tex: tx, costas: costas, asp: 1 });
+    var cor = function (q) { return q ? new T.Color(rgb(q)) : null; };
+    return (CACHE_UNI[chave] = { tex: temCamisa ? tx : null, temCamisa: temCamisa, costas: res.costas, lado: res.lado, calcao: res.calcao, calcaoCostas: res.calcaoCostas,
+      manga: cor(res.manga), meiao: res.meiao ? [cor(res.meiao[0]), cor(res.meiao[1])] : null, chuteira: res.chuteira ? [cor(res.chuteira[0]), cor(res.chuteira[1])] : null });
   };
 
   // ---------- montar ----------
@@ -441,7 +660,8 @@
     var manga = op.manga || hexOk(u.manga, c1);
     var escuro = luz(c1) < 0.55;
     var uniImg = op.semUniforme || goleiro || hc ? null : this.texturaUniforme(Tm);
-    var arte = op.semArte ? null : this.texturaCanvas(arteCamisa(j, Tm, { semPeito: !!uniImg, num: goleiro ? (escuro ? '#ffffff' : '#111111') : hexOk(u.numero, escuro ? '#ffffff' : '#111111'), contorno: escuro ? 'rgba(0,0,0,0.55)' : 'rgba(255,255,255,0.6)' }, goleiro));
+    var chutTime = v.estiloChuteira === 'time' && !hc; // chuteira personalizada nas cores do time
+    var arte = op.semArte ? null : this.texturaCanvas(arteCamisa(j, Tm, { semPeito: !!(uniImg && uniImg.tex), num: goleiro ? (escuro ? '#ffffff' : '#111111') : hexOk(u.numero, escuro ? '#ffffff' : '#111111'), contorno: escuro ? 'rgba(0,0,0,0.55)' : 'rgba(255,255,255,0.6)' }, goleiro));
     var C = function (h) { return new T.Color(h); };
     var modeloG = B.clonar(B.cena), ossos = {}, malhas = {};
     modeloG.updateMatrixWorld(true);
@@ -450,12 +670,12 @@
     var barbaPintada = !!(B && B.cena && B.cena.userData && B.cena.userData.ligaBarbaPintada);
     var mCorpo = corpoAtleta(T, mBase, { pele: op.pele || cor.pele, barba: barbaPintada ? (TIPO_BARBA[v.barba] || 0) : 0, corBarba: new T.Color(cor.barba || cor.cabelo).multiplyScalar(0.9),
       rosto: realista ? [v.queixo | 0, v.macas | 0, v.boca | 0, v.orelhas | 0] : null, marca: realista ? v.marca | 0 : 0,
-      raspa: barbaPintada ? (RASPA[v.cabelo] || 0) : 0, camisa: C(c1), c2: C(c2), manga: C(manga), calcao: C(calcao), meiao: C(meiao),
-      chuteira: C(op.chuteira || cor.chuteira), luvaCor: C(goleiro ? hexOk(u.luva, '#f1f5f9') : '#f1f5f9'), luva: goleiro || v.luva === 'sim',
+      raspa: barbaPintada ? (RASPA[v.cabelo] || 0) : 0, camisa: C(c1), c2: C(c2), manga: C(manga), calcao: C(calcao), meiao: uniImg && uniImg.meiao ? uniImg.meiao[0] : C(meiao),
+      chuteira: uniImg && uniImg.chuteira ? uniImg.chuteira[0] : C(op.chuteira || (chutTime ? c1 : cor.chuteira)), luvaCor: C(goleiro ? hexOk(u.luva, '#f1f5f9') : '#f1f5f9'), luva: goleiro || v.luva === 'sim',
       mangaLonga: goleiro || op.mangaLonga || (u.mangaTipo ? u.mangaTipo === 'longa' : v.manga === 'longa'), meiaoBaixo: v.meiao === 'baixo', golaV: u.gola === 'v', padrao: padraoGlsl, arte: arte,
-      estChut: EST_CHUT[v.estiloChuteira] || 0, chuteira2: C(op.chuteira2 || cor.chuteira2 || '#f2f2f2'), cano: v.cano === 'alto',
-      estMeiao: EST_MEIAO[v.estiloMeiao] || 0, meiao2: C(op.meiao2 || (hc ? '#000000' : c2)),
-      uni: uniImg });
+      estChut: EST_CHUT[v.estiloChuteira] || 0, chuteira2: uniImg && uniImg.chuteira ? uniImg.chuteira[1] : C(op.chuteira2 || (chutTime ? c2 : cor.chuteira2) || '#f2f2f2'), cano: v.cano === 'alto',
+      estMeiao: EST_MEIAO[v.estiloMeiao] || 0, meiao2: uniImg && uniImg.meiao ? uniImg.meiao[1] : C(op.meiao2 || (hc ? '#000000' : c2)),
+      uni: uniImg && uniImg.tex ? uniImg : null });
     var U = mCorpo.userData.u;
     malhas.Corpo.material = mCorpo;
     var mOlhos = olhosAtleta(T, malhas.Olhos.material, U); malhas.Olhos.material = mOlhos;
@@ -848,9 +1068,29 @@
     if (!(Q.fim > Q.t)) { Q.fila = []; Q.ini = Q.t; Q.mostrando = -1; }
     Q.fila.push({ sai: d.sai, entra: d.entra, time: d.time }); Q.pendentes++;
     Q.fim = Q.t + 18; // no máximo; acaba antes quando quem entra já entrou
+    // quem vai entrar fica parado do lado do quarto árbitro, perto da placa, até o outro sair (dá pra ver quem é)
+    if (d.jEntra && this.info && this.info.times[d.time] && this.grupo && this.montarBoneco) {
+      try {
+        var lado = d.time === 1 ? 1 : -1, nLado = (Q.esperando || []).filter(function (e) { return e.time === d.time; }).length;
+        var E = this.montarBoneco(this.grupo, this.info.times[d.time], d.time, d.jEntra, false, raiz.LigaVisual, this.hc);
+        E.g.position.set(lado * (0.8 + nLado * 0.7), 0, Q.zLinha + 0.15); E.dir = Math.PI; if (E.raiz) E.raiz.rotation.y = Math.PI; E.vel = 0;
+        if (E.cartao) E.cartao.visible = false; if (E.marcador) E.marcador.visible = false; if (E.placa) E.placa.visible = false;
+        (Q.esperando = Q.esperando || []).push({ B: E, time: d.time, nome: d.jEntra.nome, id: d.jEntra.id });
+      } catch (e) { /* sem o boneco esperando, a troca segue igual */ }
+    }
   };
-  P.trocaFeita = function () {
-    var Q = this.quarto; if (!Q || !(Q.fim > Q.t)) return;
+  P.tirarEsperando = function (e) {
+    var Q = this.quarto; if (!Q || !Q.esperando) return;
+    Q.esperando = Q.esperando.filter(function (x) { return x !== e; });
+    if (this.grupo) this.grupo.remove(e.B.g);
+    if (e.B.mixer) { e.B.mixer.stopAllAction(); if (e.B.modelo) e.B.mixer.uncacheRoot(e.B.modelo); }
+  };
+  P.trocaFeita = function (ev) {
+    var Q = this.quarto; if (!Q) return;
+    // o outro saiu: quem esperava na placa vira o jogador em campo (o boneco do time entra no lugar dele)
+    var self = this;
+    (Q.esperando || []).filter(function (e) { return ev && e.time === ev.time && e.nome === ev.nome; }).slice(0, 1).forEach(function (e) { self.tirarEsperando(e); });
+    if (!(Q.fim > Q.t)) return;
     Q.pendentes = Math.max(0, Q.pendentes - 1);
     if (!Q.pendentes) Q.fim = Math.min(Q.fim, Q.t + 4); // dá tempo de ver quem entra correndo pro campo
   };
@@ -861,6 +1101,12 @@
     var ativo = Q.fim > Q.t;
     Q.vel = 0; Q.dir = Math.PI; Q.raiz.rotation.y = Math.PI;
     this.animarAtleta(Q, dt, calmo, false, false);
+    var self = this;
+    (Q.esperando || []).slice().forEach(function (e) {
+      if (!ativo) { self.tirarEsperando(e); return; }
+      e.B.vel = 0; e.B.dir = Math.PI; if (e.B.raiz) e.B.raiz.rotation.y = Math.PI;
+      if (e.B.atleta || e.B.animado) self.animarAtleta(e.B, dt, calmo, false, false);
+    });
     if (!ativo || !Q.ossosBraco) { Q.placa.visible = false; return; }
     // mais de uma troca: a placa alterna a cada 2,5 s
     var k = Math.floor((Q.t - (Q.ini || 0)) / 2.5) % Math.max(1, Q.fila.length);

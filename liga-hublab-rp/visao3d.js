@@ -221,7 +221,8 @@
     var unid = celulas.reduce(function (t, c) { return t + (c.u || 1); }, 0), voltas = Math.max(1, Math.ceil(8 / unid));
     var pl = document.createElement('canvas'); pl.width = Math.min(8192, voltas * unid * 320); pl.height = 64; var pc = pl.getContext('2d');
     var largCel = pl.width / (voltas * unid);
-    pc.fillStyle = hc ? '#000' : '#0a0f1e'; pc.fillRect(0, 0, pl.width, 64);
+    if (hc) pc.fillStyle = '#000'; else { var fgl = pc.createLinearGradient(0, 0, 0, 64); fgl.addColorStop(0, '#16203d'); fgl.addColorStop(1, '#060a14'); pc.fillStyle = fgl; }
+    pc.fillRect(0, 0, pl.width, 64);
     pc.textBaseline = 'middle'; pc.textAlign = 'center';
     function caber(txt, larg) { var t = 36; do { pc.font = 'bold ' + t + 'px system-ui, sans-serif'; } while (pc.measureText(txt).width > larg && --t > 12); }
     var V = raiz.LigaVisual, cx = 0;
@@ -259,23 +260,32 @@
     // Texto ou a arte de patrocínio que o time subiu; sem nada, o patrocínio da camisa ou o da liga.
     var casa = info.times[0] || {}, pg = (casa.estadio && casa.estadio.patroGol) || {}, ESC = raiz.LigaEscudo;
     var txtPG = String(pg.txt || (casa.uniforme && casa.uniforme.patrocinio) || (patro[0] && (patro[0].txt || patro[0])) || 'HUBLAB.AGENCY').toUpperCase().slice(0, 22);
-    var cvPG = document.createElement('canvas'); cvPG.width = 512; cvPG.height = 128; var xg = cvPG.getContext('2d');
+    // placa no tamanho das de LED (5 m por 0,9 m), visual moderno: fundo escuro, faixa na cor do time e a marca no meio
+    var cvPG = document.createElement('canvas'); cvPG.width = 1024; cvPG.height = 184; var xg = cvPG.getContext('2d');
     var corPG = hexOk(casa.cores && casa.cores.primaria, '#1d4ed8'), corPG2 = hexOk(casa.cores && casa.cores.secundaria, '#ffffff');
     function pintarPG() {
-      var im = pg.arte !== false && ESC && ESC.imagemDoTime ? ESC.imagemDoTime(casa.sigla, 'patrocinio') : null;
-      xg.fillStyle = hc ? '#000' : corPG; xg.fillRect(0, 0, 512, 128);
-      if (im) { xg.fillStyle = '#ffffff'; xg.fillRect(8, 8, 496, 112); ESC.caber(xg, im, 14, 12, 484, 104); return true; }
-      xg.fillStyle = hc ? '#ffd60a' : corPG2; xg.textAlign = 'center'; xg.textBaseline = 'middle';
-      var t = 78; do { xg.font = '900 ' + t + 'px "LigaCondensada", Impact, "Arial Black", sans-serif'; } while (xg.measureText(txtPG).width > 470 && --t > 20);
-      xg.fillText(txtPG, 256, 66); return false;
+      var im = pg.arte !== false && ESC && ESC.imagemDoTime ? ESC.imagemDoTime(casa.sigla, 'patrocinio') : null, W = 1024, H = 184;
+      if (hc) { xg.fillStyle = '#000'; xg.fillRect(0, 0, W, H); }
+      else {
+        var fg = xg.createLinearGradient(0, 0, 0, H); fg.addColorStop(0, '#141c33'); fg.addColorStop(1, '#070b16'); xg.fillStyle = fg; xg.fillRect(0, 0, W, H);
+        xg.fillStyle = corPG; xg.beginPath(); xg.moveTo(0, 0); xg.lineTo(70, 0); xg.lineTo(34, H); xg.lineTo(0, H); xg.closePath(); xg.fill();
+        xg.beginPath(); xg.moveTo(W, 0); xg.lineTo(W - 34, 0); xg.lineTo(W - 70, H); xg.lineTo(W, H); xg.closePath(); xg.fill();
+        xg.fillStyle = corPG; xg.fillRect(0, H - 8, W, 8);
+        xg.fillStyle = 'rgba(255,255,255,0.08)'; xg.fillRect(0, 0, W, 3);
+      }
+      if (im) { ESC.caber(xg, im, 110, 16, W - 220, H - 40); return true; }
+      xg.fillStyle = hc ? '#ffd60a' : (luzCor(corPG2) < 0.25 ? '#ffffff' : corPG2); xg.textAlign = 'center'; xg.textBaseline = 'middle';
+      var t = 96; do { xg.font = '900 ' + t + 'px "LigaCondensada", Impact, "Arial Black", sans-serif'; } while (xg.measureText(txtPG).width > W - 240 && --t > 20);
+      xg.fillText(txtPG, W / 2, H / 2 - 2); return false;
     }
+    function luzCor(hx) { var n = parseInt(String(hx).slice(1), 16); return (((n >> 16) & 255) * 0.299 + ((n >> 8) & 255) * 0.587 + (n & 255) * 0.114) / 255; }
     pintarPG();
     var texPG = this.texturaCanvas(cvPG), matPG = new T.MeshStandardMaterial({ map: texPG, roughness: 0.8, side: T.DoubleSide });
     if (ESC && ESC.aoCarregar && pg.arte !== false) ESC.aoCarregar(function (sg, tipo) { if (String(sg).toUpperCase() === String(casa.sigla || '').toUpperCase() && tipo === 'patrocinio' && pintarPG()) texPG.needsUpdate = true; });
     [-1, 1].forEach(function (s) { [-1, 1].forEach(function (u) {
-      var tap = new T.Mesh(new T.PlaneGeometry(7, 1.6), matPG);
+      var tap = new T.Mesh(new T.PlaneGeometry(5, 0.9), matPG);
       // deitado atrás da linha de fundo, ao lado da trave, levantado uns 35 graus olhando pro meio do campo
-      tap.position.set(s * (MW + 1.1), 0.5, u * (C.gol / 2 + 1.6 + 3.5));
+      tap.position.set(s * (MW + 1.1), 0.3, u * (C.gol / 2 + 1.6 + 2.5));
       tap.rotation.set(0, -s * Math.PI / 2, 0); tap.rotateX(-0.95);
       tap.receiveShadow = true; g.add(tap);
     }); });

@@ -234,7 +234,7 @@
   }
   // ---------- imagens que o dono do time subiu na liga oficial (escudo, patrocínio, uniforme, bandeira, camisa da torcida) ----------
   // A liga guarda em clube.identidade.imagens[tipo] = 'imagem/<nome>'; o arquivo mora no servidor da liga (liga/imagem/<nome>).
-  var TIPOS_IMAGEM = ['escudo', 'patrocinio', 'uniforme', 'bandeira', 'torcida'];
+  var TIPOS_IMAGEM = ['escudo', 'patrocinio', 'uniforme', 'uniformeCostas', 'uniformeLado', 'uniformeCalcao', 'uniformeMeiao', 'uniformeChuteira', 'bandeira', 'torcida'];
   var oficiais = {}, cacheOf = {}, ouvintes = [];
   function baseOficial() {
     var u = raiz && raiz.LIGA_OFICIAL_URL;

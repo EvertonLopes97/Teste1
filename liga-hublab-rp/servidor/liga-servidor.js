@@ -366,7 +366,7 @@ function LigaServidor(op) {
 
   // ---------- imagens do time (escudo, patrocínio, uniforme, bandeira, camisa da torcida) ----------
   // o arquivo fica no disco do servidor; a liga guarda só o endereço curto. Devolve o endereço antigo pra apagar.
-  const TIPOS_IMAGEM = ['escudo', 'patrocinio', 'uniforme', 'bandeira', 'torcida'];
+  const TIPOS_IMAGEM = ['escudo', 'patrocinio', 'uniforme', 'uniformeCostas', 'uniformeLado', 'uniformeCalcao', 'uniformeMeiao', 'uniformeChuteira', 'bandeira', 'torcida'];
   function definirImagem(quem, sigla, tipo, ref) {
     sigla = String(sigla || '').toUpperCase();
     if (!liga.clubes[sigla]) return { ok: false, erro: 'Time não encontrado.', status: 404 };
@@ -504,7 +504,7 @@ function LigaServidor(op) {
       if (G.congelarJogo && G.congelarJogo(liga, jogo, t)) salvar();
       const c = liga.config || {}, meu = s => { const cl = liga.clubes[s]; return !!(quem && cl && (quem.admin || cl.dono === quem.pessoa)); };
       return { id: jogo.id, casa: jogo.casa, fora: jogo.fora, inicio: jogo.inicio, placar: jogo.placar || null, oficial: jogo.oficial, rodada: jogo.rodada,
-               estado: G.estadoHorario(liga, jogo, t), op: G.opcoesPartida(liga, jogo), cfg: { intervaloTempoSeg: c.intervaloTempoSeg | 0, fuso: c.fuso },
+               estado: G.estadoHorario(liga, jogo, t), op: G.opcoesPartida(liga, jogo), semFoto: !!(jogo.placar && !jogo.op), cfg: { intervaloTempoSeg: c.intervaloTempoSeg | 0, fuso: c.fuso },
                meus: [meu(jogo.casa), meu(jogo.fora)] };
     },
     congelarAoVivo(agora) {

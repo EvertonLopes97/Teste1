@@ -22,30 +22,42 @@
   }
   function iniciais(n) { return String(n || '?').split(' ').filter(Boolean).slice(0, 2).map(function (p) { return p[0]; }).join('').toUpperCase(); }
 
-  // painel de patrocinadores: as marcas em diagonal, repetidas, como o backdrop de entrevista
+  // painel de patrocinadores (backdrop de entrevista): fundo escuro moderno, marcas pequenas em grade alternada,
+  // no tamanho de verdade (cada marca tem uns 90 cm de largura no painel 3D, não fica gigante atrás do jogador)
   function backdrop(x, W, H, d) {
     var hc = d.contraste, lista = (d.patrocinios && d.patrocinios.length ? d.patrocinios : [{ placa: 'LIGA HUBLAB RP' }])
       .map(function (p) { return String(p.placa || p.nome || '').toUpperCase(); });
     lista.unshift('LIGA HUBLAB RP');
-    x.fillStyle = hc ? '#000' : '#f1f5f9'; x.fillRect(0, 0, W, H);
-    var cel = W / 4.2, alt = H / 5.2, cores = hc ? ['#fff'] : ['#0f172a', '#b91c1c', '#1d4ed8', '#15803d', '#a16207'];
+    if (hc) { x.fillStyle = '#000'; x.fillRect(0, 0, W, H); }
+    else {
+      var fg = x.createLinearGradient(0, 0, W, H); fg.addColorStop(0, '#0b1226'); fg.addColorStop(0.55, '#121c3a'); fg.addColorStop(1, '#0a1022'); x.fillStyle = fg; x.fillRect(0, 0, W, H);
+      // riscos finos em diagonal, bem de leve
+      x.save(); x.strokeStyle = 'rgba(255,255,255,0.035)'; x.lineWidth = Math.max(1, W / 800);
+      for (var r = -H; r < W; r += W / 26) { x.beginPath(); x.moveTo(r, H); x.lineTo(r + H * 0.6, 0); x.stroke(); }
+      x.restore();
+    }
+    var cols = 7, linhas = 6, cel = W / cols, alt = H / linhas, cores = hc ? ['#ffffff'] : ['#ffffff', '#facc15', '#e2e8f0', '#7dd3fc'];
     var k = 0;
-    for (var linha = -1; linha < 7; linha++) {
-      for (var col = -1; col < 6; col++) {
+    for (var linha = 0; linha < linhas; linha++) {
+      for (var col = -1; col <= cols; col++) {
         var cx = col * cel + (linha % 2 ? cel / 2 : 0), cy = linha * alt;
         var txt = lista[k % lista.length], cor = cores[k % cores.length]; k++;
         x.save(); x.translate(cx + cel / 2, cy + alt / 2);
         // a liga entra com o monograma HL (o símbolo das peças pequenas)
-        if (txt === 'LIGA HUBLAB RP' && window.LigaSimbolo) { x.globalAlpha = hc ? 1 : 0.92; window.LigaSimbolo.hl(x, -cel * 0.28, -alt * 0.36, cel * 0.56, alt * 0.72, hc); x.restore(); continue; }
-        var tam = Math.min(alt * 0.36, cel * 1.5 / Math.max(6, txt.length));
+        if (txt === 'LIGA HUBLAB RP' && window.LigaSimbolo) { x.globalAlpha = hc ? 1 : 0.9; window.LigaSimbolo.hl(x, -cel * 0.16, -alt * 0.26, cel * 0.32, alt * 0.52, hc); x.restore(); continue; }
+        var tam = Math.min(alt * 0.22, cel * 1.1 / Math.max(6, txt.length));
         x.font = '800 ' + tam + 'px system-ui, Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
-        x.fillStyle = cor; x.globalAlpha = hc ? 1 : 0.85;
-        x.fillText(txt, 0, 0, cel * 0.9);
+        x.fillStyle = cor; x.globalAlpha = hc ? 1 : 0.92;
+        x.fillText(txt, 0, 0, cel * 0.78);
+        if (!hc) { var lw = Math.min(cel * 0.78, x.measureText(txt).width); x.globalAlpha = 0.55; x.fillStyle = '#facc15'; x.fillRect(-lw / 2, tam * 0.62, lw, Math.max(1, tam * 0.07)); }
         x.restore();
       }
     }
-    // faixa de luz suave (só fora do alto contraste)
-    if (!hc) { var g = x.createRadialGradient(W * 0.55, H * 0.4, 10, W * 0.55, H * 0.45, W * 0.7); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(15,23,42,.35)'); x.fillStyle = g; x.fillRect(0, 0, W, H); }
+    // luz de estúdio no meio e borda de baixo com a faixa da liga
+    if (!hc) {
+      var g = x.createRadialGradient(W * 0.5, H * 0.42, 10, W * 0.5, H * 0.45, W * 0.75); g.addColorStop(0, 'rgba(255,255,255,0.06)'); g.addColorStop(1, 'rgba(2,6,23,.45)'); x.fillStyle = g; x.fillRect(0, 0, W, H);
+      var fb = x.createLinearGradient(0, 0, W, 0); fb.addColorStop(0, '#6d28d9'); fb.addColorStop(0.5, '#facc15'); fb.addColorStop(1, '#0e7490'); x.fillStyle = fb; x.fillRect(0, H - H * 0.012, W, H * 0.012);
+    }
   }
 
   // jogador: ombros com a camisa do time e o rosto (foto, rosto desenhado ou iniciais)

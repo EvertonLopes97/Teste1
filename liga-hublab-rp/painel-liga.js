@@ -1935,7 +1935,12 @@
   var ARTES = [
     { tipo: 'escudo', nome: 'Escudo', dica: 'PNG com fundo transparente fica melhor. Vai quadrado, 512 por 512.', max: 512, quadrado: true, png: true },
     { tipo: 'patrocinio', nome: 'Arte do patrocínio', dica: 'A logo do patrocinador. Aparece no peito da camisa, no painel e no jogo 3D.', max: 600, png: true },
-    { tipo: 'uniforme', nome: 'Uniforme pronto', dica: 'Imagem do uniforme inteiro. Aparece no lugar do desenho do uniforme.', max: 1200, png: true },
+    { tipo: 'uniforme', nome: 'Uniforme (frente ou completo)', dica: 'A camisa de frente, ou o uniforme inteiro numa imagem só: camisa em cima, calção embaixo, meião e chuteira no pé. Se vier a frente e as costas lado a lado, o jogo separa sozinho. A camisa veste o jogador todo, não fica colada no peito.', max: 1200, png: true },
+    { tipo: 'uniformeCostas', nome: 'Camisa de costas', dica: 'Opcional. A camisa vista de trás, sem número e sem nome (o jogo põe o de cada jogador). Sem ela, as costas repetem o desenho da frente sem o patrocínio.', max: 1200, png: true },
+    { tipo: 'uniformeLado', nome: 'Manga (lado)', dica: 'Opcional. A camisa vista de lado ou só a manga. Vira a manga do jogador.', max: 800, png: true },
+    { tipo: 'uniformeCalcao', nome: 'Calção', dica: 'Opcional. O calção sozinho, de frente.', max: 800, png: true },
+    { tipo: 'uniformeMeiao', nome: 'Meião', dica: 'Opcional. O meião sozinho. O jogo pega a cor e o detalhe dele.', max: 600, png: true },
+    { tipo: 'uniformeChuteira', nome: 'Chuteira', dica: 'Opcional. A chuteira sozinha. O jogo pega a cor e o detalhe dela.', max: 600, png: true },
     { tipo: 'bandeira', nome: 'Bandeira', dica: 'Fica melhor deitada (mais larga que alta). Aparece no lugar do desenho da bandeira.', max: 1200 },
     { tipo: 'torcida', nome: 'Camisa da torcida', dica: 'Foto ou arte da camisa da torcida. Aparece no lugar do desenho.', max: 1200, png: true }
   ];
@@ -2250,12 +2255,12 @@
     if (!v.acessorios && V.normalizarVisual) atual.acessorios = V.normalizarVisual(v, 'x').acessorios;
     function mudou() { grades.forEach(function (g) { g.redesenhar(); }); if (aoMudar) aoMudar(); }
     // cada opção aparece no próprio boneco 3D do jogo (o desenho 2D fica só enquanto o 3D carrega, ou se o aparelho não tiver 3D)
-    var L3 = window.LigaVitrine3D, ENQUADRA = { cabelo: 'cabelo' }, GIRO = { cabelo: 0.6, nariz: 0.45, queixo: 0.5, macas: 0.45, orelhas: 1.25, marca: 0.25 };
+    var L3 = window.LigaVitrine3D, ENQUADRA = { cabelo: 'cabelo', estiloChuteira: 'pe', chuteira: 'pe', corChuteira2: 'pe', cano: 'pe', estiloMeiao: 'meiao', meiao: 'meiao' }, GIRO = { cabelo: 0.6, nariz: 0.45, queixo: 0.5, macas: 0.45, orelhas: 1.25, marca: 0.25 };
     if (L3 && L3.limparFila) L3.limparFila();
-    function rostoCom(k, val) { return function (ctx, w, hh, id) {
+    function rostoCom(k, val, desenho2d) { return function (ctx, w, hh, id) {
       var o = {}; o[k] = val ? val(id) : id; var c = cores(), vis = V.normalizarVisual(Object.assign({}, atual, o, { acessorios: [] }), 'x');
       var cv = ctx.canvas, chave = k + '|' + JSON.stringify(vis) + '|' + c.primaria; cv.dataset.chave3d = chave;
-      if (cv.dataset.feito3d !== chave) V.desenharRosto(ctx, w, vis, c.primaria, c.secundaria);
+      if (cv.dataset.feito3d !== chave) (desenho2d || function (x, ww) { V.desenharRosto(x, ww, vis, c.primaria, c.secundaria); })(ctx, w, vis, c);
       if (!L3 || !L3.miniatura || !window.WebGLRenderingContext) return;
       L3.miniatura({ jogador: { visual: vis, pos: 'ATA' }, time: { cores: c, uniforme: {} } }, ENQUADRA[k] || 'rosto', GIRO[k] || 0).then(function (img) {
         if (cv.dataset.chave3d !== chave) return;
@@ -2263,8 +2268,8 @@
         x.fillStyle = '#0f172a'; x.fillRect(0, 0, cv.width, cv.height); x.drawImage(img, 0, 0, cv.width, cv.height); cv.dataset.feito3d = chave;
       }, function () { /* sem 3D: fica o desenho */ });
     }; }
-    function grade(k, ids, nomes, rotulo, conv, tam) {
-      var g = escolhaVisual(ids, String(atual[k]), nomes, rostoCom(k, conv), rotulo, tam || 72);
+    function grade(k, ids, nomes, rotulo, conv, tam, desenho2d) {
+      var g = escolhaVisual(ids, String(atual[k]), nomes, rostoCom(k, conv, desenho2d), rotulo, tam || 72);
       g.addEventListener('change', function () { atual[k] = conv ? conv(g.value) : g.value; mudou(); });
       grades.push(g); return g;
     }
@@ -2326,17 +2331,37 @@
     var gAcess = h('div', {}, h('p', { class: 'dica' }, 'Toque pra pôr ou tirar. As 3 primeiras vagas são grátis; da 4ª à 6ª são vagas pagas, liberadas de graça enquanto a liga está em teste. Os itens "só fora de campo" aparecem na vitrine, nas artes e na entrevista, e somem no jogo.'), contador, gradeA);
     // corpo e uniforme (o resto continua em lista)
     var linhaCorpo = h('div', { class: 'campos' });
-    var ROT = { estiloChuteira: { lisa: 'Lisa', bico: 'Bico de outra cor', risca: 'Risca do lado', degrade: 'Degradê', sola: 'Sola colorida' },
-                estiloMeiao: { liso: 'Liso', listras: 'Duas listras no topo', listrado: 'Listrado', punho: 'Punho colorido' } };
-    [['porte', null], ['altura', null], ['manga', null], ['meiao', null], ['estiloMeiao', null], ['chuteira', null], ['estiloChuteira', null], ['corChuteira2', null], ['cano', null], ['luva', null]].forEach(function (par) {
+    // desenho 2D simples enquanto o 3D carrega (ou se o aparelho não tiver 3D)
+    function peca2d(tipo) { return function (x, w, vis, c) {
+      var H = x.canvas.height, cc = V.COR_CHUTEIRA || {}, k1 = vis.estiloChuteira === 'time' ? c.primaria : (cc[vis.chuteira] || '#121212'), k2 = vis.estiloChuteira === 'time' ? c.secundaria : (cc[vis.corChuteira2] || '#f2f2f2');
+      x.fillStyle = '#0f172a'; x.fillRect(0, 0, w, H);
+      x.fillStyle = c.primaria; x.fillRect(w * 0.34, tipo === 'meiao' ? H * 0.08 : 0, w * 0.2, tipo === 'meiao' ? H * 0.66 : H * 0.5);
+      if (tipo === 'meiao' && vis.estiloMeiao !== 'liso') { x.fillStyle = c.secundaria; x.fillRect(w * 0.34, H * 0.16, w * 0.2, H * 0.08); if (vis.estiloMeiao === 'metade' || vis.estiloMeiao === 'punho') x.fillRect(w * 0.34, H * 0.08, w * 0.2, H * 0.24); }
+      x.fillStyle = k1; x.beginPath(); x.moveTo(w * 0.3, H * (tipo === 'meiao' ? 0.72 : 0.48)); x.lineTo(w * 0.58, H * (tipo === 'meiao' ? 0.72 : 0.48));
+      x.quadraticCurveTo(w * 0.9, H * 0.8, w * 0.88, H * 0.9); x.lineTo(w * 0.26, H * 0.9); x.closePath(); x.fill();
+      if (vis.estiloChuteira && vis.estiloChuteira !== 'lisa') { x.fillStyle = k2; x.fillRect(w * 0.4, H * 0.76, w * 0.38, H * 0.05); }
+    }; }
+    function cores2(k) { var m = {}; Object.keys(V.COR_CHUTEIRA || {}).forEach(function (id) { m[id] = V.COR_CHUTEIRA[id]; }); return bolinhasCor(k, m, V.NOMES_COR_CHUTEIRA || {}); }
+    var gChut = h('div', {},
+      h('p', { class: 'dica' }, 'Desenhos sem marca de fábrica. "Cores do time" pinta a chuteira com as cores do seu time.'),
+      grade('estiloChuteira', V.OPCOES.estiloChuteira, V.NOMES_EST_CHUT || {}, 'Desenho da chuteira', null, 80, peca2d('pe')),
+      h('h4', {}, 'Cor da chuteira'), cores2('chuteira'),
+      h('h4', {}, 'Segunda cor (do desenho)'), cores2('corChuteira2'),
+      h('h4', {}, 'Cano'), grade('cano', V.OPCOES.cano, { baixo: 'Cano baixo', alto: 'Cano alto' }, 'Cano da chuteira', null, 72, peca2d('pe')));
+    var gMeiao = h('div', {},
+      grade('estiloMeiao', V.OPCOES.estiloMeiao, V.NOMES_EST_MEIAO || {}, 'Desenho do meião', null, 80, peca2d('meiao')),
+      h('h4', {}, 'Altura do meião'), grade('meiao', V.OPCOES.meiao, { alto: 'Meião alto', baixo: 'Meião baixo' }, 'Altura do meião', null, 72, peca2d('meiao')));
+    // corpo (o resto continua em lista)
+    var linhaCorpo = h('div', { class: 'campos' });
+    [['porte', null], ['altura', null], ['manga', null], ['luva', null]].forEach(function (par) {
       var k = par[0], el;
       if (!V.OPCOES[k] && k !== 'altura') return;
       if (k === 'altura') el = entrada('number', atual.altura || 178, { min: 150, max: 210 });
-      else el = selecao(V.OPCOES[k].map(function (id) { return [id, (ROT[k] && ROT[k][id]) || id]; }), atual[k] || V.OPCOES[k][0]);
+      else el = selecao(V.OPCOES[k].map(function (id) { return [id, id]; }), atual[k] || V.OPCOES[k][0]);
       sels[k] = el; el.addEventListener('change', function () { atual[k] = k === 'altura' ? +el.value : el.value; if (aoMudar) aoMudar(); });
       linhaCorpo.appendChild(campo(V.NOMES[k] || k, el));
     });
-    [['Rosto', gRosto, true], ['Detalhes do rosto', gDetalhes, false], ['Cabelo', gCabelo, true], ['Acessórios', gAcess, false], ['Corpo e uniforme', linhaCorpo, false]].forEach(function (g) {
+    [['Rosto', gRosto, true], ['Detalhes do rosto', gDetalhes, false], ['Cabelo', gCabelo, true], ['Acessórios', gAcess, false], ['Chuteira', gChut, false], ['Meião', gMeiao, false], ['Corpo e uniforme', linhaCorpo, false]].forEach(function (g) {
       box.appendChild(h('details', { class: 'grupo-visual', open: g[2] }, h('summary', {}, g[0]), g[1]));
     });
     return { el: box, valor: function () { return Object.assign({}, atual, { acessorios: atual.acessorios.slice() }); }, redesenhar: mudou };
