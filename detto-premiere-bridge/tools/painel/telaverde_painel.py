@@ -127,7 +127,7 @@ def _fila():
 
 # muda quando o JEITO de montar muda: o que foi feito no jeito antigo é refeito sozinho (09/dez: ele não quis o
 # recorte; agora é ele inteiro com o fundo dele e a imagem num quadro em cima)
-JEITO = "quadro-1"
+JEITO = "quadro-2"
 
 
 def _marca(grav, estado_):

@@ -283,8 +283,8 @@ def para_saida(t, tr):
     return acc
 
 
-def monta_cenas(fs, tr, minimo=2.5, maximo=6.0):
-    """frases (as que ficaram) → cenas de 2,5 a 6 s no vídeo editado: uma imagem por cena"""
+def monta_cenas(fs, tr, minimo=2.0, maximo=4.0):
+    """frases (as que ficaram) → cenas de 2 a 4 s no vídeo editado (ritmo de Reels): uma imagem por cena"""
     total = sum(b - a for a, b in tr)
     itens = []
     for f in fs:
@@ -392,7 +392,11 @@ Regras:
   o jogador), não a mesma busca.
 - Para o Cartola FC: "Cartola FC" (logo/app); para jogo: os dois times e o que aconteceu ("Palmeiras x Flamengo gol").
 
-Responda SÓ o JSON: {"cenas": [{"n": 1, "busca": "...", "midia": "video", "en": "...", "tipo": "...", "exige": ["..."]}]}
+- "jogo": o JOGO de que ela fala no vídeo todo, se fala de um ("Palmeiras x Toluca"); vazio se não é sobre um jogo.
+  Num lance desse jogo, a "busca" leva o jogador + os DOIS times ("gol Flaco López Palmeiras x Toluca") e o "exige"
+  leva o sobrenome do jogador e o adversário (["López", "Toluca"]). Nunca busque programa de TV/debate/notícia.
+
+Responda SÓ o JSON: {"jogo": "...", "cenas": [{"n": 1, "busca": "...", "midia": "video", "en": "...", "tipo": "...", "exige": ["..."]}]}
 """
 
 
@@ -407,6 +411,9 @@ def decide_termos(cenas, titulo="", roteiro="", sem_ia=False):
         log(f"   pedindo à IA o que buscar em {len(cenas)} cena(s)…")
         resp = ia_json(txt)
     por_n = {}
+    jogo = str(resp.get("jogo") or "").strip()[:60] if isinstance(resp, dict) else ""
+    if jogo:
+        log(f"   jogo do vídeo: {jogo}")
     if isinstance(resp, dict):
         for x in resp.get("cenas") or []:
             try:
@@ -414,6 +421,7 @@ def decide_termos(cenas, titulo="", roteiro="", sem_ia=False):
             except (TypeError, ValueError):
                 continue
     for c in cenas:
+        c["jogo"] = jogo
         x = por_n.get(c["n"])
         if x and str(x.get("busca") or "").strip():
             c["termo"] = str(x["busca"]).strip()[:80]
@@ -608,17 +616,32 @@ def _ytdlp(args, tempo=240):
             return subprocess.CompletedProcess(args, 1, "", f"yt-dlp passou de {tempo} s")
 
 
-FORA_YT = re.compile(r"\b(ao vivo|live|react|reagindo|reacao|podcast|efootball|pes 20|fifa|fc 2\d|simulacao|gameplay|tutorial)\b")
+FORA_YT = re.compile(r"\b(ao vivo|live|react|reagindo|reacao|podcast|efootball|pes 20|fifa|fc 2\d|simulacao|gameplay|tutorial|"
+                     r"jogo aberto|donos da bola|mesa redonda|bate bola|linha de passe|fox sports radio|redacao sportv|"
+                     r"seleção sportv|selecao sportv|g1|jornal|noticias|noticia|boletim|debate|debatem|opiniao|analise|"
+                     r"analisa|comentarista|comentaristas|resenha|cortes|corte|entrevista|coletiva|programa|pod|"
+                     r"craque neto|vampeta|mauro cezar|pvc|youtuber|vlog|bastidores|treino|fala|falou|diz|disse|apos o|pos jogo|"
+                     r"explica|reage|zoa|zoeira|resposta|responde|manda recado|desabafa|detona|critica|opina)\b")
+# canal de programa/debate (o título pode até ser "gol de fulano", mas o vídeo é gente falando)
+FORA_CANAL = re.compile(r"\b(jogo aberto|donos da bola|mesa redonda|craque neto|vampeta|podcast|pod|react|resenha|"
+                        r"debate|g1|ge globo|uol esporte|jovem pan|os donos)\b")
+# cara de lance (o que ele quer no quadro quando fala de jogo): sem isto no título, não é o lance
+LANCE_YT = re.compile(r"\b(gol|gols|golaco|golacos|lance|lances|melhores momentos|highlights|goal|goals|defesa|defesaca|"
+                      r"penalti|penalty|falta|drible|assistencia|campeao|campeoes|taca|trofeu|titulo|comemora\w*|"
+                      r"levanta\w*|festa|torcida|resumo|compacto|vitoria|virada|classifica\w*)\b")
 _YT_BUSCAS = {}
+_MM_USO = {}
 
 
-def youtube(termo, exige, cache, usados):
+def youtube(termo, exige, cache, usados, lance=False, recente=False, ini_fixo=None):
     """um pedaço de ~8 s de um vídeo do YouTube sobre o termo (lance, melhores momentos, notícia). Pula o começo
     (vinheta/apresentador) e não repete o mesmo vídeo no mesmo vídeo dele."""
     if not termo:
         return None
-    if termo not in _YT_BUSCAS:
-        r = _ytdlp(["--flat-playlist", "--dump-json", f"ytsearch12:{termo}"], tempo=150)
+    chave = f"{termo}|{'recente' if recente else 'relevante'}"
+    if chave not in _YT_BUSCAS:
+        # recente: os MAIS NOVOS primeiro (o jogo de ontem, não o de 2019)
+        r = _ytdlp(["--flat-playlist", "--dump-json", f"{'ytsearchdate' if recente else 'ytsearch'}15:{termo}"], tempo=150)
         achados = []
         for linha in (r.stdout or "").splitlines():
             try:
@@ -629,26 +652,35 @@ def youtube(termo, exige, cache, usados):
                 achados.append(v)
         if not achados and r.returncode != 0:
             raise RuntimeError((r.stderr or "busca falhou").strip().splitlines()[-1][:160])
-        _YT_BUSCAS[termo] = achados
+        _YT_BUSCAS[chave] = achados
     ex = [norm(e) for e in exige if norm(e)]
     # 1º os vídeos curtos (até 2 min: quase sempre É o lance), depois os longos (melhores momentos/notícia)
-    curtos = [v for v in _YT_BUSCAS[termo] if 0 < float(v.get("duration") or 0) <= 120]
-    for v in curtos + [v for v in _YT_BUSCAS[termo] if v not in curtos]:
+    todos = _YT_BUSCAS[chave]
+    curtos = [v for v in todos if 0 < float(v.get("duration") or 0) <= 120]
+    for v in curtos + [v for v in todos if v not in curtos]:
         tit = v.get("title") or ""
         dur = float(v.get("duration") or 0)
         if v["id"] in usados or FORA_YT.search(norm(tit)) or (dur and not 6 <= dur <= 1800) or v.get("live_status") == "is_live":
             continue
         if ex and not all(e in norm(tit) for e in ex):
             continue
+        canal = norm(v.get("channel") or v.get("uploader") or "")
+        if FORA_CANAL.search(canal) or (lance and not LANCE_YT.search(norm(tit))):
+            continue
+        if lance and dur and dur > 900:    # lance/melhores momentos não passam de 15 min (jogo inteiro/programa sim)
+            continue
         # lance curto: o lance costuma estar no meio (antes é a jogada armando, depois o replay)
         ini = 0.0 if dur <= 15 else dur * 0.3 if dur <= 120 else min(dur * 0.22, 75.0)
+        if ini_fixo is not None and dur:
+            ini = min(ini_fixo, max(0.0, dur - 9))
         dest = cache / f"yt_{v['id']}_{int(ini)}.mp4"
         if not (dest.exists() and dest.stat().st_size > 50_000):
             _ytdlp(["-f", "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080]/b", "--download-sections",
                     f"*{ini:.0f}-{ini + 8:.0f}", "--force-keyframes-at-cuts", "--match-filter", "!is_live",
                     "--merge-output-format", "mp4", "-o", str(dest), f"https://www.youtube.com/watch?v={v['id']}"], tempo=300)
         if dest.exists() and dest.stat().st_size > 50_000 and sonda(dest)["dur"] >= 2:
-            usados.add(v["id"])
+            if ini_fixo is None:
+                usados.add(v["id"])
             return {"arquivo": str(dest), "fonte": "YouTube", "licenca": "do dono do vídeo",
                     "credito": f"{tit} — https://www.youtube.com/watch?v={v['id']}"}
     return None
@@ -670,13 +702,25 @@ def busca_internet(cena, cache, falhas, so_livre=False, usados_yt=None):
     """banco livre na ordem certa para o tipo da cena; fonte que falhou 3x seguidas é pulada no resto do vídeo"""
     termo, en, tipo, exige = cena.get("termo", ""), cena.get("en") or cena.get("termo", ""), cena.get("tipo", "geral"), cena.get("exige") or []
     usados_yt = usados_yt if usados_yt is not None else set()
-    if not so_livre:   # o que ELE pediu: clipe/lance de verdade primeiro, depois foto da internet
-        ordem_web = [("YouTube", lambda: youtube(termo, exige, cache, usados_yt)),
-                     ("Fotos", lambda: foto_web(termo, exige, cache)),
-                     ("YouTube", lambda: youtube(termo, [], cache, usados_yt) if exige else None)]
-        # ação (gol, lance, taça) → vídeo primeiro; pessoa/logo parado → foto primeiro
-        if cena.get("midia") == "foto" or (not cena.get("midia") and cena.get("n", 1) % 3 == 0):
-            ordem_web = [ordem_web[1], ordem_web[0], ordem_web[2]]
+    if not so_livre:   # o que ELE pediu: o LANCE de verdade do jogo que ele fala (o mais recente), ou a foto da pessoa
+        jogo = cena.get("jogo") or ""
+        lance = bool(jogo) or cena.get("midia") == "video"
+        times = [t.strip() for t in re.split(r"\s+(?:x|vs\.?|versus|contra)\s+", jogo, flags=re.I) if t.strip()][:2]
+
+        def melhores_momentos():
+            if not jogo:
+                return None
+            q = f"{jogo} melhores momentos"
+            k = _MM_USO.get(q, 0)
+            _MM_USO[q] = k + 1
+            # sem o clipe do lance exato: um pedaço DIFERENTE dos melhores momentos do jogo a cada cena
+            return youtube(q, times, cache, usados_yt, lance=True, recente=True, ini_fixo=12 + 23 * k)
+
+        clipe = [("YouTube", lambda: youtube(termo, exige, cache, usados_yt, lance=lance, recente=bool(jogo))),
+                 ("YouTube", lambda: youtube(termo, exige, cache, usados_yt, lance=lance) if jogo else None),
+                 ("YouTube", melhores_momentos)]
+        foto = [("Fotos", lambda: foto_web(termo, exige, cache))]
+        ordem_web = foto + clipe if cena.get("midia") == "foto" else clipe + foto
         for nome, fn in ordem_web:
             if falhas.get(nome, 0) >= 3:
                 continue
@@ -725,6 +769,10 @@ def acha_midias(cenas, pasta_imagens, sem_internet=False, so_livre=False):
             c.update(r)
             usados.add(r["arquivo"])
             log(f"   cena {c['n']:>2}: {r['fonte']:<20} ← “{c.get('termo', '')}”")
+        elif c["n"] > 1 and cenas[c["n"] - 2].get("arquivo"):   # quadro vazio no meio quebra o ritmo: segue a anterior
+            ant = cenas[c["n"] - 2]
+            c.update({k: ant.get(k, "") for k in ("arquivo", "fonte", "credito", "licenca")})
+            log(f"   cena {c['n']:>2}: segue a imagem da cena {c['n'] - 1} ← “{c.get('termo', '')}” (não achei outra)")
         else:
             c.update({"arquivo": "", "fonte": "", "credito": "", "licenca": ""})
             log(f"   cena {c['n']:>2}: SEM IMAGEM ← “{c.get('termo', '')}” (ponha {c['n']:02d}.jpg na pasta imagens)")
@@ -1022,7 +1070,7 @@ def compoe(fala, fundo, titulo, saida, cx, lado="centro"):
 # Você fica INTEIRO, com o fundo de onde gravou; a imagem/o lance passa num QUADRO em cima de você (como os do
 # @lucastylty que ele mandou). O quadro nunca desce até a sua cabeça: se faltar espaço, o vídeo desce um pouco e o
 # alto vira o seu próprio fundo desfocado.
-JEITO = "quadro-1"       # o painel refaz sozinho o que foi montado num jeito antigo (igual ao JEITO do telaverde_painel)
+JEITO = "quadro-2"       # o painel refaz sozinho o que foi montado num jeito antigo (igual ao JEITO do telaverde_painel)
 TOPO_QUADRO = 150        # acima disso ficam o nome do perfil e a hora no Instagram/TikTok
 QUADRO_W_MAX = 960
 QUADRO_H_MAX = 540
@@ -1143,7 +1191,11 @@ def cena_quadro(c, i, fala, base, plano, n0, n, tmp, titulo_png_=None):
             fc += (f"[{k}:v]setsar=1,scale={cx['w'] * 2}:{cx['h'] * 2}:force_original_aspect_ratio=increase,"
                    f"crop={cx['w'] * 2}:{cx['h'] * 2}:(iw-ow)/2:(ih-oh)/4,"
                    f"zoompan=z='1+0.06*on/{max(1, n)}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={cx['w']}x{cx['h']}:fps={FPS}[m];")
-        fc += f"[{ult}][m]overlay={cx['x']}:{cx['y']}:eof_action=repeat[q{k}];"
+        if c.get("arquivo") != c.get("_anterior"):   # imagem nova entra rápida (fade de 0,15 s), não seca
+            fc += "[m]format=rgba,fade=t=in:st=0:d=0.15:alpha=1[m2];"
+        else:
+            fc += "[m]format=rgba[m2];"
+        fc += f"[{ult}][m2]overlay={cx['x']}:{cx['y']}:eof_action=repeat:format=auto[q{k}];"
         ult, k = f"q{k}", k + 1
     if titulo_png_:
         entrada += ["-loop", "1", "-i", str(titulo_png_)]
@@ -1175,6 +1227,7 @@ def monta_quadro(fala, cenas, tmp, titulo=""):
     total = int(round(info["dur"] * FPS))
     partes, caixas = [], []
     for i, c in enumerate(cenas):
+        c["_anterior"] = cenas[i - 1].get("arquivo") if i else None
         a = int(round(c["ini"] * FPS))
         b = total if i == len(cenas) - 1 else int(round(c["fim"] * FPS))
         if b - a < 1:

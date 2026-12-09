@@ -601,7 +601,7 @@ function iaCard(){
 }
 async function iaSalva(env){ const v = $("#ia_" + env).value.trim(); if(!v){ toast("cole a chave primeiro", true); return; }
   const r = await api("ia_chave", {nome: env, valor: v}); $("#ia_" + env).value = ""; editando = false; toast(r.msg, 5000); carrega(true); }
-const VERSAO_TELA = "2026-12-09c";
+const VERSAO_TELA = "2026-12-09d";
 // ---- CENTRAL (05/dez): o Claude escreve <Drive>\DETTO\central\central.json; aqui só mostra e guarda as suas marcas
 function cenDias(d){
   if(!d) return null;
@@ -1224,7 +1224,7 @@ function telaVerdeCard(T){
   return `<div class="card" style="margin-bottom:14px;border:2px solid var(--lima)">
     <b>🟩 Tela verde — você fala, eu monto</b>
     <small style="display:block;opacity:.75;margin:4px 0 8px"><b>Jogou a gravação na pasta <b>${esc(T.destino||"")}</b> do Drive? Eu monto SOZINHO</b> (uma de cada vez, quando terminar de subir) e ela aparece em Prontos. Errou uma frase? Fala de novo que eu tiro a primeira; os silêncios saem.
-    Você fica inteiro, com o fundo de onde gravou, e num <b>quadro em cima</b> passa a imagem/o lance do que você fala: primeiro a sua pasta <b>imagens</b> (dentro da pasta do vídeo; <b>03.jpg</b> vai na cena 3), depois clipe/lance do YouTube e foto da internet. Título só se você escrever um. Veja o <b>Conferir</b> antes de postar.</small>
+    Você fica inteiro, com o fundo de onde gravou, e num <b>quadro em cima</b> passa a imagem/o lance do que você fala: primeiro a sua pasta <b>imagens</b> (dentro da pasta do vídeo; <b>03.jpg</b> vai na cena 3), depois o LANCE do jogo que você fala (o mais recente: o gol, os melhores momentos) e foto das pessoas. Título só se você escrever um. Veja o <b>Conferir</b> antes de postar.</small>
     ${(T.na_fila||[]).length ? `<div style="margin:0 0 6px"><b>Na fila:</b> ${esc(T.na_fila.join(", "))}</div>` : ""}
     <div class="linha">
       <label>Gravação</label>
