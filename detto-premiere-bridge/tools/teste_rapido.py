@@ -60,6 +60,9 @@ CONTRATO = {
     "tools/painel/canais.py": ["estado", "acao", "laco", "ocupado"],
     "tools/painel/historias_painel.py": ["estado", "acao", "arquivo", "laco", "anota"],
     "tools/painel/shop_painel.py": ["estado", "acao", "arquivo"],
+    "tools/painel/telaverde_painel.py": ["estado", "acao", "arquivo", "nome_da"],
+    "tools/telaverde/telaverde.py": ["faz", "frases", "tira_retomadas", "trechos", "monta_cenas", "licenca_livre",
+                                      "destino_padrao", "confere"],
 }
 
 

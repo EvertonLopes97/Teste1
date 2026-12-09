@@ -36,6 +36,7 @@ O painel em memória é o programa **velho** até reiniciar: depois de atualizar
 | **TIKTOK SHOP** | produto → reels de venda | `tools\shop\shop.py` + `cartelas.js` | `E:\DETTO\shop\shop.log`, `produtos_falhos.txt` |
 | **GALO (estádio)** | elenco passando pela sua mão, notas do jogo | `tools\galo\passagem.py`, `notas.py` | sai na tela + `<saida>_conferir.jpg` |
 | **REACT** | DETTO REAGE (câmera + tela + original) | `tools\react\react.py` | sai na tela |
+| **TELA VERDE** | você grava só falando → sem silêncio, imagem do assunto em cima, você recortado embaixo, título (estilo Eduardo Bellini) | `tools\telaverde\telaverde.py`, painel `telaverde_painel.py` | `Meu Drive\DETTO\TelaVerde\<nome>\conferencia.txt` + `conferir.jpg` |
 | **VOZ** | VoiceStudio → Fish → Chatterbox, pronúncia, sem pausas | `tools\canal\voz.py` | o registro de quem chamou |
 | **IA DE TEXTO** | Gemini → IAs grátis → Claude da assinatura | `tools\roteiro_ia.py` | o registro de quem chamou |
 | **IMAGENS** | banco de jogadores/escudos e busca na internet | `tools\jogadores.py`, `tools\busca_imagem.py`, `tools\banco\` | `<job>\imagens_conferir.jpg` |

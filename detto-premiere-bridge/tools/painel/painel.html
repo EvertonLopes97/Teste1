@@ -601,7 +601,7 @@ function iaCard(){
 }
 async function iaSalva(env){ const v = $("#ia_" + env).value.trim(); if(!v){ toast("cole a chave primeiro", true); return; }
   const r = await api("ia_chave", {nome: env, valor: v}); $("#ia_" + env).value = ""; editando = false; toast(r.msg, 5000); carrega(true); }
-const VERSAO_TELA = "2026-12-05b";
+const VERSAO_TELA = "2026-12-09a";
 // ---- CENTRAL (05/dez): o Claude escreve <Drive>\DETTO\central\central.json; aqui só mostra e guarda as suas marcas
 function cenDias(d){
   if(!d) return null;
@@ -1167,7 +1167,7 @@ function reagir(){
       <a class="mini" href="/narrado_arquivo?dia=${encodeURIComponent(v.dia)}&job=${encodeURIComponent(v.job)}&nome=completo.mp4&baixar=1">Baixar</a>` : ""}
       <button class="mini" onclick="narrMontar('${esc(v.dia)}','${esc(v.job)}')">+ minha reação</button>
     </span></div>`).join("");
-  $("#reagirCards").innerHTML = reactCard(E.react) + temasCard(N) + `<div class="card" style="margin-bottom:14px">
+  $("#reagirCards").innerHTML = telaVerdeCard(E.telaverde) + reactCard(E.react) + temasCard(N) + `<div class="card" style="margin-bottom:14px">
     <b>Fazer o vídeo</b>
     <small style="display:block;opacity:.7;margin:4px 0 8px">No formato dos vídeos que você mandou, <b>medido neles</b>: clipe de vídeo novo a cada <b>2,2 s</b>, legenda de 1 a 3 palavras com a palavra-chave em amarelo, narração a 190 palavras/min e o corte a <b>70%</b> da altura. Sai o <b>topo.mp4</b> (só o conteúdo, para você gravar a reação olhando) e o <b>completo.mp4</b> (1080x1920, com a sua reação embaixo).</small>
     <div class="linha">
@@ -1207,6 +1207,51 @@ function reagir(){
     ${(N.log||[]).length ? `<pre class="log" style="margin-top:8px">${esc((N.log||[]).join("\n"))}</pre>` : ""}
   </div>
   <div class="card"><b>Prontos</b>${prontos || `<div class="info">Nada ainda. O <b>topo.mp4</b> é o que você abre para gravar a reação.</div>`}</div>`;
+}
+// TELA VERDE (09/dez, estilo Eduardo Bellini): ele grava SÓ FALANDO o roteiro; sai cortado (sem silêncio), com a imagem
+// do que ele fala em cima, ele recortado embaixo e o título amarelo. Imagens: a pasta dele → bancos livres (com crédito)
+const TV = {grav:"", cam:"", titulo:"", roteiro:""};
+function telaVerdeCard(T){
+  if(!T) return "";
+  const gs = T.gravacoes || [];
+  const opcoes = gs.map((g,i) => `<option value="${esc(g.arq)}" ${TV.grav===g.arq?"selected":""}>${i===0?"⭐ mais nova — ":""}${esc(g.nome)} · ${esc(g.quando)} · ${g.mb} MB</option>`).join("");
+  const arq = (v, nome, baixar) => `/telaverde_arquivo?pasta=${encodeURIComponent(v.pasta)}&nome=${encodeURIComponent(nome)}${baixar?"&baixar=1":""}`;
+  const prontos = (T.prontos||[]).map(v => `<div class="l"><span>${esc(v.pasta)}<small style="display:block;${v.problemas?"color:#e55":"opacity:.6"}">${v.problemas ? "⚠ "+esc(v.problemas) : "✔ conferido"}</small></span><span>
+      <a class="mini" href="${arq(v, v.nome)}" target="_blank">Assistir</a>
+      ${v.conferir ? `<a class="mini" href="${arq(v, "conferir.jpg")}" target="_blank">Conferir</a>` : ""}
+      <a class="mini" href="${arq(v, "creditos.txt")}" target="_blank">Créditos</a>
+      <a class="mini" href="${arq(v, v.nome, true)}">Baixar</a></span></div>`).join("");
+  return `<div class="card" style="margin-bottom:14px;border:2px solid var(--lima)">
+    <b>🟩 Tela verde — você fala, eu monto</b>
+    <small style="display:block;opacity:.75;margin:4px 0 8px"><b>1.</b> Grave (em pé ou deitado o celular, tanto faz) <b>só falando o roteiro</b>, de frente, do peito pra cima. Errou? Fala a frase de novo: eu tiro a primeira. Gravou no celular? Joga em <b>${esc(T.destino||"")}\\entrada</b>.
+    <b>2.</b> Escolha a gravação (título e roteiro são opcionais; o roteiro acerta os nomes na busca). <b>3.</b> Montar: corta os silêncios, põe a imagem do que você fala em cima, você recortado embaixo e o título amarelo.
+    Imagem: primeiro a <b>sua</b> pasta <b>imagens</b> (dentro da pasta do vídeo; <b>03.jpg</b> vai na cena 3), depois só banco <b>livre</b> (Pexels, Pixabay, Wikimedia) — nunca imagem de transmissão. Veja o <b>Conferir</b> antes de postar e cole os <b>Créditos</b> na legenda.</small>
+    <div class="linha">
+      <label>Gravação</label>
+      <select id="tvGrav" style="flex:1;min-width:260px" onchange="TV.grav=this.value">${opcoes || `<option value="">(não achei gravação — cole o caminho ao lado)</option>`}</select>
+      <input type="text" id="tvGravCam" placeholder="ou cole o caminho do arquivo" style="flex:1;min-width:220px" value="${esc(TV.cam)}" oninput="TV.cam=this.value">
+    </div>
+    <div class="linha" style="margin-top:6px">
+      <label>Título</label>
+      <input type="text" id="tvTitulo" maxlength="120" style="flex:1" placeholder="opcional — ex.: A nova bola do Brasileirão é a mais bonita?" value="${esc(TV.titulo)}" oninput="TV.titulo=this.value">
+    </div>
+    <textarea id="tvRoteiro" rows="3" style="width:100%;margin-top:6px" oninput="TV.roteiro=this.value" placeholder="opcional — cole o roteiro que você leu">${esc(TV.roteiro)}</textarea>
+    <div class="linha" style="margin-top:6px">
+      <button class="mini pri" onclick="telaVerdeFazer(false)" ${T.rodando?"disabled":""}>▶ Montar o vídeo</button>
+      <button class="mini" onclick="telaVerdeFazer(true)" ${T.rodando?"disabled":""} title="usa as cenas já achadas; troca só a imagem que você mudou">↻ Refazer (troquei imagem)</button>
+      ${T.rodando ? `<button class="mini" onclick="api('telaverde_parar').then(()=>carrega(true))">Parar</button><span>montando: ${esc(T.o_que)}</span>` : ""}
+    </div>
+    ${(T.log||[]).length ? `<pre class="log" style="margin-top:8px">${esc(T.log.join("\n"))}</pre>` : ""}
+    ${prontos ? `<details data-d="tvProntos" style="margin-top:8px" open><summary>Prontos</summary>${prontos}</details>` : ""}
+  </div>`;
+}
+function telaVerdeFazer(refazer){
+  const grav = ($("#tvGravCam").value || "").trim() || $("#tvGrav").value;
+  api("telaverde_fazer", {gravacao: grav, titulo: $("#tvTitulo").value, roteiro: $("#tvRoteiro").value, refazer}).then(r => {
+    if(r && r.ok){ if(!refazer){ TV.titulo = ""; TV.roteiro = ""; } editando = false; toast(r.msg || "montando…", 8000); }
+    else toast((r && r.erro) || "erro", true);
+    carrega(true);
+  });
 }
 // REACT EM LOTE (01/dez): ele grava UMA vez assistindo os vídeos em sequência, cola os links na ordem e recebe cada
 // react editado no Drive (o react_lote.py acha cada vídeo na gravação pelo som que vaza no microfone)

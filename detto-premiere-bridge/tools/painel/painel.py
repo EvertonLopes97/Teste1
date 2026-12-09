@@ -39,6 +39,7 @@ import auto as AUTO  # noqa: E402
 import narrado_painel as NAR  # noqa: E402
 import studio_painel as STU  # noqa: E402
 import react_painel as RCT  # noqa: E402
+import telaverde_painel as TLV  # noqa: E402
 import meta_painel as META  # noqa: E402
 import central_painel as CEN  # noqa: E402
 
@@ -290,6 +291,7 @@ def estado_painel():
         "narrado": {**NAR.estado(), "auto": bool((c_.get("painel") or {}).get("narrados_auto", False))},
         "studio": STU.estado(),
         "react": RCT.estado(),
+        "telaverde": TLV.estado(),
         "meta": META.estado(),
         "central": central_estado(),
         "claude": claude_estado(), "ia": ia_estado(),
@@ -302,7 +304,7 @@ SUBIU_EM = time.time()
 # Versão do PYTHON que está rodando. O painel.html é lido do disco a cada acesso, então depois de um `git pull` o
 # navegador recebe a tela NOVA enquanto o Python continua o VELHO (foi o que aconteceu: a aba Histórias apareceu
 # vazia e o Instagram continuou no caminho antigo). A tela compara esta versão com a dela e avisa.
-PAINEL_VERSAO = "2026-12-05b"
+PAINEL_VERSAO = "2026-12-09a"
 
 
 def codigo_novo():
@@ -533,6 +535,8 @@ def acao(nome, d):
         return STU.acao(nome, d)
     if nome.startswith("react_"):
         return RCT.acao(nome, d)
+    if nome.startswith("telaverde_"):
+        return TLV.acao(nome, d)
     if nome == "reiniciar":
         # fecha o painel; quem abriu pelo atalho/tarefa do Windows sobe de novo sozinho
         P.log("painel: reiniciando para pegar o código novo")
@@ -1203,6 +1207,11 @@ class Painel(hserver.BaseHTTPRequestHandler):
                                    baixar=q.get("baixar") == "1")
             if u.path == "/react_arquivo":
                 f = RCT.arquivo(q.get("pasta", ""), q.get("nome", ""))
+                if not f:
+                    return self._json({"erro": "não achei"}, 404)
+                return self._manda(f, baixar=q.get("baixar") == "1")
+            if u.path == "/telaverde_arquivo":
+                f = TLV.arquivo(q.get("pasta", ""), q.get("nome", ""))
                 if not f:
                     return self._json({"erro": "não achei"}, 404)
                 return self._manda(f, baixar=q.get("baixar") == "1")

@@ -1,0 +1,1159 @@
+# -*- coding: utf-8 -*-
+"""TELA VERDE — vídeo no estilo do Eduardo Bellini (09/dez): você grava SÓ FALANDO o roteiro e sai o vídeo pronto.
+
+    python tools\\telaverde\\telaverde.py "<gravação>" [--titulo "A nova bola do Brasileirão é a mais bonita?"]
+           [--roteiro roteiro.txt] [--imagens <pasta>] [--saida <pasta>] [--refazer] [--sem-internet]
+
+O que sai (9:16, 1080x1920, 30 fps):
+  - os SILÊNCIOS e as frases que você recomeçou ("o Neymar… o Neymar chorou") saem; sobra só a fala, em cortes secos;
+  - você RECORTADO (sem o fundo, como o efeito "Tela Verde" do TikTok) na metade de baixo;
+  - em cima, a IMAGEM DO QUE VOCÊ ESTÁ FALANDO, trocando a cada frase (2,5 a 6 s), com zoom lento; atrás de você a
+    mesma imagem desfocada. Você NUNCA fica em cima da imagem principal (a conferência mede);
+  - o TÍTULO amarelo com contorno preto e a sirene, logo acima da sua cabeça;
+  - trilha baixinha se tiver música em `<DETTO>\\telaverde\\trilhas` (mp3/m4a/wav).
+
+De onde vêm as imagens, nesta ordem (direitos autorais: NUNCA Google/Bing Imagens nem quadro de transmissão):
+  1. a SUA pasta `imagens` (ao lado da gravação, ou --imagens): `03.jpg` (ou `03 - qualquer.mp4`) vai na cena 3;
+     `neymar santos.jpg` vai na 1ª cena que fala "neymar" e "santos";
+  2. Pexels e Pixabay (banco livre, com PEXELS_API_KEY / PIXABAY_API_KEY): vídeo em pé, depois foto;
+  3. Wikimedia Commons e Openverse, SÓ licença livre para uso comercial (CC0, domínio público, CC BY, CC BY-SA). O
+     crédito de cada uma vai para `creditos.txt` — COLE NA LEGENDA DO POST (CC BY exige).
+  Sem imagem: um cartão escuro com o assunto escrito (fica em VERMELHO na folha de conferência).
+
+Saída: `Meu Drive\\DETTO\\TelaVerde\\<nome da gravação>\\` (sem Drive: `<DETTO>\\telaverde\\prontos\\...`):
+  `<nome>.mp4`, `creditos.txt`, `conferir.jpg` (um quadro por cena), `conferencia.txt`, `cenas.json`.
+TROCAR UMA IMAGEM: ponha a sua em `imagens\\NN.jpg` (NN = número da cena na folha) OU edite `cenas.json` (mude o
+"termo" e apague o "arquivo") e rode de novo com --refazer: não transcreve de novo, só refaz o que mudou.
+"""
+import argparse
+import hashlib
+import json
+import os
+import random
+import re
+import shutil
+import subprocess
+import sys
+import time
+import unicodedata
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+os.environ.setdefault("GLOG_minloglevel", "2")      # o MediaPipe fala muito no terminal
+os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
+AQUI = Path(__file__).resolve().parent
+TOOLS = AQUI.parent
+PONTE = TOOLS.parent
+FONTES = PONTE / "fonts"
+W, H, FPS = 1080, 1920, 30
+AREA = 1010            # altura da imagem principal (de cima até aqui); você fica embaixo
+ALT_PESSOA = 1000      # altura máxima do seu recorte (de baixo para cima)
+IMG_EXT = {".jpg", ".jpeg", ".png", ".webp"}
+VID_EXT = {".mp4", ".mov", ".mkv", ".webm", ".m4v"}
+MUS_EXT = {".mp3", ".m4a", ".wav", ".aac", ".ogg"}
+UA = "DETTO-telaverde/1.0 (editor de video pessoal)"
+# licenças que deixam usar em vídeo monetizado e recortar (NC = não comercial e ND = sem modificar ficam FORA)
+LIVRES = ("cc0", "pdm", "public domain", "domínio público", "cc-by", "cc by", "by", "by-sa", "cc-by-sa", "cc by-sa", "pd")
+PALAVRA_VAZIA = set("""a o as os um uma uns umas de do da dos das no na nos nas em e é ou que se pra para por com sem
+mais menos muito muita mas mesmo isso esse essa este esta aqui ali la lá ele ela eles elas eu voce você vocês tu nós
+nos me te lhe meu minha seu sua teu tua já ja não nao sim tá ta né ne então entao tipo assim aí ai cara gente
+ser foi era vai vou tem ter tinha está estão estava fazer faz fez como quando onde porque pq qual quais quem
+ao aos à às pelo pela pelos pelas num numa até ate também tambem só so agora hoje ontem amanhã depois antes
+coisa coisas vez vezes ano anos dia dias aqui lá bem bom boa todo toda todos todas nada tudo algo alguém""".split())
+INICIO_FRASE_COMUM = {"Mas", "E", "O", "A", "Os", "As", "Eu", "Ele", "Ela", "Então", "Isso", "Esse", "Essa", "Agora",
+                      "Hoje", "Gente", "Cara", "Galera", "Olha", "Porque", "Só", "Tipo", "Aí", "Já", "Não", "Sim"}
+
+
+def log(m):
+    print(m, flush=True)
+
+
+def norm(s):
+    s = unicodedata.normalize("NFD", str(s or "")).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", " ", s).strip()
+
+
+def le_json(f, padrao=None):
+    try:
+        return json.loads(Path(f).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return padrao
+
+
+def grava_json(f, d):
+    tmp = Path(str(f) + ".tmp")
+    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, f)
+
+
+def roda(cmd, tempo=1800, o_que="ffmpeg"):
+    """roda com PRAZO e devolve o erro REAL (as últimas linhas do ffmpeg), nunca um 'falhou' sem motivo"""
+    try:
+        r = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=tempo)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"{o_que}: passou de {tempo} s e foi parado")
+    if r.returncode != 0:
+        fim = " | ".join([l for l in (r.stderr or "").strip().splitlines() if l.strip()][-4:])
+        raise RuntimeError(f"{o_que} falhou: {fim[:600]}")
+    return r
+
+
+def sonda(f):
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height,r_frame_rate:format=duration",
+                        "-of", "json", str(f)], capture_output=True, text=True, timeout=60)
+    d = json.loads(r.stdout or "{}")
+    v = next((s for s in d.get("streams", []) if s.get("codec_type") == "video"), {})
+    a = any(s.get("codec_type") == "audio" for s in d.get("streams", []))
+    try:
+        n, q = (v.get("r_frame_rate") or "30/1").split("/")
+        fps = float(n) / float(q or 1)
+    except (ValueError, ZeroDivisionError):
+        fps = 30.0
+    return {"w": int(v.get("width") or 0), "h": int(v.get("height") or 0), "dur": float(d.get("format", {}).get("duration") or 0),
+            "fps": fps, "audio": a}
+
+
+# ------------------------------------------------------------------ pastas
+def raiz_local():
+    for v in ("DETTO_MIDIA", "DETTO_RAIZ"):
+        if os.environ.get(v):
+            return Path(os.environ[v])
+    if os.name == "nt":
+        for d in ("E:/DETTO", "D:/DETTO", "C:/DETTO"):
+            if Path(d).exists():
+                return Path(d)
+    return Path.home() / "DETTO"
+
+
+def drive_raiz():
+    try:
+        sys.path.insert(0, str(TOOLS / "painel"))
+        import edicao
+        r = edicao.drive_raiz()
+        return Path(r) if r else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def destino_padrao(gravacao):
+    nome = re.sub(r"[^\w\- ]+", "", Path(str(gravacao)).stem).strip() or time.strftime("%Y-%m-%d_%H%M")
+    r = drive_raiz()
+    if r:
+        return Path(r) / "DETTO" / "TelaVerde" / nome
+    return raiz_local() / "telaverde" / "prontos" / nome
+
+
+def pasta_cache():
+    p = Path(os.environ.get("DETTO_TELAVERDE_CACHE") or (raiz_local() / "telaverde" / "cache"))
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+# ------------------------------------------------------------------ fala: transcrição, frases, retomadas, cortes
+def transcreve(video, saida):
+    if Path(saida).exists():
+        return le_json(saida, [])
+    sys.path.insert(0, str(TOOLS))
+    try:
+        import transcrever as T
+    except ImportError as e:
+        raise RuntimeError(f"não consegui abrir o transcrever.py ({e})")
+    import importlib.util
+    if importlib.util.find_spec("faster_whisper") is None:
+        raise RuntimeError("falta o faster-whisper (pip install faster-whisper) para achar as palavras da fala")
+    T.dlls_nvidia()
+    pal = None
+    try:
+        pal = T.transcrever(str(video), "small", "cuda")
+    except Exception as e:  # noqa: BLE001 — sem placa/CUDA: processador
+        log(f"\n   placa de vídeo indisponível ({str(e)[:80]}); transcrevendo no processador…")
+    if pal is None:
+        pal = T.transcrever(str(video), "small", "cpu")
+    print("", flush=True)
+    grava_json(saida, pal)
+    return pal
+
+
+def frases(pal, gap=0.45, maxdur=7.0):
+    """palavras → frases: quebra em pausa > gap, em ponto final ou passando de maxdur"""
+    out, cur = [], []
+    for w in pal:
+        if cur and (w["s"] - cur[-1]["e"] > gap or w["s"] - cur[0]["s"] > maxdur or re.search(r"[.!?]$", cur[-1]["w"])):
+            out.append(cur)
+            cur = []
+        cur.append(w)
+    if cur:
+        out.append(cur)
+    return [{"palavras": f, "s": f[0]["s"], "e": f[-1]["e"], "texto": " ".join(x["w"] for x in f).strip()} for f in out]
+
+
+def _sem_retomada_interna(f):
+    """dentro da frase: "o Galo vai o Galo vai brigar" → tira o 1º "o Galo vai" (2+ palavras repetidas logo em seguida)"""
+    ps = f["palavras"]
+    a = [norm(w["w"]) for w in ps]
+    fora = set()
+    p = 0
+    while p < len(a) - 3:
+        achou = None
+        for q in range(p + 2, min(len(a) - 1, p + 9)):
+            k = 2
+            while q + k < len(a) and p + k < q and a[p + k] == a[q + k]:
+                k += 1
+            forte = k >= 3 or any(w not in PALAVRA_VAZIA for w in a[p:p + 2])   # "e a … e a" não é retomada
+            if a[p] and a[p:p + 2] == a[q:q + 2] and forte:
+                achou = q
+                break
+        if achou is not None:
+            fora.update(range(p, achou))
+            p = achou
+        else:
+            p += 1
+    if not fora:
+        return f, None
+    ficam = [w for i, w in enumerate(ps) if i not in fora]
+    tirado = " ".join(ps[i]["w"] for i in sorted(fora))
+    return {"palavras": ficam, "s": ficam[0]["s"], "e": ficam[-1]["e"], "texto": " ".join(w["w"] for w in ficam)}, tirado
+
+
+def tira_retomadas(fs):
+    """frase que você RECOMEÇOU sai: a seguinte começa com as mesmas 2+ palavras, ou ela é o começo da seguinte
+    ("o Neymar chorou depois…" / "o Neymar chorou depois do jogo"). Devolve (ficam, saíram)."""
+    ficam, sairam = [], []
+    for i, f in enumerate(fs):
+        a = norm(f["texto"]).split()
+        prox = norm(fs[i + 1]["texto"]).split() if i + 1 < len(fs) else []
+        repete = False
+        if a and prox:
+            k = min(len(a), 3)
+            if len(a) >= 2 and a[:k] == prox[:k]:
+                repete = True
+            elif len(a) <= len(prox) and prox[:len(a)] == a:
+                repete = True
+        if repete:
+            sairam.append(f)
+            continue
+        f2, tirado = _sem_retomada_interna(f)
+        if tirado:
+            sairam.append({"texto": tirado})
+        ficam.append(f2)
+    return ficam, sairam
+
+
+def trechos(fs, folga_ini=0.08, folga_fim=0.16, pausa_max=0.40, dur=None):
+    """o que FICA da gravação (tempo da gravação): cada frase com uma folguinha; pausa > pausa_max no MEIO da frase
+    também sai. Trechos colados (< 0,12 s) se juntam."""
+    peda = []
+    for f in fs:
+        ini = f["palavras"][0]["s"]
+        ant = f["palavras"][0]
+        for w in f["palavras"][1:]:
+            if w["s"] - ant["e"] > pausa_max:
+                peda.append([ini - folga_ini, ant["e"] + folga_fim])
+                ini = w["s"]
+            ant = w
+        peda.append([ini - folga_ini, ant["e"] + folga_fim])
+    peda.sort()
+    out = []
+    for a, b in peda:
+        a = max(0.0, a)
+        if dur:
+            b = min(dur, b)
+        if b - a < 0.15:
+            continue
+        if out and a - out[-1][1] < 0.12:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return [[round(a, 3), round(b, 3)] for a, b in out]
+
+
+def para_saida(t, tr):
+    """tempo da gravação → tempo do vídeo editado (o que caiu num corte vai para a borda)"""
+    acc = 0.0
+    for a, b in tr:
+        if t < a:
+            return acc
+        if t <= b:
+            return acc + (t - a)
+        acc += b - a
+    return acc
+
+
+def monta_cenas(fs, tr, minimo=2.5, maximo=6.0):
+    """frases (as que ficaram) → cenas de 2,5 a 6 s no vídeo editado: uma imagem por cena"""
+    total = sum(b - a for a, b in tr)
+    itens = []
+    for f in fs:
+        s, e = para_saida(f["s"], tr), para_saida(f["e"], tr)
+        if e - s > 0.05:
+            itens.append((s, e, f["texto"]))
+    cenas, cur = [], None
+    for s, e, txt in itens:
+        if cur is None:
+            cur = {"ini": s, "fim": e, "texto": txt}
+        elif (e - cur["ini"] <= maximo) or (cur["fim"] - cur["ini"] < minimo):
+            cur["fim"], cur["texto"] = e, (cur["texto"] + " " + txt).strip()
+        else:
+            cenas.append(cur)
+            cur = {"ini": s, "fim": e, "texto": txt}
+    if cur:
+        cenas.append(cur)
+    # sem buracos: cada cena vai até o começo da próxima; a 1ª começa no 0 e a última vai até o fim
+    for i, c in enumerate(cenas):
+        c["ini"] = 0.0 if i == 0 else cenas[i - 1]["fim"]
+        c["fim"] = cenas[i + 1]["ini"] if i + 1 < len(cenas) else total
+    # cena longa demais (frase comprida sem pausa) vira duas, a mesma fala
+    out = []
+    for c in cenas:
+        d = c["fim"] - c["ini"]
+        partes = max(1, int(round(d / maximo + 0.49))) if d > maximo * 1.4 else 1
+        for k in range(partes):
+            out.append({"ini": round(c["ini"] + d * k / partes, 3), "fim": round(c["ini"] + d * (k + 1) / partes, 3),
+                        "texto": c["texto"], "parte": k + 1 if partes > 1 else 0})
+    for i, c in enumerate(out):
+        c["n"] = i + 1
+    return out
+
+
+# ------------------------------------------------------------------ o que buscar para cada cena
+def nomes_proprios(txt):
+    """palavras com maiúscula que não abrem a frase ("Neymar", "Santos", "Vasco") + números de ano"""
+    ws = re.findall(r"[\wÀ-ÿ'-]+", txt)
+    out = []
+    for i, w in enumerate(ws):
+        if (w[:1].isupper() and w not in INICIO_FRASE_COMUM and len(w) > 2) or re.fullmatch(r"(19|20)\d\d", w):
+            if norm(w) not in PALAVRA_VAZIA:
+                out.append(w)
+    return list(dict.fromkeys(out))
+
+
+def termo_simples(txt):
+    """sem IA: os nomes próprios; sem nome, as 3 palavras mais longas que não são vazias"""
+    np_ = nomes_proprios(txt)
+    if np_:
+        return " ".join(np_[:3]), "pessoa" if len(np_) <= 2 else "geral"
+    ws = [w for w in norm(txt).split() if w not in PALAVRA_VAZIA and len(w) > 3]
+    ws = sorted(dict.fromkeys(ws), key=len, reverse=True)[:3]
+    return " ".join(ws) or "futebol estadio", "geral"
+
+
+def ia_json(prompt):
+    """IA de TEXTO barata (Gemini → IAs grátis). Nunca o Claude: isto roda a cada vídeo. None = sem IA."""
+    sys.path.insert(0, str(TOOLS))
+    try:
+        import roteiro_ia as R
+    except Exception as e:  # noqa: BLE001
+        log(f"   IA: não abri o roteiro_ia ({str(e)[:80]})")
+        return None
+    txt = None
+    if os.environ.get("GEMINI_API_KEY"):
+        try:
+            corpo = json.dumps({"contents": [{"parts": [{"text": prompt}]}],
+                                "generationConfig": {"temperature": 0.3, "responseMimeType": "application/json"}}).encode()
+            r = R.gerar(corpo, log=log)
+            txt = r["candidates"][0]["content"]["parts"][0]["text"]
+        except BaseException as e:  # noqa: BLE001 — o gerar pode sair com SystemExit (chave recusada)
+            log(f"   IA: o Gemini não respondeu ({str(e)[:120]})")
+    if not txt:
+        try:
+            txt = R.texto_gratis(prompt, json_mode=True, log=log)
+        except BaseException as e:  # noqa: BLE001
+            log(f"   IA: as grátis não responderam ({str(e)[:120]})")
+    if not txt:
+        return None
+    m = re.search(r"\{.*\}", txt, re.S)
+    try:
+        return json.loads(m.group(0) if m else txt)
+    except (ValueError, AttributeError):
+        log("   IA: resposta sem JSON; sigo sem ela")
+        return None
+
+
+PROMPT_TERMOS = """Você monta vídeos de futebol no estilo "tela verde": a pessoa fala e, atrás dela, aparece uma
+IMAGEM do que ela está falando naquele momento. Para CADA cena abaixo, diga o que buscar num banco de imagens.
+
+Regras:
+- "busca": 2 a 5 palavras CONCRETAS do que deve aparecer (pessoa + clube, objeto, lugar). Ex.: "Neymar Santos",
+  "bola de futebol Nike", "estádio Mineirão", "torcida do Atlético Mineiro". Nada abstrato ("polêmica", "opinião").
+- "en": a mesma busca em inglês (para banco de vídeos gringo; para pessoa, o nome dela).
+- "tipo": "pessoa" (jogador, técnico, dirigente), "lugar", "objeto" ou "geral" (cena genérica: torcida, campo, bola).
+- "exige": 1 ou 2 palavras que TÊM de estar no título da imagem (o sobrenome da pessoa, o nome do clube/objeto);
+  vazio para "geral".
+- Se a cena só continua o assunto da anterior, repita a busca da anterior.
+Também dê um "titulo": a frase-gancho que fica escrita na tela o vídeo todo (até 10 palavras, pergunta ou
+afirmação forte, como "A nova bola do Brasileirão é a mais bonita de todas?"). Se já vier um TÍTULO, devolva ele.
+
+Responda SÓ o JSON: {"titulo": "...", "cenas": [{"n": 1, "busca": "...", "en": "...", "tipo": "...", "exige": ["..."]}]}
+"""
+
+
+def decide_termos(cenas, titulo="", roteiro="", sem_ia=False):
+    """preenche termo/en/tipo/exige de cada cena (IA; sem IA, os nomes próprios) e devolve o título"""
+    resp = None
+    if not sem_ia:
+        txt = PROMPT_TERMOS
+        if titulo:
+            txt += f"\nTÍTULO: {titulo}\n"
+        if roteiro:
+            txt += f"\nROTEIRO QUE ELE LEU (para acertar a grafia dos nomes):\n{roteiro[:4000]}\n"
+        txt += "\nCENAS (o que ele FALA em cada uma):\n" + "\n".join(f'{c["n"]}. "{c["texto"]}"' for c in cenas)
+        log(f"   pedindo à IA o que buscar em {len(cenas)} cena(s)…")
+        resp = ia_json(txt)
+    por_n = {}
+    if isinstance(resp, dict):
+        for x in resp.get("cenas") or []:
+            try:
+                por_n[int(x.get("n"))] = x
+            except (TypeError, ValueError):
+                continue
+        if not titulo and str(resp.get("titulo") or "").strip():
+            titulo = str(resp["titulo"]).strip()
+    for c in cenas:
+        x = por_n.get(c["n"])
+        if x and str(x.get("busca") or "").strip():
+            c["termo"] = str(x["busca"]).strip()[:80]
+            c["en"] = str(x.get("en") or "").strip()[:80]
+            c["tipo"] = str(x.get("tipo") or "geral").strip().lower()
+            c["exige"] = [str(e).strip() for e in (x.get("exige") or []) if str(e).strip()][:2]
+            c["termo_de"] = "IA"
+        else:
+            c["termo"], c["tipo"] = termo_simples(c["texto"])
+            c["en"], c["exige"], c["termo_de"] = "", [w for w in nomes_proprios(c["texto"])[:1]], "nomes da fala"
+    if not titulo:
+        primeira = cenas[0]["texto"] if cenas else ""
+        titulo = " ".join(primeira.split()[:9]).rstrip(",.;") if primeira else ""
+    return titulo
+
+
+# ------------------------------------------------------------------ achar a mídia de cada cena
+def _pega(url, tempo=40, binario=True, headers=None):
+    req = urllib.request.Request(url, headers={"User-Agent": UA, **(headers or {})})
+    with urllib.request.urlopen(req, timeout=tempo) as r:
+        b = r.read(60 * 1024 * 1024)
+    return b if binario else b.decode("utf-8", "replace")
+
+
+def _baixa(url, destino, headers=None):
+    if destino.exists() and destino.stat().st_size > 10_000:
+        return destino
+    tmp = destino.with_suffix(destino.suffix + ".baixando")
+    tmp.write_bytes(_pega(url, tempo=120, headers=headers))
+    os.replace(tmp, destino)
+    return destino
+
+
+def _ok_imagem(f, minimo=400):
+    try:
+        from PIL import Image
+        with Image.open(f) as im:
+            return min(im.size) >= minimo
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def da_pasta_dele(cena, pasta, usados):
+    """`03.jpg`/`03 - x.mp4` = cena 3; senão o nome do arquivo com palavras que ele FALOU na cena"""
+    if not pasta or not Path(pasta).is_dir():
+        return None
+    arqs = [f for f in sorted(Path(pasta).iterdir()) if f.suffix.lower() in IMG_EXT | VID_EXT]
+    for f in arqs:
+        m = re.match(r"^(\d{1,3})(\D|$)", f.stem)
+        if m and int(m.group(1)) == cena["n"]:
+            return {"arquivo": str(f), "fonte": "sua pasta de imagens", "credito": "", "licenca": "sua"}
+    fala = set(norm(cena["texto"]).split()) | set(norm(cena.get("termo", "")).split())
+    melhor, nota = None, 0
+    for f in arqs:
+        if re.match(r"^\d{1,3}(\D|$)", f.stem):
+            continue
+        ws = [w for w in norm(f.stem).split() if w not in PALAVRA_VAZIA and not w.isdigit()]
+        if ws and all(w in fala for w in ws):
+            n = len(ws) - (0.5 if str(f) in usados else 0)
+            if n > nota:
+                melhor, nota = f, n
+    if melhor:
+        return {"arquivo": str(melhor), "fonte": "sua pasta de imagens", "credito": "", "licenca": "sua"}
+    return None
+
+
+def pexels(termo, cache, video=True):
+    chave = os.environ.get("PEXELS_API_KEY")
+    if not chave or not termo:
+        return None
+    h = {"Authorization": chave}
+    if video:
+        d = json.loads(_pega("https://api.pexels.com/videos/search?" + urllib.parse.urlencode(
+            {"query": termo, "orientation": "portrait", "per_page": 6}), binario=False, headers=h))
+        for v in d.get("videos", []):
+            arqs = sorted([f for f in v.get("video_files", []) if (f.get("height") or 0) >= 720 and (f.get("width") or 0) <= 1440],
+                          key=lambda f: (f.get("height") or 0))
+            if arqs:
+                f = _baixa(arqs[0]["link"], cache / f"pexels_v{v['id']}.mp4")
+                return {"arquivo": str(f), "fonte": "Pexels", "licenca": "Licença Pexels (uso livre)",
+                        "credito": f"{v.get('user', {}).get('name', '')} — Pexels {v.get('url', '')}"}
+        return None
+    d = json.loads(_pega("https://api.pexels.com/v1/search?" + urllib.parse.urlencode({"query": termo, "per_page": 6}),
+                         binario=False, headers=h))
+    for p in d.get("photos", []):
+        u = (p.get("src") or {}).get("large2x") or (p.get("src") or {}).get("original")
+        if u:
+            f = _baixa(u, cache / f"pexels_f{p['id']}.jpg")
+            return {"arquivo": str(f), "fonte": "Pexels", "licenca": "Licença Pexels (uso livre)",
+                    "credito": f"{p.get('photographer', '')} — Pexels {p.get('url', '')}"}
+    return None
+
+
+def pixabay(termo, cache, video=True):
+    chave = os.environ.get("PIXABAY_API_KEY")
+    if not chave or not termo:
+        return None
+    if video:
+        d = json.loads(_pega("https://pixabay.com/api/videos/?" + urllib.parse.urlencode(
+            {"key": chave, "q": termo, "per_page": 6, "safesearch": "true"}), binario=False))
+        for v in d.get("hits", []):
+            x = (v.get("videos") or {}).get("medium") or (v.get("videos") or {}).get("large") or {}
+            if x.get("url"):
+                f = _baixa(x["url"], cache / f"pixabay_v{v['id']}.mp4")
+                return {"arquivo": str(f), "fonte": "Pixabay", "licenca": "Licença Pixabay (uso livre)",
+                        "credito": f"{v.get('user', '')} — Pixabay {v.get('pageURL', '')}"}
+        return None
+    d = json.loads(_pega("https://pixabay.com/api/?" + urllib.parse.urlencode(
+        {"key": chave, "q": termo, "per_page": 6, "safesearch": "true", "image_type": "photo"}), binario=False))
+    for p in d.get("hits", []):
+        u = p.get("largeImageURL") or p.get("webformatURL")
+        if u:
+            f = _baixa(u, cache / f"pixabay_f{p['id']}.jpg")
+            return {"arquivo": str(f), "fonte": "Pixabay", "licenca": "Licença Pixabay (uso livre)",
+                    "credito": f"{p.get('user', '')} — Pixabay {p.get('pageURL', '')}"}
+    return None
+
+
+def licenca_livre(txt):
+    t = (txt or "").lower().replace("_", " ")
+    if not t or "nc" in re.findall(r"[a-z]+", t) or "nd" in re.findall(r"[a-z]+", t) or "fair use" in t or "non-free" in t:
+        return False
+    return any(l in t for l in LIVRES)
+
+
+def _limpa_html(s):
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", str(s or ""))).strip()
+
+
+def commons(termo, exige, cache):
+    """Wikimedia Commons, só arquivo com licença livre p/ uso comercial; o título tem de citar o que 'exige'"""
+    u = ("https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=15"
+         "&prop=imageinfo&iiprop=url|size|mime|extmetadata&iiurlwidth=1400&gsrsearch=" + urllib.parse.quote(termo))
+    pages = (json.loads(_pega(u, binario=False)).get("query") or {}).get("pages") or {}
+    for p in sorted(pages.values(), key=lambda p: p.get("index", 99)):
+        ii = (p.get("imageinfo") or [{}])[0]
+        meta = ii.get("extmetadata") or {}
+        lic = (meta.get("LicenseShortName") or {}).get("value", "")
+        tit = p.get("title", "")
+        if not str(ii.get("mime", "")).startswith("image/") or "svg" in str(ii.get("mime", "")):
+            continue
+        if min(ii.get("width") or 0, ii.get("height") or 0) < 500 or not licenca_livre(lic):
+            continue
+        if exige and not all(norm(e) in norm(tit + " " + _limpa_html((meta.get("ImageDescription") or {}).get("value", "")))
+                             for e in exige):
+            continue
+        url = ii.get("thumburl") or ii.get("url")
+        f = _baixa(url, cache / f"commons_{hashlib.md5(url.encode()).hexdigest()[:12]}.jpg")
+        if not _ok_imagem(f):
+            continue
+        autor = _limpa_html((meta.get("Artist") or {}).get("value", "")) or "autor no Commons"
+        return {"arquivo": str(f), "fonte": "Wikimedia Commons", "licenca": lic,
+                "credito": f"{tit.replace('File:', '')} — {autor} — {lic} — {ii.get('descriptionurl', '')}"}
+    return None
+
+
+def openverse(termo, exige, cache):
+    u = ("https://api.openverse.org/v1/images/?page_size=15&license_type=commercial,modification&q=" + urllib.parse.quote(termo))
+    for r in json.loads(_pega(u, binario=False)).get("results", []):
+        tit = r.get("title", "") or ""
+        if exige and not all(norm(e) in norm(tit + " " + " ".join(t.get("name", "") for t in r.get("tags") or [])) for e in exige):
+            continue
+        if min(r.get("width") or 0, r.get("height") or 0) and min(r.get("width") or 0, r.get("height") or 0) < 500:
+            continue
+        lic = f"CC {str(r.get('license', '')).upper()} {r.get('license_version', '')}".strip()
+        if not licenca_livre(lic):
+            continue
+        url = r.get("url")
+        if not url:
+            continue
+        try:
+            f = _baixa(url, cache / f"openverse_{hashlib.md5(url.encode()).hexdigest()[:12]}.jpg")
+        except Exception:  # noqa: BLE001
+            continue
+        if not _ok_imagem(f):
+            continue
+        return {"arquivo": str(f), "fonte": "Openverse", "licenca": lic,
+                "credito": f"{tit} — {r.get('creator') or 'autor'} — {lic} — {r.get('foreign_landing_url', '')}"}
+    return None
+
+
+def busca_internet(cena, cache, falhas):
+    """banco livre na ordem certa para o tipo da cena; fonte que falhou 3x seguidas é pulada no resto do vídeo"""
+    termo, en, tipo, exige = cena.get("termo", ""), cena.get("en") or cena.get("termo", ""), cena.get("tipo", "geral"), cena.get("exige") or []
+    if tipo == "pessoa":    # jogador não está em banco de stock: direto às licenças livres, com o nome no título
+        ordem = [("Commons", lambda: commons(termo, exige, cache)), ("Openverse", lambda: openverse(termo, exige, cache)),
+                 ("Commons", lambda: commons(" ".join(exige) or termo, exige, cache))]
+    else:
+        ordem = [("Pexels", lambda: pexels(en, cache, True)), ("Pixabay", lambda: pixabay(en, cache, True)),
+                 ("Pexels", lambda: pexels(en, cache, False)), ("Pixabay", lambda: pixabay(en, cache, False)),
+                 ("Commons", lambda: commons(termo, exige, cache)), ("Openverse", lambda: openverse(termo, exige, cache))]
+    for nome, fn in ordem:
+        if falhas.get(nome, 0) >= 3:
+            continue
+        try:
+            r = fn()
+            falhas[nome] = 0
+            if r:
+                return r
+        except Exception as e:  # noqa: BLE001
+            falhas[nome] = falhas.get(nome, 0) + 1
+            log(f"      {nome}: {str(e)[:100]}")
+    return None
+
+
+def acha_midias(cenas, pasta_imagens, sem_internet=False):
+    cache = pasta_cache()
+    falhas, usados = {}, set()
+    for c in cenas:
+        if c.get("arquivo") and Path(c["arquivo"]).exists():
+            usados.add(c["arquivo"])
+            continue
+        r = da_pasta_dele(c, pasta_imagens, usados)
+        if not r and not sem_internet:
+            r = busca_internet(c, cache, falhas)
+            if r and r["arquivo"] in usados and c["n"] > 1 and cenas[c["n"] - 2].get("arquivo") == r["arquivo"]:
+                pass  # a mesma da cena anterior: ok, é o mesmo assunto
+        if r:
+            c.update(r)
+            usados.add(r["arquivo"])
+            log(f"   cena {c['n']:>2}: {r['fonte']:<20} ← “{c.get('termo', '')}”")
+        else:
+            c.update({"arquivo": "", "fonte": "", "credito": "", "licenca": ""})
+            log(f"   cena {c['n']:>2}: SEM IMAGEM ← “{c.get('termo', '')}” (ponha {c['n']:02d}.jpg na pasta imagens)")
+    return cenas
+
+
+# ------------------------------------------------------------------ desenho: título, cartão
+def fonte(tam):
+    from PIL import ImageFont
+    for nome in ("Inter-ExtraBold.otf", "TikTokSans.ttf", "Inter-Bold.otf", "Anton-Regular.ttf"):
+        f = FONTES / nome
+        if f.exists():
+            try:
+                ft = ImageFont.truetype(str(f), tam)
+                if nome == "TikTokSans.ttf":
+                    try:
+                        ft.set_variation_by_axes([800])
+                    except Exception:  # noqa: BLE001 — fonte sem eixo de peso
+                        pass
+                return ft
+            except OSError:
+                continue
+    return ImageFont.load_default()
+
+
+def quebra(txt, ft, largura, draw):
+    linhas, cur = [], ""
+    for w in txt.split():
+        t = (cur + " " + w).strip()
+        if draw.textlength(t, font=ft) <= largura or not cur:
+            cur = t
+        else:
+            linhas.append(cur)
+            cur = w
+    if cur:
+        linhas.append(cur)
+    return linhas
+
+
+def sirene(tam):
+    """a 🚨 desenhada (emoji colorido não sai igual em todo PC)"""
+    from PIL import Image, ImageDraw
+    im = Image.new("RGBA", (tam, tam), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([tam * 0.12, tam * 0.74, tam * 0.88, tam * 0.94], radius=tam * 0.06, fill=(70, 70, 78, 255))
+    d.pieslice([tam * 0.2, tam * 0.16, tam * 0.8, tam * 1.3], 180, 360, fill=(232, 30, 37, 255))
+    d.rectangle([tam * 0.2, tam * 0.72, tam * 0.8, tam * 0.76], fill=(232, 30, 37, 255))
+    d.ellipse([tam * 0.34, tam * 0.3, tam * 0.5, tam * 0.5], fill=(255, 190, 190, 255))
+    for x0, y0, x1, y1 in ((0.02, 0.26, 0.14, 0.3), (0.86, 0.26, 0.98, 0.3), (0.47, 0.0, 0.53, 0.12)):
+        d.rectangle([tam * x0, tam * y0, tam * x1, tam * y1], fill=(255, 214, 0, 255))
+    return im
+
+
+def titulo_png(txt, saida, base_y=AREA - 26, largura=960):
+    """o título amarelo com contorno preto (e a sirene), terminando logo acima da sua cabeça. Devolve (y0, y1)."""
+    from PIL import Image, ImageDraw
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    txt = re.sub(r"\s+", " ", str(txt or "")).strip()
+    if not txt:
+        im.save(saida)
+        return 0, 0
+    tam = 66
+    while True:
+        ft = fonte(tam)
+        ls = quebra(txt, ft, largura - (tam if tam else 0), d)
+        if len(ls) <= 3 or tam <= 44:
+            break
+        tam -= 4
+    alt = int(tam * 1.18)
+    y0 = base_y - alt * len(ls)
+    sir = sirene(int(tam * 0.95))
+    for i, l in enumerate(ls):
+        lw = d.textlength(l, font=ft) + (sir.width + 10 if i == 0 else 0)
+        x = (W - lw) / 2
+        y = y0 + i * alt
+        if i == 0:
+            im.alpha_composite(sir, (int(x), int(y + alt * 0.06)))
+            x += sir.width + 10
+        d.text((x, y), l, font=ft, fill=(255, 222, 54, 255), stroke_width=max(5, tam // 9), stroke_fill=(0, 0, 0, 255))
+    im.save(saida)
+    return y0, y0 + alt * len(ls)
+
+
+def cartao(txt, saida):
+    """sem imagem: um cartão escuro com o assunto escrito (fica marcado na conferência)"""
+    from PIL import Image, ImageDraw
+    im = Image.new("RGB", (W, AREA), (18, 20, 26))
+    d = ImageDraw.Draw(im)
+    for y in range(AREA):
+        k = y / AREA
+        d.line([(0, y), (W, y)], fill=(int(18 + 30 * k), int(20 + 60 * k), int(26 + 20 * k)))
+    ft = fonte(80)
+    ls = quebra(str(txt or "").upper(), ft, 900, d)[:4]
+    y = AREA / 2 - len(ls) * 50
+    for l in ls:
+        d.text(((W - d.textlength(l, font=ft)) / 2, y), l, font=ft, fill=(255, 255, 255), stroke_width=4, stroke_fill=(0, 0, 0))
+        y += 100
+    im.save(saida, quality=92)
+    return saida
+
+
+# ------------------------------------------------------------------ render
+def enc():
+    return ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(FPS)]
+
+
+def fundo_da_cena(c, tmp, i):
+    """1080x1920: a imagem/vídeo da cena NÍTIDA em cima (0..AREA, zoom lento) + a mesma DESFOCADA no resto"""
+    d = max(0.2, c["fim"] - c["ini"])
+    out = tmp / f"fundo_{i:03d}.mp4"
+    arq = c.get("arquivo") or ""
+    if not arq or not Path(arq).exists():
+        arq = str(cartao(c.get("termo") or c.get("texto", "")[:40], tmp / f"cartao_{i:03d}.jpg"))
+    eh_video = Path(arq).suffix.lower() in VID_EXT
+    n = max(1, int(round(d * FPS)))
+    if eh_video:
+        entrada = ["-stream_loop", "-1", "-i", arq]
+        base = f"[0:v]fps={FPS},setsar=1,split[a][b];"
+        nitida = f"[a]scale={W}:{AREA}:force_original_aspect_ratio=increase,crop={W}:{AREA}[n];"
+    else:
+        entrada = ["-loop", "1", "-framerate", str(FPS), "-i", arq]
+        base = "[0:v]setsar=1,split[a][b];"
+        # zoom lento (Ken Burns) de 1.00 a ~1.08 durante a cena, no centro
+        nitida = (f"[a]scale={W * 2}:{AREA * 2}:force_original_aspect_ratio=increase,crop={W * 2}:{AREA * 2},"
+                  f"zoompan=z='1+0.08*on/{n}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={W}x{AREA}:fps={FPS}[n];")
+    fc = (base + nitida +
+          f"[b]scale={W // 4}:{H // 4}:force_original_aspect_ratio=increase,crop={W // 4}:{H // 4},boxblur=12:2,"
+          f"eq=brightness=-0.12:saturation=1.1,scale={W}:{H},fps={FPS}[f];"
+          f"[f][n]overlay=0:0:shortest=1,format=yuv420p[v]")
+    roda(["ffmpeg", "-y", "-v", "error", *entrada, "-filter_complex", fc, "-map", "[v]", "-frames:v", str(n), "-an", *enc(), out],
+         tempo=600, o_que=f"fundo da cena {c['n']}")
+    return out
+
+
+def junta_fundos(arqs, saida, tmp):
+    lista = tmp / "fundos.txt"
+    lista.write_text("".join(f"file '{Path(a).as_posix()}'\n" for a in arqs), encoding="utf-8")
+    roda(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", lista, "-c", "copy", saida], o_que="juntar os fundos")
+    return saida
+
+
+def corta_fala(video, tr, saida, tmp):
+    """a gravação só com os trechos que ficam (vídeo + áudio, com 8 ms de fade em cada corte: sem estalo)"""
+    partes = []
+    for i, (a, b) in enumerate(tr):
+        p = tmp / f"fala_{i:03d}.mp4"
+        d = b - a
+        roda(["ffmpeg", "-y", "-v", "error", "-ss", f"{a:.3f}", "-i", video, "-t", f"{d:.3f}",
+              "-af", f"afade=t=in:d=0.008,afade=t=out:st={max(0.0, d - 0.012):.3f}:d=0.012", "-ar", "48000", "-ac", "2",
+              "-vf", f"fps={FPS},setsar=1", *enc(), "-c:a", "aac", "-b:a", "192k", p], tempo=600, o_que=f"corte {i + 1}")
+        partes.append(p)
+    lista = tmp / "falas.txt"
+    lista.write_text("".join(f"file '{p.as_posix()}'\n" for p in partes), encoding="utf-8")
+    roda(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", lista, "-c", "copy", saida], o_que="juntar os cortes")
+    return saida
+
+
+def segmentador():
+    """MediaPipe (o mesmo modelo do motion/recorte.py: cabelo, boné e mãos bem recortados)"""
+    sys.path.insert(0, str(TOOLS / "motion"))
+    import recorte as RC
+    if not RC.importa_mediapipe():
+        raise RuntimeError("sem o mediapipe não dá para recortar você do fundo (pip install mediapipe)")
+    import mediapipe as mp
+    from mediapipe.tasks.python import BaseOptions, vision
+    arq, multi = RC.modelo()
+    try:
+        seg = vision.ImageSegmenter.create_from_options(vision.ImageSegmenterOptions(
+            base_options=BaseOptions(model_asset_path=str(arq)), output_confidence_masks=True, output_category_mask=False))
+    except Exception as e:  # noqa: BLE001
+        sys.path.insert(0, str(TOOLS))
+        import mp_ajuda
+        dica = mp_ajuda.dica(e)
+        raise RuntimeError(dica or f"o MediaPipe não abriu ({str(e)[:160]})")
+    return seg, multi, mp
+
+
+def mascara(seg, multi, mp, rgb, larg=384):
+    import cv2
+    import numpy as np
+    h, w = rgb.shape[:2]
+    alt = max(2, int(round(h * larg / w)))
+    peq = cv2.resize(rgb, (larg, alt), interpolation=cv2.INTER_AREA)
+    r = seg.segment(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(peq)))
+    m = r.confidence_masks[0].numpy_view()
+    m = (1.0 - m) if multi else m
+    return np.asarray(m, np.float32).squeeze()
+
+
+def caixa_da_pessoa(video, seg, multi, mp, info):
+    """onde você está no quadro (várias amostras): x0,x1,y0 da gravação (y1 = o pé do quadro)"""
+    import numpy as np
+    w, h = info["w"], info["h"]
+    xs0, xs1, ys0 = [], [], []
+    for k in range(12):
+        t = info["dur"] * (k + 0.5) / 12
+        r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.2f}", "-i", str(video), "-frames:v", "1", "-f", "rawvideo",
+                            "-pix_fmt", "rgb24", "-"], capture_output=True, timeout=60)
+        if len(r.stdout) != w * h * 3:
+            continue
+        rgb = np.frombuffer(r.stdout, np.uint8).reshape(h, w, 3)
+        m = mascara(seg, multi, mp, rgb) > 0.5
+        if m.mean() < 0.02:
+            continue
+        ys, xs = np.nonzero(m)
+        mh, mw = m.shape
+        xs0.append(np.percentile(xs, 1) / mw * w)
+        xs1.append(np.percentile(xs, 99) / mw * w)
+        ys0.append(np.percentile(ys, 0.5) / mh * h)
+    if not xs0:
+        raise RuntimeError("não achei você na gravação (nenhum quadro com pessoa): a câmera estava tampada/escura?")
+    x0, x1, y0 = min(xs0), max(xs1), min(ys0)
+    mx = (x1 - x0) * 0.08
+    x0, x1 = max(0, x0 - mx), min(w, x1 + mx)
+    y0 = max(0, y0 - (h - y0) * 0.06)
+    # largura par e proporção que cabe embaixo (no máx. W x ALT_PESSOA)
+    cw, ch = x1 - x0, h - y0
+    esc = min(ALT_PESSOA / ch, W / cw)
+    ow, oh = int(cw * esc) // 2 * 2, int(ch * esc) // 2 * 2
+    return {"x": int(x0) // 2 * 2, "y": int(y0) // 2 * 2, "w": int(cw) // 2 * 2, "h": int(ch) // 2 * 2, "ow": ow, "oh": oh}
+
+
+def compoe(fala, fundo, titulo, saida, cx, lado="centro"):
+    """quadro a quadro: fundo + você recortado embaixo + título. Mede quanto você cobre a imagem principal."""
+    import cv2
+    import numpy as np
+    from PIL import Image
+    seg, multi, mp = segmentador()
+    info = sonda(fala)
+    ow, oh = cx["ow"], cx["oh"]
+    px = {"centro": (W - ow) // 2, "direita": W - ow, "esquerda": 0}.get(lado, (W - ow) // 2)
+    py = H - oh
+    leitor_cam = subprocess.Popen(["ffmpeg", "-v", "error", "-i", str(fala), "-vf",
+                                   f"crop={cx['w']}:{cx['h']}:{cx['x']}:{cx['y']},scale={ow}:{oh}", "-f", "rawvideo",
+                                   "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
+    leitor_fun = subprocess.Popen(["ffmpeg", "-v", "error", "-i", str(fundo), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                                  stdout=subprocess.PIPE)
+    grava = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS),
+                              "-i", "-", *enc(), "-an", str(saida)], stdin=subprocess.PIPE)
+    tit = np.asarray(Image.open(titulo).convert("RGBA"), np.float32)
+    ta = tit[:, :, 3:4] / 255.0
+    linhas_tit = np.nonzero(ta[:, :, 0].max(axis=1) > 0)[0]
+    t0, t1 = (int(linhas_tit.min()), int(linhas_tit.max()) + 1) if len(linhas_tit) else (0, 0)
+    tit_rgb, ta = tit[t0:t1, :, :3], ta[t0:t1]
+    anterior = None
+    n, cobre, sem_voce = 0, [], 0
+    total = int(round(info["dur"] * FPS))
+    try:
+        while True:
+            b1 = leitor_cam.stdout.read(ow * oh * 3)
+            b2 = leitor_fun.stdout.read(W * H * 3)
+            if len(b2) < W * H * 3:
+                break
+            q = np.frombuffer(b2, np.uint8).reshape(H, W, 3).astype(np.float32)
+            if len(b1) == ow * oh * 3:
+                cam = np.frombuffer(b1, np.uint8).reshape(oh, ow, 3)
+                m = mascara(seg, multi, mp, cam)
+                m = cv2.resize(m, (ow, oh), interpolation=cv2.INTER_LINEAR)
+                if anterior is not None:
+                    m = 0.6 * m + 0.4 * anterior   # sem tremedeira na borda
+                anterior = m
+                a = np.clip((m - 0.35) / 0.3, 0, 1)
+                a = cv2.GaussianBlur(a, (5, 5), 0)[:, :, None]
+                reg = q[py:py + oh, px:px + ow]
+                q[py:py + oh, px:px + ow] = reg * (1 - a) + cam.astype(np.float32) * a
+                if a.mean() < 0.02:
+                    sem_voce += 1
+                # quanto de VOCÊ entra na imagem principal (de cima até AREA), exceto a faixa do título
+                if py < AREA:
+                    dentro = a[: AREA - py, :, 0]
+                    cobre.append(float((dentro > 0.5).sum()) / float(W * AREA))
+            if t1 > t0:
+                q[t0:t1] = q[t0:t1] * (1 - ta) + tit_rgb * ta
+            grava.stdin.write(q.clip(0, 255).astype(np.uint8).tobytes())
+            n += 1
+            if n % 150 == 0:
+                log(f"   montando: {n}/{total} quadros")
+    finally:
+        for p in (leitor_cam, leitor_fun):
+            p.kill()
+        grava.stdin.close()
+        grava.wait(timeout=600)
+        try:
+            seg.close()
+        except Exception:  # noqa: BLE001
+            pass
+    if grava.returncode != 0:
+        raise RuntimeError("o ffmpeg não gravou o vídeo montado")
+    return {"quadros": n, "cobre_max": max(cobre) if cobre else 0.0, "cobre_media": sum(cobre) / len(cobre) if cobre else 0.0,
+            "sem_voce": sem_voce, "y_voce": py}
+
+
+def trilha():
+    p = raiz_local() / "telaverde" / "trilhas"
+    try:
+        ms = [f for f in p.iterdir() if f.suffix.lower() in MUS_EXT]
+    except OSError:
+        return None
+    return random.choice(ms) if ms else None
+
+
+def finaliza(montado, fala, saida, dur):
+    """som: a sua voz em -14 LUFS (2 passadas) + trilha baixinha (se tiver) → mp4 final"""
+    musica = trilha()
+    med = roda(["ffmpeg", "-v", "info", "-i", fala, "-af", "loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json", "-f", "null", "-"],
+               o_que="medir o volume").stderr
+    m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", med, re.S)
+    ln = "loudnorm=I=-14:TP=-1.5:LRA=11"
+    if m:
+        j = json.loads(m.group(0))
+        ln += (f":measured_I={j['input_i']}:measured_TP={j['input_tp']}:measured_LRA={j['input_lra']}"
+               f":measured_thresh={j['input_thresh']}:offset={j['target_offset']}:linear=true")
+    cmd = ["ffmpeg", "-y", "-v", "error", "-i", montado, "-i", fala]
+    if musica:
+        cmd += ["-stream_loop", "-1", "-i", str(musica)]
+        fc = (f"[1:a]{ln},aresample=48000[v];[2:a]volume=0.07,afade=t=out:st={max(0.0, dur - 1.5):.2f}:d=1.5,aresample=48000[m];"
+              f"[v][m]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]")
+    else:
+        fc = f"[1:a]{ln},aresample=48000,alimiter=limit=0.95[a]"
+    cmd += ["-filter_complex", fc, "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+            "-t", f"{dur:.3f}", "-movflags", "+faststart", saida]
+    roda(cmd, o_que="som final")
+    return musica
+
+
+# ------------------------------------------------------------------ conferência
+def confere(final, cenas, med, fala_dur, destino, tmp):
+    """antes de entregar: duração, você presente, você fora da imagem principal, silêncio que sobrou, cenas sem imagem"""
+    from PIL import Image, ImageDraw
+    problemas, notas = [], []
+    info = sonda(final)
+    if info["w"] != W or info["h"] != H:
+        problemas.append(f"tamanho {info['w']}x{info['h']} (esperado {W}x{H})")
+    if abs(info["dur"] - fala_dur) > 0.5:
+        problemas.append(f"duração {info['dur']:.1f} s, a fala cortada tem {fala_dur:.1f} s")
+    if med["quadros"] and med["sem_voce"] / med["quadros"] > 0.15:
+        problemas.append(f"em {100 * med['sem_voce'] / med['quadros']:.0f}% dos quadros não achei você (luz? câmera?)")
+    if med["cobre_max"] > 0.08:
+        problemas.append(f"você chegou a cobrir {100 * med['cobre_max']:.0f}% da imagem principal (limite 8%)")
+    else:
+        notas.append("você ficou fora da imagem principal o vídeo todo" if med["cobre_max"] < 0.001 else
+                     f"você encosta em no máximo {100 * med['cobre_max']:.1f}% da imagem principal (só a ponta da cabeça)")
+    r = subprocess.run(["ffmpeg", "-v", "info", "-i", str(final), "-af", "silencedetect=n=-42dB:d=0.7", "-f", "null", "-"],
+                       capture_output=True, text=True, timeout=300)
+    sil = re.findall(r"silence_duration: ([\d.]+)", r.stderr or "")
+    if sil:
+        problemas.append(f"sobrou {len(sil)} silêncio(s) de mais de 0,7 s (maior {max(map(float, sil)):.1f} s)")
+    vol = re.search(r"mean_volume: (-?[\d.]+)", subprocess.run(["ffmpeg", "-v", "info", "-i", str(final), "-af", "volumedetect",
+                                                                  "-f", "null", "-"], capture_output=True, text=True, timeout=300).stderr or "")
+    if vol and float(vol.group(1)) < -30:
+        problemas.append(f"som baixo demais (média {vol.group(1)} dB)")
+    sem = [c["n"] for c in cenas if not c.get("arquivo")]
+    if sem:
+        problemas.append(f"cena(s) sem imagem: {', '.join(map(str, sem))} — ponha NN.jpg na pasta imagens e rode --refazer")
+    # folha: um quadro do meio de cada cena
+    th_w, th_h = 216, 384
+    cols = 6
+    linhas = (len(cenas) + cols - 1) // cols
+    folha = Image.new("RGB", (cols * th_w, linhas * (th_h + 54)), (16, 16, 16))
+    d = ImageDraw.Draw(folha)
+    ft = fonte(16)
+    for i, c in enumerate(cenas):
+        t = (c["ini"] + c["fim"]) / 2
+        q = Path(tmp) / f"q_{i:03d}.jpg"
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{t:.2f}", "-i", str(final), "-frames:v", "1", "-vf",
+                        f"scale={th_w}:{th_h}", str(q)], timeout=60)
+        x, y = (i % cols) * th_w, (i // cols) * (th_h + 54)
+        try:
+            folha.paste(Image.open(q), (x, y))
+        except OSError:
+            pass
+        cor = (230, 60, 60) if not c.get("arquivo") else (240, 240, 240)
+        d.text((x + 6, y + th_h + 4), f"{c['n']:02d} · {c.get('fonte') or 'SEM IMAGEM'}", font=ft, fill=cor)
+        d.text((x + 6, y + th_h + 26), (c.get("termo") or "")[:26], font=ft, fill=(170, 170, 170))
+    folha.save(Path(destino) / "conferir.jpg", quality=88)
+    return problemas, notas
+
+
+def creditos(cenas, saida):
+    ls = [c for c in cenas if c.get("credito")]
+    txt = ["CRÉDITOS DAS IMAGENS (cole na legenda do post — CC BY e CC BY-SA exigem o crédito)", ""]
+    vistos = set()
+    for c in ls:
+        if c["credito"] in vistos:
+            continue
+        vistos.add(c["credito"])
+        txt.append(f"- {c['credito']}")
+    if len(txt) == 2:
+        txt.append("(nenhuma imagem da internet: só as suas)")
+    Path(saida).write_text("\n".join(txt) + "\n", encoding="utf-8")
+
+
+# ------------------------------------------------------------------ principal
+def le_roteiro(f):
+    if not f:
+        return "", ""
+    try:
+        txt = Path(f).read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
+        return "", ""
+    m = re.search(r"^\s*(?:T[ÍI]TULO|GANCHO)\s*:\s*(.+)$", txt, re.M | re.I)
+    return txt, (m.group(1).strip().strip('"“”') if m else "")
+
+
+def faz(gravacao, titulo="", roteiro=None, imagens=None, saida=None, refazer=False, sem_internet=False, sem_ia=False,
+        palavras=None, lado="centro"):
+    t_ini = time.time()
+    gravacao = Path(gravacao)
+    if not gravacao.is_file():
+        raise RuntimeError(f"não achei a gravação: {gravacao}")
+    destino = Path(saida) if saida else destino_padrao(gravacao)
+    job = raiz_local() / "telaverde" / "trabalho" / destino.name
+    tmp = job / "tmp"
+    tmp.mkdir(parents=True, exist_ok=True)
+    destino.mkdir(parents=True, exist_ok=True)
+    if roteiro is None:   # roteiro com o MESMO NOME da gravação, na mesma pasta
+        irmao = gravacao.with_suffix(".txt")
+        roteiro = irmao if irmao.exists() else None
+    rot_txt, rot_titulo = le_roteiro(roteiro)
+    titulo = titulo or rot_titulo
+    if imagens is None:
+        imagens = next((p for p in (gravacao.parent / "imagens", destino / "imagens") if p.is_dir()), destino / "imagens")
+    Path(imagens).mkdir(parents=True, exist_ok=True)
+    log(f"TELA VERDE: {gravacao.name} → {destino}")
+    log(f"   suas imagens: {imagens}")
+
+    info = sonda(gravacao)
+    if not info["audio"]:
+        raise RuntimeError("a gravação não tem som: não dá para achar a fala")
+    sys.path.insert(0, str(TOOLS))
+    try:
+        import cor
+        video = Path(cor.sdr_se_preciso(gravacao, tmp))
+    except Exception as e:  # noqa: BLE001
+        log(f"   cor: não converti o HDR ({str(e)[:100]}); sigo com a original")
+        video = gravacao
+    info = sonda(video)
+
+    plano_f = destino / "cenas.json"
+    plano = le_json(plano_f) if refazer else None
+    if plano and plano.get("gravacao") == str(gravacao) and plano.get("cenas"):
+        tr, cenas = plano["trechos"], plano["cenas"]
+        titulo = titulo or plano.get("titulo", "")
+        log(f"   --refazer: {len(cenas)} cenas do cenas.json (sem transcrever de novo)")
+    else:
+        log("1/5 achando as palavras da fala…")
+        pal = le_json(palavras, []) if palavras else transcreve(video, job / "palavras.json")
+        if not pal:
+            raise RuntimeError("não achei fala nenhuma na gravação")
+        fs = frases(pal)
+        ficam, sairam = tira_retomadas(fs)
+        if sairam:
+            log(f"   {len(sairam)} frase(s) recomeçada(s) saem: " + " | ".join(f"“{f['texto'][:40]}”" for f in sairam[:5]))
+        tr = trechos(ficam, dur=info["dur"])
+        total = sum(b - a for a, b in tr)
+        log(f"   {info['dur']:.1f} s gravados → {total:.1f} s de fala ({info['dur'] - total:.1f} s de silêncio/retomada fora)")
+        cenas = monta_cenas(ficam, tr)
+        log(f"2/5 o que mostrar em cada uma das {len(cenas)} cenas…")
+        titulo = decide_termos(cenas, titulo, rot_txt, sem_ia=sem_ia)
+    log(f"   título: “{titulo}”")
+    log("3/5 procurando as imagens (sua pasta → bancos livres)…")
+    acha_midias(cenas, imagens, sem_internet=sem_internet)
+    grava_json(plano_f, {"gravacao": str(gravacao), "titulo": titulo, "trechos": tr, "cenas": cenas,
+                         "ajuda": "mude o 'termo' e apague o 'arquivo' de uma cena (ou ponha NN.jpg na pasta imagens) e rode com --refazer"})
+
+    log("4/5 montando (fala cortada, fundos, você recortado, título)…")
+    fala = corta_fala(video, tr, tmp / "fala.mp4", tmp)
+    fala_dur = sonda(fala)["dur"]
+    cenas[-1]["fim"] = round(fala_dur, 3)
+    fundos = [fundo_da_cena(c, tmp, i) for i, c in enumerate(cenas)]
+    fundo = junta_fundos(fundos, tmp / "fundo.mp4", tmp)
+    seg, multi, mp = segmentador()
+    cx = caixa_da_pessoa(fala, seg, multi, mp, sonda(fala))
+    try:
+        seg.close()
+    except Exception:  # noqa: BLE001
+        pass
+    titulo_png(titulo, tmp / "titulo.png", base_y=min(AREA - 26, H - cx["oh"] - 10) if cx["oh"] < ALT_PESSOA else AREA - 26)
+    med = compoe(fala, fundo, tmp / "titulo.png", tmp / "montado.mp4", cx, lado=lado)
+    nome = re.sub(r"[^\w\- ]+", "", destino.name).strip() or "telaverde"
+    final = destino / f"{nome}.mp4"
+    log("5/5 som e conferência…")
+    musica = finaliza(tmp / "montado.mp4", fala, final, fala_dur)
+    creditos(cenas, destino / "creditos.txt")
+    problemas, notas = confere(final, cenas, med, fala_dur, destino, tmp)
+    rel = [f"TELA VERDE — {gravacao.name}", f"título: {titulo}", f"duração: {fala_dur:.1f} s (gravado {info['dur']:.1f} s)",
+           f"cenas: {len(cenas)} · trilha: {musica.name if musica else 'nenhuma (ponha mp3 em ' + str(raiz_local() / 'telaverde' / 'trilhas') + ')'}",
+           f"feito em {time.time() - t_ini:.0f} s", ""]
+    rel += ["PROBLEMAS (confira antes de postar):"] + [f"- {p}" for p in problemas] if problemas else ["CONFERIDO: nada fora do lugar."]
+    rel += ["", "OBS:"] + [f"- {n}" for n in notas] if notas else []
+    rel += ["", "CENAS:"] + [f"{c['n']:02d} [{c['ini']:.1f}–{c['fim']:.1f}] {c.get('fonte') or 'SEM IMAGEM'} ← {c.get('termo', '')} | “{c['texto'][:70]}”"
+                             for c in cenas]
+    (destino / "conferencia.txt").write_text("\n".join(rel) + "\n", encoding="utf-8")
+    if not os.environ.get("DETTO_MANTER_TMP"):
+        shutil.rmtree(tmp, ignore_errors=True)
+    log("\n".join(rel[:6 + len(problemas) + 1]))
+    log(f"PRONTO: {final}")
+    return {"ok": True, "video": str(final), "problemas": problemas, "pasta": str(destino)}
+
+
+def main():
+    p = argparse.ArgumentParser(description="vídeo no estilo tela verde (Eduardo Bellini) a partir da sua gravação falando")
+    p.add_argument("gravacao")
+    p.add_argument("--titulo", default="")
+    p.add_argument("--roteiro", default=None, help="o roteiro que você leu (.txt); linha 'TÍTULO: ...' vira o título")
+    p.add_argument("--imagens", default=None, help="pasta com as suas imagens (padrão: 'imagens' ao lado da gravação)")
+    p.add_argument("--saida", default=None)
+    p.add_argument("--refazer", action="store_true", help="usa o cenas.json (troca de imagem/termo sem transcrever de novo)")
+    p.add_argument("--sem-internet", action="store_true", help="só as suas imagens (o resto vira cartão)")
+    p.add_argument("--sem-ia", action="store_true", help="o que buscar sai dos nomes da fala, sem IA")
+    p.add_argument("--palavras", default=None, help="words.json já pronto (teste)")
+    p.add_argument("--lado", default="centro", choices=["centro", "direita", "esquerda"])
+    a = p.parse_args()
+    try:
+        faz(a.gravacao, a.titulo, a.roteiro, a.imagens, a.saida, a.refazer, a.sem_internet, a.sem_ia, a.palavras, a.lado)
+    except RuntimeError as e:
+        log(f"ERRO: {e}")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    code = main()
+    sys.stdout.flush()
+    os._exit(code)  # o mediapipe às vezes trava ao fechar
