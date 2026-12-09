@@ -601,7 +601,7 @@ function iaCard(){
 }
 async function iaSalva(env){ const v = $("#ia_" + env).value.trim(); if(!v){ toast("cole a chave primeiro", true); return; }
   const r = await api("ia_chave", {nome: env, valor: v}); $("#ia_" + env).value = ""; editando = false; toast(r.msg, 5000); carrega(true); }
-const VERSAO_TELA = "2026-12-09a";
+const VERSAO_TELA = "2026-12-09b";
 // ---- CENTRAL (05/dez): o Claude escreve <Drive>\DETTO\central\central.json; aqui só mostra e guarda as suas marcas
 function cenDias(d){
   if(!d) return null;
@@ -1210,7 +1210,7 @@ function reagir(){
 }
 // TELA VERDE (09/dez, estilo Eduardo Bellini): ele grava SÓ FALANDO o roteiro; sai cortado (sem silêncio), com a imagem
 // do que ele fala em cima, ele recortado embaixo e o título amarelo. Imagens: a pasta dele → bancos livres (com crédito)
-const TV = {grav:"", cam:"", titulo:"", roteiro:""};
+const TV = {grav:"", cam:"", titulo:"", roteiro:"", livre:false};
 function telaVerdeCard(T){
   if(!T) return "";
   const gs = T.gravacoes || [];
@@ -1223,21 +1223,22 @@ function telaVerdeCard(T){
       <a class="mini" href="${arq(v, v.nome, true)}">Baixar</a></span></div>`).join("");
   return `<div class="card" style="margin-bottom:14px;border:2px solid var(--lima)">
     <b>🟩 Tela verde — você fala, eu monto</b>
-    <small style="display:block;opacity:.75;margin:4px 0 8px"><b>1.</b> Grave (em pé ou deitado o celular, tanto faz) <b>só falando o roteiro</b>, de frente, do peito pra cima. Errou? Fala a frase de novo: eu tiro a primeira. Gravou no celular? Joga em <b>${esc(T.destino||"")}\\entrada</b>.
-    <b>2.</b> Escolha a gravação (título e roteiro são opcionais; o roteiro acerta os nomes na busca). <b>3.</b> Montar: corta os silêncios, põe a imagem do que você fala em cima, você recortado embaixo e o título amarelo.
-    Imagem: primeiro a <b>sua</b> pasta <b>imagens</b> (dentro da pasta do vídeo; <b>03.jpg</b> vai na cena 3), depois só banco <b>livre</b> (Pexels, Pixabay, Wikimedia) — nunca imagem de transmissão. Veja o <b>Conferir</b> antes de postar e cole os <b>Créditos</b> na legenda.</small>
+    <small style="display:block;opacity:.75;margin:4px 0 8px"><b>Jogou a gravação na pasta <b>${esc(T.destino||"")}</b> do Drive? Eu monto SOZINHO</b> (uma de cada vez, quando terminar de subir) e ela aparece em Prontos. Errou uma frase? Fala de novo que eu tiro a primeira; os silêncios saem.
+    Em cima entra a imagem do que você fala: primeiro a sua pasta <b>imagens</b> (dentro da pasta do vídeo; <b>03.jpg</b> vai na cena 3), depois clipe/lance do YouTube e foto da internet. Título só se você escrever um. Veja o <b>Conferir</b> antes de postar.</small>
+    ${(T.na_fila||[]).length ? `<div style="margin:0 0 6px"><b>Na fila:</b> ${esc(T.na_fila.join(", "))}</div>` : ""}
     <div class="linha">
       <label>Gravação</label>
-      <select id="tvGrav" style="flex:1;min-width:260px" onchange="TV.grav=this.value">${opcoes || `<option value="">(não achei gravação — cole o caminho ao lado)</option>`}</select>
+      <select id="tvGrav" style="flex:1;min-width:260px" onchange="TV.grav=this.value">${opcoes || `<option value="">(não achei gravação na pasta TelaVerde, no OBS nem em Vídeos — cole o caminho ao lado)</option>`}</select>
       <input type="text" id="tvGravCam" placeholder="ou cole o caminho do arquivo" style="flex:1;min-width:220px" value="${esc(TV.cam)}" oninput="TV.cam=this.value">
     </div>
     <div class="linha" style="margin-top:6px">
       <label>Título</label>
-      <input type="text" id="tvTitulo" maxlength="120" style="flex:1" placeholder="opcional — ex.: A nova bola do Brasileirão é a mais bonita?" value="${esc(TV.titulo)}" oninput="TV.titulo=this.value">
+      <input type="text" id="tvTitulo" maxlength="120" style="flex:1" placeholder="opcional — vazio = sem título" value="${esc(TV.titulo)}" oninput="TV.titulo=this.value">
     </div>
     <textarea id="tvRoteiro" rows="3" style="width:100%;margin-top:6px" oninput="TV.roteiro=this.value" placeholder="opcional — cole o roteiro que você leu">${esc(TV.roteiro)}</textarea>
     <div class="linha" style="margin-top:6px">
       <button class="mini pri" onclick="telaVerdeFazer(false)" ${T.rodando?"disabled":""}>▶ Montar o vídeo</button>
+      <label style="font-size:12px;opacity:.8"><input type="checkbox" id="tvLivre" ${TV.livre?"checked":""} onchange="TV.livre=this.checked"> só imagem livre (YouTube monetizado)</label>
       <button class="mini" onclick="telaVerdeFazer(true)" ${T.rodando?"disabled":""} title="usa as cenas já achadas; troca só a imagem que você mudou">↻ Refazer (troquei imagem)</button>
       ${T.rodando ? `<button class="mini" onclick="api('telaverde_parar').then(()=>carrega(true))">Parar</button><span>montando: ${esc(T.o_que)}</span>` : ""}
     </div>
@@ -1247,7 +1248,7 @@ function telaVerdeCard(T){
 }
 function telaVerdeFazer(refazer){
   const grav = ($("#tvGravCam").value || "").trim() || $("#tvGrav").value;
-  api("telaverde_fazer", {gravacao: grav, titulo: $("#tvTitulo").value, roteiro: $("#tvRoteiro").value, refazer}).then(r => {
+  api("telaverde_fazer", {gravacao: grav, titulo: $("#tvTitulo").value, roteiro: $("#tvRoteiro").value, refazer, so_livre: TV.livre}).then(r => {
     if(r && r.ok){ if(!refazer){ TV.titulo = ""; TV.roteiro = ""; } editando = false; toast(r.msg || "montando…", 8000); }
     else toast((r && r.erro) || "erro", true);
     carrega(true);

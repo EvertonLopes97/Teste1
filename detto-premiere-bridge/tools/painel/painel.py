@@ -304,7 +304,7 @@ SUBIU_EM = time.time()
 # Versão do PYTHON que está rodando. O painel.html é lido do disco a cada acesso, então depois de um `git pull` o
 # navegador recebe a tela NOVA enquanto o Python continua o VELHO (foi o que aconteceu: a aba Histórias apareceu
 # vazia e o Instagram continuou no caminho antigo). A tela compara esta versão com a dela e avisa.
-PAINEL_VERSAO = "2026-12-09a"
+PAINEL_VERSAO = "2026-12-09b"
 
 
 def codigo_novo():
@@ -1598,6 +1598,8 @@ def main():
                      daemon=True).start()
     threading.Thread(target=CAN.laco, kwargs={"log": P.log, "edicao_ocupada": lambda: bool(EDI.PROC["p"] and EDI.PROC["p"].poll() is None) or SHP.rodando()},
                      daemon=True).start()
+    # TELA VERDE (09/dez): gravação nova na pasta TelaVerde do Drive vira vídeo sozinha
+    threading.Thread(target=TLV.laco, kwargs={"log": P.log}, daemon=True).start()
     AUTO.REELS_PASTA["p"] = REELS
     CEN.pasta(EDI.drive_raiz, lambda: CAN._raiz())
     # Central: pedidos do Claude pelo Drive (só os de CEN.PEDIDOS_PERMITIDOS) + resumo do PC a cada minuto

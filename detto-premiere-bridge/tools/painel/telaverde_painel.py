@@ -4,7 +4,14 @@ aqui e o tools/telaverde/telaverde.py corta os silêncios, acha a imagem do que 
 Sai em `Meu Drive\\DETTO\\TelaVerde\\<nome da gravação>` com a folha de conferência e os créditos.
 
 Mesmo molde do react_painel.py: um processo por vez, o registro ao vivo na tela e os prontos para assistir/baixar.
+
+SOZINHO (09/dez, pedido dele: "eu coloquei na pasta dentro tela verde... já faça os primeiros que já estão na pasta"):
+o `laco` olha a pasta `TelaVerde` do Drive (os arquivos soltos nela e em `entrada`) a cada minuto; gravação nova,
+que já terminou de sincronizar (tamanho parado e mais de 1 min sem mudar) e ainda sem vídeo pronto, é montada.
+Uma de cada vez; a que falhar não é tentada de novo sozinha (fica em `<DETTO>\telaverde\fila.json`; o botão Montar
+tenta de novo).
 """
+import json
 import os
 import re
 import subprocess
@@ -44,13 +51,27 @@ def destino():
     return Path.home() / "DETTO" / "telaverde" / "prontos"
 
 
-def pastas_gravacao():
-    """onde procurar as gravações: `TelaVerde\\entrada` no Drive (gravou no celular, joga lá), o OBS e Vídeos"""
-    achadas = [destino() / "entrada"]
+def pastas_drive():
+    """as pastas do Drive onde ele joga a gravação: `TelaVerde` (solto nela — foi onde ele pôs as primeiras),
+    `TelaVerde\\entrada` e qualquer pasta irmã chamada "Tela verde" / "tela_verde" que ele crie na mão"""
+    base = destino()
+    achadas = [base, base / "entrada"]
     try:
-        achadas[0].mkdir(parents=True, exist_ok=True)
+        (base / "entrada").mkdir(parents=True, exist_ok=True)
     except OSError:
         pass
+    try:
+        for d in base.parent.iterdir():
+            if d.is_dir() and re.sub(r"[^a-z]", "", d.name.lower()) == "telaverde" and d not in achadas:
+                achadas += [d, d / "entrada"]
+    except OSError:
+        pass
+    return [p for p in achadas if p.is_dir()]
+
+
+def pastas_gravacao():
+    """onde procurar as gravações: as pastas do Drive (gravou no celular, joga lá), o OBS e Vídeos"""
+    achadas = pastas_drive()
     try:
         import react_painel
         achadas += [p for p in react_painel.pastas_obs() if p not in achadas]
@@ -61,7 +82,7 @@ def pastas_gravacao():
     return [p for p in achadas if p.is_dir()]
 
 
-def gravacoes(n=8):
+def gravacoes(n=10):
     vs = []
     for d in pastas_gravacao():
         try:
@@ -77,6 +98,89 @@ def gravacoes(n=8):
 
 def rodando():
     return PROC["p"] is not None and PROC["p"].poll() is None
+
+
+def pronto_de(grav):
+    nome = nome_da(grav)
+    return destino() / nome / f"{nome}.mp4"
+
+
+FILA = {"arq": None, "tamanhos": {}}
+
+
+def _fila_arq():
+    """fora do Drive (é estado do PC): <DETTO>\\telaverde\\fila.json"""
+    raiz = next((Path(os.environ[v]) for v in ("DETTO_MIDIA", "DETTO_RAIZ") if os.environ.get(v)), None)
+    if raiz is None:
+        raiz = next((Path(d) for d in ("E:/DETTO", "D:/DETTO", "C:/DETTO") if Path(d).exists()), Path.home() / "DETTO")
+    p = raiz / "telaverde"
+    p.mkdir(parents=True, exist_ok=True)
+    return p / "fila.json"
+
+
+def _fila():
+    try:
+        return json.loads(_fila_arq().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _marca(grav, estado_):
+    f = _fila()
+    f[str(grav)] = {"estado": estado_, "quando": time.strftime("%d/%m %H:%M")}
+    try:
+        _fila_arq().write_text(json.dumps(f, ensure_ascii=False, indent=1), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def proxima_nova():
+    """a gravação do Drive mais antiga que ainda não virou vídeo, não falhou e já terminou de sincronizar"""
+    fila = _fila()
+    agora = time.time()
+    cands = []
+    for d in pastas_drive():
+        try:
+            fs = [f for f in d.iterdir() if f.is_file() and f.suffix.lower() in VIDEO_EXT]
+        except OSError:
+            continue
+        for f in fs:
+            try:
+                st = f.stat()
+            except OSError:
+                continue
+            if st.st_size < 500_000 or str(f) in fila or pronto_de(f).exists():
+                continue
+            antes = FILA["tamanhos"].get(str(f))
+            FILA["tamanhos"][str(f)] = st.st_size
+            if antes != st.st_size or agora - st.st_mtime < 60:   # ainda descendo do celular/Drive
+                continue
+            cands.append((st.st_mtime, f))
+    cands.sort()
+    return cands[0][1] if cands else None
+
+
+def laco(log=print, intervalo=60):
+    """monta SOZINHO as gravações novas que caem na pasta TelaVerde do Drive, uma de cada vez"""
+    time.sleep(20)
+    while True:
+        try:
+            if FILA["arq"] and not rodando():
+                ok = PROC["p"] is not None and PROC["p"].returncode == 0 and pronto_de(FILA["arq"]).exists()
+                _marca(FILA["arq"], "feito" if ok else "falhou")
+                log(f"tela verde: {Path(FILA['arq']).name} {'pronto' if ok else 'FALHOU (veja o registro no cartão)'}")
+                FILA["arq"] = None
+            if not rodando():
+                f = proxima_nova()
+                if f:
+                    r = _roda([str(f)], f"tela verde (sozinho): {f.name}")
+                    if r.get("ok"):
+                        FILA["arq"] = str(f)
+                        _marca(f, "montando")    # se o painel reiniciar no meio, não começa de novo em dobro
+                        log(f"tela verde: montando sozinho {f.name}")
+        except Exception as e:  # noqa: BLE001
+            log(f"tela verde: laço: {e}")
+        time.sleep(intervalo)
 
 
 def prontos():
@@ -110,8 +214,14 @@ def estado():
         gs = gravacoes()
     except Exception:  # noqa: BLE001
         gs = []
+    try:
+        fila = _fila()
+        espera = [g["nome"] for g in gs if any(Path(g["arq"]).parent == d for d in pastas_drive())
+                  and g["arq"] not in fila and not pronto_de(g["arq"]).exists()]
+    except Exception:  # noqa: BLE001
+        espera = []
     return {"rodando": rodando(), "o_que": PROC["o_que"], "log": PROC["log"][-16:], "gravacoes": gs,
-            "destino": str(destino()), "prontos": prontos()}
+            "destino": str(destino()), "prontos": prontos(), "na_fila": espera}
 
 
 def arquivo(pasta, nome):
@@ -168,7 +278,12 @@ def acao(nome, d):
             args += ["--roteiro", str(f)]
         if d.get("refazer"):
             args += ["--refazer"]
+        if d.get("so_livre"):
+            args += ["--so-livre"]
         r = _roda(args, f"tela verde: {Path(grav).name}")
+        if r.get("ok"):
+            FILA["arq"] = None
+            _marca(grav, "pelo botão")
         if r.get("ok"):
             r["msg"] = f"montando — vai para {destino()}\\{nome_da(grav)}"
         return r

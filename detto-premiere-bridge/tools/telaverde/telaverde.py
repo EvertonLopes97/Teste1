@@ -9,15 +9,18 @@ O que sai (9:16, 1080x1920, 30 fps):
   - você RECORTADO (sem o fundo, como o efeito "Tela Verde" do TikTok) na metade de baixo;
   - em cima, a IMAGEM DO QUE VOCÊ ESTÁ FALANDO, trocando a cada frase (2,5 a 6 s), com zoom lento; atrás de você a
     mesma imagem desfocada. Você NUNCA fica em cima da imagem principal (a conferência mede);
-  - o TÍTULO amarelo com contorno preto e a sirene, logo acima da sua cabeça;
+  - o TÍTULO amarelo com contorno preto e a sirene, logo acima da sua cabeça — SÓ se você der um (--titulo ou linha
+    "TÍTULO:" no roteiro); sem título, sem nada escrito (pedido dele 09/dez: "não precisa de título agora");
   - trilha baixinha se tiver música em `<DETTO>\\telaverde\\trilhas` (mp3/m4a/wav).
 
-De onde vêm as imagens, nesta ordem (direitos autorais: NUNCA Google/Bing Imagens nem quadro de transmissão):
+De onde vêm as imagens, nesta ordem (09/dez, ELE decidiu: "pode ser mesmo com direitos... pode ser de transmissão,
+como vai ser para Reels do TikTok e do Instagram, mesmo que seja lances curtos"):
   1. a SUA pasta `imagens` (ao lado da gravação, ou --imagens): `03.jpg` (ou `03 - qualquer.mp4`) vai na cena 3;
      `neymar santos.jpg` vai na 1ª cena que fala "neymar" e "santos";
-  2. Pexels e Pixabay (banco livre, com PEXELS_API_KEY / PIXABAY_API_KEY): vídeo em pé, depois foto;
-  3. Wikimedia Commons e Openverse, SÓ licença livre para uso comercial (CC0, domínio público, CC BY, CC BY-SA). O
-     crédito de cada uma vai para `creditos.txt` — COLE NA LEGENDA DO POST (CC BY exige).
+  2. CLIPE do YouTube (lance, melhores momentos, notícia): só um pedaço de ~8 s, com os cookies do PC (reels.ytdlp);
+  3. FOTO da internet (Bing/DuckDuckGo/Commons pelo busca_imagem.py, o título tem de citar o nome);
+  4. Pexels/Pixabay/Commons/Openverse livres. `--so-livre` = só estes (o modo antigo, para o YouTube monetizado).
+  De onde veio cada uma vai para `creditos.txt`.
   Sem imagem: um cartão escuro com o assunto escrito (fica em VERMELHO na folha de conferência).
 
 Saída: `Meu Drive\\DETTO\\TelaVerde\\<nome da gravação>\\` (sem Drive: `<DETTO>\\telaverde\\prontos\\...`):
@@ -381,10 +384,9 @@ Regras:
 - "exige": 1 ou 2 palavras que TÊM de estar no título da imagem (o sobrenome da pessoa, o nome do clube/objeto);
   vazio para "geral".
 - Se a cena só continua o assunto da anterior, repita a busca da anterior.
-Também dê um "titulo": a frase-gancho que fica escrita na tela o vídeo todo (até 10 palavras, pergunta ou
-afirmação forte, como "A nova bola do Brasileirão é a mais bonita de todas?"). Se já vier um TÍTULO, devolva ele.
+Para jogo/lance, ponha os dois times e o que aconteceu ("Palmeiras x Flamengo gol"); para o Cartola, "Cartola FC".
 
-Responda SÓ o JSON: {"titulo": "...", "cenas": [{"n": 1, "busca": "...", "en": "...", "tipo": "...", "exige": ["..."]}]}
+Responda SÓ o JSON: {"cenas": [{"n": 1, "busca": "...", "en": "...", "tipo": "...", "exige": ["..."]}]}
 """
 
 
@@ -393,8 +395,6 @@ def decide_termos(cenas, titulo="", roteiro="", sem_ia=False):
     resp = None
     if not sem_ia:
         txt = PROMPT_TERMOS
-        if titulo:
-            txt += f"\nTÍTULO: {titulo}\n"
         if roteiro:
             txt += f"\nROTEIRO QUE ELE LEU (para acertar a grafia dos nomes):\n{roteiro[:4000]}\n"
         txt += "\nCENAS (o que ele FALA em cada uma):\n" + "\n".join(f'{c["n"]}. "{c["texto"]}"' for c in cenas)
@@ -407,8 +407,6 @@ def decide_termos(cenas, titulo="", roteiro="", sem_ia=False):
                 por_n[int(x.get("n"))] = x
             except (TypeError, ValueError):
                 continue
-        if not titulo and str(resp.get("titulo") or "").strip():
-            titulo = str(resp["titulo"]).strip()
     for c in cenas:
         x = por_n.get(c["n"])
         if x and str(x.get("busca") or "").strip():
@@ -420,10 +418,7 @@ def decide_termos(cenas, titulo="", roteiro="", sem_ia=False):
         else:
             c["termo"], c["tipo"] = termo_simples(c["texto"])
             c["en"], c["exige"], c["termo_de"] = "", [w for w in nomes_proprios(c["texto"])[:1]], "nomes da fala"
-    if not titulo:
-        primeira = cenas[0]["texto"] if cenas else ""
-        titulo = " ".join(primeira.split()[:9]).rstrip(",.;") if primeira else ""
-    return titulo
+    return titulo   # sem título dado, fica sem título (a IA não inventa)
 
 
 # ------------------------------------------------------------------ achar a mídia de cada cena
@@ -591,9 +586,97 @@ def openverse(termo, exige, cache):
     return None
 
 
-def busca_internet(cena, cache, falhas):
+def _ytdlp(args, tempo=240):
+    """o yt-dlp do projeto (cookies do PC + solver do YouTube já configurados no reels.py), com prazo"""
+    sys.path.insert(0, str(TOOLS / "reels"))
+    try:
+        from reels import ytdlp as y
+        return y(args, timeout=tempo)
+    except Exception:  # noqa: BLE001
+        try:
+            return subprocess.run([sys.executable, "-m", "yt_dlp", "--no-warnings", "--no-playlist", *args],
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=tempo)
+        except subprocess.TimeoutExpired:
+            return subprocess.CompletedProcess(args, 1, "", f"yt-dlp passou de {tempo} s")
+
+
+FORA_YT = re.compile(r"\b(ao vivo|live|react|reagindo|reacao|podcast|efootball|pes 20|fifa|fc 2\d|simulacao|gameplay|tutorial)\b")
+_YT_BUSCAS = {}
+
+
+def youtube(termo, exige, cache, usados):
+    """um pedaço de ~8 s de um vídeo do YouTube sobre o termo (lance, melhores momentos, notícia). Pula o começo
+    (vinheta/apresentador) e não repete o mesmo vídeo no mesmo vídeo dele."""
+    if not termo:
+        return None
+    if termo not in _YT_BUSCAS:
+        r = _ytdlp(["--flat-playlist", "--dump-json", f"ytsearch12:{termo}"], tempo=150)
+        achados = []
+        for linha in (r.stdout or "").splitlines():
+            try:
+                v = json.loads(linha)
+            except ValueError:
+                continue
+            if isinstance(v, dict) and v.get("id"):
+                achados.append(v)
+        if not achados and r.returncode != 0:
+            raise RuntimeError((r.stderr or "busca falhou").strip().splitlines()[-1][:160])
+        _YT_BUSCAS[termo] = achados
+    ex = [norm(e) for e in exige if norm(e)]
+    for v in _YT_BUSCAS[termo]:
+        tit = v.get("title") or ""
+        dur = float(v.get("duration") or 0)
+        if v["id"] in usados or FORA_YT.search(norm(tit)) or (dur and not 6 <= dur <= 1800) or v.get("live_status") == "is_live":
+            continue
+        if ex and not all(e in norm(tit) for e in ex):
+            continue
+        ini = 0.0 if dur < 40 else min(dur * 0.22, 75.0)
+        dest = cache / f"yt_{v['id']}_{int(ini)}.mp4"
+        if not (dest.exists() and dest.stat().st_size > 50_000):
+            _ytdlp(["-f", "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080]/b", "--download-sections",
+                    f"*{ini:.0f}-{ini + 8:.0f}", "--force-keyframes-at-cuts", "--match-filter", "!is_live",
+                    "--merge-output-format", "mp4", "-o", str(dest), f"https://www.youtube.com/watch?v={v['id']}"], tempo=300)
+        if dest.exists() and dest.stat().st_size > 50_000 and sonda(dest)["dur"] >= 2:
+            usados.add(v["id"])
+            return {"arquivo": str(dest), "fonte": "YouTube", "licenca": "do dono do vídeo",
+                    "credito": f"{tit} — https://www.youtube.com/watch?v={v['id']}"}
+    return None
+
+
+def foto_web(termo, exige, cache):
+    """foto da internet (Bing/DuckDuckGo/Commons) pelo busca_imagem.py do projeto, que exige o nome no título"""
+    sys.path.insert(0, str(TOOLS))
+    import busca_imagem as BI
+    dest = cache / f"web_{hashlib.md5((termo + '|' + ','.join(exige)).encode()).hexdigest()[:12]}.jpg"
+    r = BI.buscar(termo, exige=exige, destino=dest, minimo=450, log=lambda m: None, prazo=45)
+    if not r:
+        return None
+    return {"arquivo": r["file"], "fonte": f"foto da internet ({r.get('fonte', '')})", "licenca": "do dono da foto",
+            "credito": f"{r.get('titulo', '')[:80]} — {r.get('pagina') or r.get('url', '')}"}
+
+
+def busca_internet(cena, cache, falhas, so_livre=False, usados_yt=None):
     """banco livre na ordem certa para o tipo da cena; fonte que falhou 3x seguidas é pulada no resto do vídeo"""
     termo, en, tipo, exige = cena.get("termo", ""), cena.get("en") or cena.get("termo", ""), cena.get("tipo", "geral"), cena.get("exige") or []
+    usados_yt = usados_yt if usados_yt is not None else set()
+    if not so_livre:   # o que ELE pediu: clipe/lance de verdade primeiro, depois foto da internet
+        ordem_web = [("YouTube", lambda: youtube(termo, exige, cache, usados_yt)),
+                     ("Fotos", lambda: foto_web(termo, exige, cache)),
+                     ("YouTube", lambda: youtube(termo, [], cache, usados_yt) if exige else None)]
+        # a cada 3ª cena começa pela foto (os dele misturam foto e vídeo)
+        if cena.get("n", 1) % 3 == 0:
+            ordem_web = [ordem_web[1], ordem_web[0], ordem_web[2]]
+        for nome, fn in ordem_web:
+            if falhas.get(nome, 0) >= 3:
+                continue
+            try:
+                r = fn()
+                falhas[nome] = 0
+                if r:
+                    return r
+            except Exception as e:  # noqa: BLE001
+                falhas[nome] = falhas.get(nome, 0) + 1
+                log(f"      {nome}: {str(e)[:120]}")
     if tipo == "pessoa":    # jogador não está em banco de stock: direto às licenças livres, com o nome no título
         ordem = [("Commons", lambda: commons(termo, exige, cache)), ("Openverse", lambda: openverse(termo, exige, cache)),
                  ("Commons", lambda: commons(" ".join(exige) or termo, exige, cache))]
@@ -615,16 +698,16 @@ def busca_internet(cena, cache, falhas):
     return None
 
 
-def acha_midias(cenas, pasta_imagens, sem_internet=False):
+def acha_midias(cenas, pasta_imagens, sem_internet=False, so_livre=False):
     cache = pasta_cache()
-    falhas, usados = {}, set()
+    falhas, usados, usados_yt = {}, set(), set()
     for c in cenas:
         if c.get("arquivo") and Path(c["arquivo"]).exists():
             usados.add(c["arquivo"])
             continue
         r = da_pasta_dele(c, pasta_imagens, usados)
         if not r and not sem_internet:
-            r = busca_internet(c, cache, falhas)
+            r = busca_internet(c, cache, falhas, so_livre=so_livre, usados_yt=usados_yt)
             if r and r["arquivo"] in usados and c["n"] > 1 and cenas[c["n"] - 2].get("arquivo") == r["arquivo"]:
                 pass  # a mesma da cena anterior: ok, é o mesmo assunto
         if r:
@@ -1012,7 +1095,7 @@ def confere(final, cenas, med, fala_dur, destino, tmp):
 
 def creditos(cenas, saida):
     ls = [c for c in cenas if c.get("credito")]
-    txt = ["CRÉDITOS DAS IMAGENS (cole na legenda do post — CC BY e CC BY-SA exigem o crédito)", ""]
+    txt = ["DE ONDE VEIO CADA IMAGEM/CLIPE (as de licença CC BY pedem o crédito na legenda)", ""]
     vistos = set()
     for c in ls:
         if c["credito"] in vistos:
@@ -1037,7 +1120,7 @@ def le_roteiro(f):
 
 
 def faz(gravacao, titulo="", roteiro=None, imagens=None, saida=None, refazer=False, sem_internet=False, sem_ia=False,
-        palavras=None, lado="centro"):
+        palavras=None, lado="centro", so_livre=False):
     t_ini = time.time()
     gravacao = Path(gravacao)
     if not gravacao.is_file():
@@ -1091,9 +1174,9 @@ def faz(gravacao, titulo="", roteiro=None, imagens=None, saida=None, refazer=Fal
         cenas = monta_cenas(ficam, tr)
         log(f"2/5 o que mostrar em cada uma das {len(cenas)} cenas…")
         titulo = decide_termos(cenas, titulo, rot_txt, sem_ia=sem_ia)
-    log(f"   título: “{titulo}”")
-    log("3/5 procurando as imagens (sua pasta → bancos livres)…")
-    acha_midias(cenas, imagens, sem_internet=sem_internet)
+    log(f"   título: “{titulo}”" if titulo else "   sem título (só se você escrever um)")
+    log("3/5 procurando as imagens (sua pasta → YouTube/fotos da internet → bancos livres)…")
+    acha_midias(cenas, imagens, sem_internet=sem_internet, so_livre=so_livre)
     grava_json(plano_f, {"gravacao": str(gravacao), "titulo": titulo, "trechos": tr, "cenas": cenas,
                          "ajuda": "mude o 'termo' e apague o 'arquivo' de uma cena (ou ponha NN.jpg na pasta imagens) e rode com --refazer"})
 
@@ -1144,9 +1227,11 @@ def main():
     p.add_argument("--sem-ia", action="store_true", help="o que buscar sai dos nomes da fala, sem IA")
     p.add_argument("--palavras", default=None, help="words.json já pronto (teste)")
     p.add_argument("--lado", default="centro", choices=["centro", "direita", "esquerda"])
+    p.add_argument("--so-livre", action="store_true", help="só imagens de licença livre (nada do YouTube/Google)")
     a = p.parse_args()
     try:
-        faz(a.gravacao, a.titulo, a.roteiro, a.imagens, a.saida, a.refazer, a.sem_internet, a.sem_ia, a.palavras, a.lado)
+        faz(a.gravacao, a.titulo, a.roteiro, a.imagens, a.saida, a.refazer, a.sem_internet, a.sem_ia, a.palavras, a.lado,
+            so_livre=a.so_livre)
     except RuntimeError as e:
         log(f"ERRO: {e}")
         return 1
