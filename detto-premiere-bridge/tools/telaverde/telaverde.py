@@ -373,20 +373,26 @@ def ia_json(prompt):
         return None
 
 
-PROMPT_TERMOS = """Você monta vídeos de futebol no estilo "tela verde": a pessoa fala e, atrás dela, aparece uma
-IMAGEM do que ela está falando naquele momento. Para CADA cena abaixo, diga o que buscar num banco de imagens.
+PROMPT_TERMOS = """Você edita Reels de futebol: a pessoa fala para a câmera e, num QUADRO em cima dela, passa o
+que ela está falando NAQUELE momento (o lance, o gol, a taça, a pessoa). Para CADA cena abaixo, diga o que buscar.
 
 Regras:
-- "busca": 2 a 5 palavras CONCRETAS do que deve aparecer (pessoa + clube, objeto, lugar). Ex.: "Neymar Santos",
-  "bola de futebol Nike", "estádio Mineirão", "torcida do Atlético Mineiro". Nada abstrato ("polêmica", "opinião").
-- "en": a mesma busca em inglês (para banco de vídeos gringo; para pessoa, o nome dela).
-- "tipo": "pessoa" (jogador, técnico, dirigente), "lugar", "objeto" ou "geral" (cena genérica: torcida, campo, bola).
-- "exige": 1 ou 2 palavras que TÊM de estar no título da imagem (o sobrenome da pessoa, o nome do clube/objeto);
-  vazio para "geral".
-- Se a cena só continua o assunto da anterior, repita a busca da anterior.
-Para jogo/lance, ponha os dois times e o que aconteceu ("Palmeiras x Flamengo gol"); para o Cartola, "Cartola FC".
+- Mostre EXATAMENTE o que ela cita na cena: "o gol do Flaco López" → o gol do Flaco López; "levantando a taça do
+  Derby das Américas" → o Palmeiras levantando essa taça; "a Leila comemorando" → Leila Pereira comemorando.
+- Use as cenas vizinhas para entender "ele", "o gol dele", "esse título" (de quem/do quê se falava).
+- "busca": 3 a 7 palavras para achar NO YOUTUBE ou no Google: quem + o quê + time/competição (+ ano se ela disse).
+  Ex.: "gol Flaco López Palmeiras", "Palmeiras campeão Derby das Américas taça", "Leila Pereira comemorando título".
+  Nada abstrato ("polêmica", "opinião"). Sem lance citado, mostre o assunto (o jogador, o clube, o estádio, o logo).
+- "midia": "video" quando é AÇÃO (gol, lance, defesa, drible, comemoração, levantando taça, torcida cantando, entrevista);
+  "foto" quando é a pessoa/coisa parada (jogador, presidente, técnico, escudo, logo, app, estádio).
+- "en": a mesma busca em inglês. "tipo": "pessoa", "lugar", "objeto" ou "geral".
+- "exige": 1 ou 2 palavras que TÊM de estar no título do vídeo/foto (o sobrenome do jogador, o nome do clube ou do
+  jogo). Vazio só para cena genérica.
+- Se a cena só continua o assunto da anterior, mostre OUTRA coisa do mesmo assunto (outro ângulo, a comemoração,
+  o jogador), não a mesma busca.
+- Para o Cartola FC: "Cartola FC" (logo/app); para jogo: os dois times e o que aconteceu ("Palmeiras x Flamengo gol").
 
-Responda SÓ o JSON: {"cenas": [{"n": 1, "busca": "...", "en": "...", "tipo": "...", "exige": ["..."]}]}
+Responda SÓ o JSON: {"cenas": [{"n": 1, "busca": "...", "midia": "video", "en": "...", "tipo": "...", "exige": ["..."]}]}
 """
 
 
@@ -414,10 +420,12 @@ def decide_termos(cenas, titulo="", roteiro="", sem_ia=False):
             c["en"] = str(x.get("en") or "").strip()[:80]
             c["tipo"] = str(x.get("tipo") or "geral").strip().lower()
             c["exige"] = [str(e).strip() for e in (x.get("exige") or []) if str(e).strip()][:2]
+            c["midia"] = "foto" if str(x.get("midia") or "").strip().lower().startswith("f") else "video"
             c["termo_de"] = "IA"
         else:
             c["termo"], c["tipo"] = termo_simples(c["texto"])
             c["en"], c["exige"], c["termo_de"] = "", [w for w in nomes_proprios(c["texto"])[:1]], "nomes da fala"
+            c["midia"] = "video" if re.search(r"\b(gol|golaco|lance|defesa|drible|comemor|taca|titulo|campeao|levant)", norm(c["texto"])) else "foto"
     return titulo   # sem título dado, fica sem título (a IA não inventa)
 
 
@@ -623,14 +631,17 @@ def youtube(termo, exige, cache, usados):
             raise RuntimeError((r.stderr or "busca falhou").strip().splitlines()[-1][:160])
         _YT_BUSCAS[termo] = achados
     ex = [norm(e) for e in exige if norm(e)]
-    for v in _YT_BUSCAS[termo]:
+    # 1º os vídeos curtos (até 2 min: quase sempre É o lance), depois os longos (melhores momentos/notícia)
+    curtos = [v for v in _YT_BUSCAS[termo] if 0 < float(v.get("duration") or 0) <= 120]
+    for v in curtos + [v for v in _YT_BUSCAS[termo] if v not in curtos]:
         tit = v.get("title") or ""
         dur = float(v.get("duration") or 0)
         if v["id"] in usados or FORA_YT.search(norm(tit)) or (dur and not 6 <= dur <= 1800) or v.get("live_status") == "is_live":
             continue
         if ex and not all(e in norm(tit) for e in ex):
             continue
-        ini = 0.0 if dur < 40 else min(dur * 0.22, 75.0)
+        # lance curto: o lance costuma estar no meio (antes é a jogada armando, depois o replay)
+        ini = 0.0 if dur <= 15 else dur * 0.3 if dur <= 120 else min(dur * 0.22, 75.0)
         dest = cache / f"yt_{v['id']}_{int(ini)}.mp4"
         if not (dest.exists() and dest.stat().st_size > 50_000):
             _ytdlp(["-f", "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080]/b", "--download-sections",
@@ -663,8 +674,8 @@ def busca_internet(cena, cache, falhas, so_livre=False, usados_yt=None):
         ordem_web = [("YouTube", lambda: youtube(termo, exige, cache, usados_yt)),
                      ("Fotos", lambda: foto_web(termo, exige, cache)),
                      ("YouTube", lambda: youtube(termo, [], cache, usados_yt) if exige else None)]
-        # a cada 3ª cena começa pela foto (os dele misturam foto e vídeo)
-        if cena.get("n", 1) % 3 == 0:
+        # ação (gol, lance, taça) → vídeo primeiro; pessoa/logo parado → foto primeiro
+        if cena.get("midia") == "foto" or (not cena.get("midia") and cena.get("n", 1) % 3 == 0):
             ordem_web = [ordem_web[1], ordem_web[0], ordem_web[2]]
         for nome, fn in ordem_web:
             if falhas.get(nome, 0) >= 3:
@@ -1007,6 +1018,212 @@ def compoe(fala, fundo, titulo, saida, cx, lado="centro"):
             "sem_voce": sem_voce, "y_voce": py}
 
 
+# ------------------------------------------------------------------ jeito QUADRO (o que ele pediu em 09/dez à noite)
+# Você fica INTEIRO, com o fundo de onde gravou; a imagem/o lance passa num QUADRO em cima de você (como os do
+# @lucastylty que ele mandou). O quadro nunca desce até a sua cabeça: se faltar espaço, o vídeo desce um pouco e o
+# alto vira o seu próprio fundo desfocado.
+JEITO = "quadro-1"       # o painel refaz sozinho o que foi montado num jeito antigo (igual ao JEITO do telaverde_painel)
+TOPO_QUADRO = 150        # acima disso ficam o nome do perfil e a hora no Instagram/TikTok
+QUADRO_W_MAX = 960
+QUADRO_H_MAX = 540
+QUADRO_H_MIN = 420
+FOLGA_CABECA = 28
+
+
+def par(x):
+    return max(2, int(x) // 2 * 2)
+
+
+def geometria_base(info):
+    """como a sua gravação vira 1080x1920: escala até cobrir e corta o centro"""
+    esc = max(W / info["w"], H / info["h"])
+    sw, sh = par(info["w"] * esc + 1), par(info["h"] * esc + 1)
+    return {"sw": sw, "sh": sh, "cx": (sw - W) // 2, "cy": (sh - H) // 2}
+
+
+def topo_da_cabeca(fala, info, base, amostras=16):
+    """o ponto mais alto da SUA CABEÇA (no quadro 1080x1920 já cortado), olhando várias amostras.
+    Só as colunas do meio de você contam: mão levantada do lado não puxa o quadro pra baixo."""
+    import numpy as np
+    seg, multi, mp = segmentador()
+    tops = []
+    try:
+        for k in range(amostras):
+            t = info["dur"] * (k + 0.5) / amostras
+            r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.2f}", "-i", str(fala), "-frames:v", "1", "-vf",
+                                f"scale={base['sw']}:{base['sh']},crop={W}:{H}:{base['cx']}:{base['cy']}", "-f", "rawvideo",
+                                "-pix_fmt", "rgb24", "-"], capture_output=True, timeout=60)
+            if len(r.stdout) != W * H * 3:
+                continue
+            rgb = np.frombuffer(r.stdout, np.uint8).reshape(H, W, 3)
+            m = mascara(seg, multi, mp, rgb) > 0.5
+            if m.mean() < 0.02:
+                continue
+            mh, mw = m.shape
+            ys, xs = np.nonzero(m)
+            meio = np.median(xs)
+            faixa = m[:, max(0, int(meio - mw * 0.12)):int(meio + mw * 0.12) + 1]
+            linhas = np.nonzero(faixa.sum(axis=1) >= max(2, faixa.shape[1] * 0.08))[0]
+            if len(linhas):
+                tops.append(float(linhas.min()) / mh * H)
+    finally:
+        try:
+            seg.close()
+        except Exception:  # noqa: BLE001
+            pass
+    if not tops:
+        return None
+    return int(min(tops))
+
+
+def plano_do_quadro(topo):
+    """onde o quadro fica e quanto o seu vídeo desce (0 = nada) para o quadro não encostar na cabeça"""
+    if topo is None:
+        topo = int(H * 0.42)
+    livre = topo - FOLGA_CABECA - TOPO_QUADRO
+    desce = 0
+    if livre < QUADRO_H_MIN:
+        desce = min(480, QUADRO_H_MIN - livre)
+        livre += desce
+    h = par(min(QUADRO_H_MAX, livre))
+    y = TOPO_QUADRO + max(0, (livre - h) // 3)
+    return {"topo_cabeca": topo + desce, "desce": desce, "h": h, "y": y}
+
+
+def tamanho_midia(arq):
+    if Path(arq).suffix.lower() in VID_EXT:
+        i = sonda(arq)
+        return i["w"] or 16, i["h"] or 9
+    from PIL import Image
+    try:
+        with Image.open(arq) as im:
+            return im.size
+    except OSError:
+        return 16, 9
+
+
+def caixa_da_cena(c, plano):
+    """o quadro da cena: a altura é a do plano; a largura segue a forma da imagem (de quase quadrado a 16:9)"""
+    arq = c.get("arquivo") or ""
+    if not arq or not Path(arq).exists():
+        return None
+    mw, mh = tamanho_midia(arq)
+    a = min(16 / 9, max(0.8, mw / max(1, mh)))
+    h = plano["h"]
+    w = par(min(QUADRO_W_MAX, h * a))
+    return {"x": (W - w) // 2, "y": plano["y"], "w": w, "h": h, "arquivo": arq}
+
+
+def filtro_base(base, desce, rotulo="p"):
+    """[0:v] → você em 1080x1920 (descido 'desce' px, com o seu fundo desfocado no alto)"""
+    f = f"[0:v]fps={FPS},setsar=1,scale={base['sw']}:{base['sh']},crop={W}:{H}:{base['cx']}:{base['cy']}"
+    if not desce:
+        return f + f"[{rotulo}];"
+    return (f + ",split[b1][b2];"
+            f"[b2]scale={W // 4}:{H // 4},boxblur=14:2,scale={W}:{H}[bf];"
+            f"[bf][b1]overlay=0:{desce}[{rotulo}];")
+
+
+def cena_quadro(c, i, fala, base, plano, n0, n, tmp, titulo_png_=None):
+    """a cena i: você (a fala dela) + o quadro com a mídia da cena + título (se tiver)"""
+    out = tmp / f"cena_{i:03d}.mp4"
+    cx = caixa_da_cena(c, plano)
+    entrada = ["-ss", f"{n0 / FPS:.4f}", "-i", str(fala)]
+    fc = filtro_base(base, plano["desce"])
+    ult = "p"
+    k = 1
+    if cx:
+        if Path(cx["arquivo"]).suffix.lower() in VID_EXT:
+            entrada += ["-stream_loop", "-1", "-i", cx["arquivo"]]
+            fc += (f"[{k}:v]fps={FPS},setsar=1,scale={cx['w']}:{cx['h']}:force_original_aspect_ratio=increase,"
+                   f"crop={cx['w']}:{cx['h']}[m];")
+        else:
+            entrada += ["-loop", "1", "-framerate", str(FPS), "-i", cx["arquivo"]]
+            # foto: corta puxando para cima (rosto) e zoom lento de 1.00 a 1.06
+            fc += (f"[{k}:v]setsar=1,scale={cx['w'] * 2}:{cx['h'] * 2}:force_original_aspect_ratio=increase,"
+                   f"crop={cx['w'] * 2}:{cx['h'] * 2}:(iw-ow)/2:(ih-oh)/4,"
+                   f"zoompan=z='1+0.06*on/{max(1, n)}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={cx['w']}x{cx['h']}:fps={FPS}[m];")
+        fc += f"[{ult}][m]overlay={cx['x']}:{cx['y']}:eof_action=repeat[q{k}];"
+        ult, k = f"q{k}", k + 1
+    if titulo_png_:
+        entrada += ["-loop", "1", "-i", str(titulo_png_)]
+        fc += f"[{ult}][{k}:v]overlay=0:0[q{k}];"
+        ult, k = f"q{k}", k + 1
+    fc += f"[{ult}]format=yuv420p[v]"
+    roda(["ffmpeg", "-y", "-v", "error", *entrada, "-filter_complex", fc, "-map", "[v]", "-frames:v", str(n), "-an",
+          *enc(), out], tempo=900, o_que=f"cena {c['n']}")
+    return out, cx
+
+
+def monta_quadro(fala, cenas, tmp, titulo=""):
+    """o vídeo inteiro no jeito QUADRO. Devolve o arquivo (sem som) e as medidas para a conferência."""
+    info = sonda(fala)
+    base = geometria_base(info)
+    try:
+        topo = topo_da_cabeca(fala, info, base)
+        achou = topo is not None
+    except Exception as e:  # noqa: BLE001
+        log(f"   não consegui medir onde está a sua cabeça ({str(e)[:120]}); uso 42% da altura")
+        topo, achou = None, False
+    plano = plano_do_quadro(topo)
+    log(f"   sua cabeça começa em y={plano['topo_cabeca']} · quadro em y={plano['y']}, altura {plano['h']}"
+        + (f" · seu vídeo desceu {plano['desce']} px pra caber" if plano["desce"] else ""))
+    tit = None
+    if titulo:
+        tit = tmp / "titulo.png"
+        titulo_png(titulo, tit, base_y=min(plano["y"] + plano["h"] + 90, plano["topo_cabeca"] + 60))
+    total = int(round(info["dur"] * FPS))
+    partes, caixas = [], []
+    for i, c in enumerate(cenas):
+        a = int(round(c["ini"] * FPS))
+        b = total if i == len(cenas) - 1 else int(round(c["fim"] * FPS))
+        if b - a < 1:
+            continue
+        out, cx = cena_quadro(c, i, fala, base, plano, a, b - a, tmp, tit)
+        partes.append(out)
+        caixas.append((c, cx))
+        if (i + 1) % 5 == 0:
+            log(f"   montando: cena {i + 1}/{len(cenas)}")
+    montado = junta_fundos(partes, tmp / "montado.mp4", tmp)
+    return montado, {"modo": "quadro", "base": base, "plano": plano, "caixas": caixas, "achou_cabeca": achou,
+                     "quadros": total, "sem_voce": 0, "cobre_max": 0.0}
+
+
+def confere_quadro(fala, med):
+    """no meio de cada cena: quanto de VOCÊ fica escondido atrás do quadro (tem de ser ~0)"""
+    import numpy as np
+    out = []
+    try:
+        seg, multi, mp = segmentador()
+    except Exception as e:  # noqa: BLE001
+        return None, f"não deu pra conferir o quadro x você ({str(e)[:100]})"
+    base, desce = med["base"], med["plano"]["desce"]
+    try:
+        for c, cx in med["caixas"]:
+            if not cx:
+                continue
+            t = (c["ini"] + c["fim"]) / 2
+            vf = f"scale={base['sw']}:{base['sh']},crop={W}:{H}:{base['cx']}:{base['cy']}"
+            if desce:
+                vf += f",pad={W}:{H + desce}:0:{desce},crop={W}:{H}:0:0"
+            r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.2f}", "-i", str(fala), "-frames:v", "1", "-vf", vf,
+                                "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, timeout=60)
+            if len(r.stdout) != W * H * 3:
+                continue
+            m = mascara(seg, multi, mp, np.frombuffer(r.stdout, np.uint8).reshape(H, W, 3)) > 0.5
+            mh, mw = m.shape
+            y0, y1 = int(cx["y"] / H * mh), int((cx["y"] + cx["h"]) / H * mh)
+            x0, x1 = int(cx["x"] / W * mw), int((cx["x"] + cx["w"]) / W * mw)
+            voce = max(1, int(m.sum()))
+            out.append((c["n"], float(m[y0:y1, x0:x1].sum()) / voce))
+    finally:
+        try:
+            seg.close()
+        except Exception:  # noqa: BLE001
+            pass
+    return out, None
+
+
 def trilha():
     p = raiz_local() / "telaverde" / "trilhas"
     try:
@@ -1050,13 +1267,28 @@ def confere(final, cenas, med, fala_dur, destino, tmp):
         problemas.append(f"tamanho {info['w']}x{info['h']} (esperado {W}x{H})")
     if abs(info["dur"] - fala_dur) > 0.5:
         problemas.append(f"duração {info['dur']:.1f} s, a fala cortada tem {fala_dur:.1f} s")
-    if med["quadros"] and med["sem_voce"] / med["quadros"] > 0.15:
-        problemas.append(f"em {100 * med['sem_voce'] / med['quadros']:.0f}% dos quadros não achei você (luz? câmera?)")
-    if med["cobre_max"] > 0.08:
-        problemas.append(f"você chegou a cobrir {100 * med['cobre_max']:.0f}% da imagem principal (limite 8%)")
+    if med.get("modo") == "quadro":
+        if not med.get("achou_cabeca"):
+            problemas.append("não achei a sua cabeça na gravação: pus o quadro no alto às cegas, confira se não tampa você")
+        tampa = [(n, f) for n, f in (med.get("tampa") or []) if f > 0.03]
+        if tampa:
+            problemas.append("o quadro tampa parte de você na(s) cena(s) " + ", ".join(f"{n} ({100 * f:.0f}%)" for n, f in tampa))
+        elif med.get("tampa"):
+            pior = max(f for _, f in med["tampa"])
+            notas.append("o quadro não encosta em você em nenhuma cena" if pior < 0.002 else
+                         f"o quadro encosta em no máximo {100 * pior:.1f}% de você (ponta do cabelo)")
+        elif med.get("tampa_erro"):
+            notas.append(med["tampa_erro"])
+        if med["plano"]["desce"]:
+            notas.append(f"você estava alto no quadro: o vídeo desceu {med['plano']['desce']} px pra imagem caber em cima")
     else:
-        notas.append("você ficou fora da imagem principal o vídeo todo" if med["cobre_max"] < 0.001 else
-                     f"você encosta em no máximo {100 * med['cobre_max']:.1f}% da imagem principal (só a ponta da cabeça)")
+        if med["quadros"] and med["sem_voce"] / med["quadros"] > 0.15:
+            problemas.append(f"em {100 * med['sem_voce'] / med['quadros']:.0f}% dos quadros não achei você (luz? câmera?)")
+        if med["cobre_max"] > 0.08:
+            problemas.append(f"você chegou a cobrir {100 * med['cobre_max']:.0f}% da imagem principal (limite 8%)")
+        else:
+            notas.append("você ficou fora da imagem principal o vídeo todo" if med["cobre_max"] < 0.001 else
+                         f"você encosta em no máximo {100 * med['cobre_max']:.1f}% da imagem principal (só a ponta da cabeça)")
     r = subprocess.run(["ffmpeg", "-v", "info", "-i", str(final), "-af", "silencedetect=n=-42dB:d=0.7", "-f", "null", "-"],
                        capture_output=True, text=True, timeout=300)
     sil = re.findall(r"silence_duration: ([\d.]+)", r.stderr or "")
@@ -1120,7 +1352,7 @@ def le_roteiro(f):
 
 
 def faz(gravacao, titulo="", roteiro=None, imagens=None, saida=None, refazer=False, sem_internet=False, sem_ia=False,
-        palavras=None, lado="centro", so_livre=False):
+        palavras=None, lado="centro", so_livre=False, modo="quadro"):
     t_ini = time.time()
     gravacao = Path(gravacao)
     if not gravacao.is_file():
@@ -1180,20 +1412,25 @@ def faz(gravacao, titulo="", roteiro=None, imagens=None, saida=None, refazer=Fal
     grava_json(plano_f, {"gravacao": str(gravacao), "titulo": titulo, "trechos": tr, "cenas": cenas,
                          "ajuda": "mude o 'termo' e apague o 'arquivo' de uma cena (ou ponha NN.jpg na pasta imagens) e rode com --refazer"})
 
-    log("4/5 montando (fala cortada, fundos, você recortado, título)…")
+    log("4/5 montando (fala cortada, você inteiro com o seu fundo, a imagem de cada cena num quadro em cima)…"
+        if modo != "recorte" else "4/5 montando (fala cortada, fundos, você recortado, título)…")
     fala = corta_fala(video, tr, tmp / "fala.mp4", tmp)
     fala_dur = sonda(fala)["dur"]
     cenas[-1]["fim"] = round(fala_dur, 3)
-    fundos = [fundo_da_cena(c, tmp, i) for i, c in enumerate(cenas)]
-    fundo = junta_fundos(fundos, tmp / "fundo.mp4", tmp)
-    seg, multi, mp = segmentador()
-    cx = caixa_da_pessoa(fala, seg, multi, mp, sonda(fala))
-    try:
-        seg.close()
-    except Exception:  # noqa: BLE001
-        pass
-    titulo_png(titulo, tmp / "titulo.png", base_y=min(AREA - 26, H - cx["oh"] - 10) if cx["oh"] < ALT_PESSOA else AREA - 26)
-    med = compoe(fala, fundo, tmp / "titulo.png", tmp / "montado.mp4", cx, lado=lado)
+    if modo == "recorte":   # o 1º jeito (você recortado embaixo, imagem atrás) — ele não quis; fica só por opção
+        fundos = [fundo_da_cena(c, tmp, i) for i, c in enumerate(cenas)]
+        fundo = junta_fundos(fundos, tmp / "fundo.mp4", tmp)
+        seg, multi, mp = segmentador()
+        cx = caixa_da_pessoa(fala, seg, multi, mp, sonda(fala))
+        try:
+            seg.close()
+        except Exception:  # noqa: BLE001
+            pass
+        titulo_png(titulo, tmp / "titulo.png", base_y=min(AREA - 26, H - cx["oh"] - 10) if cx["oh"] < ALT_PESSOA else AREA - 26)
+        med = compoe(fala, fundo, tmp / "titulo.png", tmp / "montado.mp4", cx, lado=lado)
+    else:
+        _, med = monta_quadro(fala, cenas, tmp, titulo)
+        med["tampa"], med["tampa_erro"] = confere_quadro(fala, med)
     nome = re.sub(r"[^\w\- ]+", "", destino.name).strip() or "telaverde"
     final = destino / f"{nome}.mp4"
     log("5/5 som e conferência…")
@@ -1202,7 +1439,7 @@ def faz(gravacao, titulo="", roteiro=None, imagens=None, saida=None, refazer=Fal
     problemas, notas = confere(final, cenas, med, fala_dur, destino, tmp)
     rel = [f"TELA VERDE — {gravacao.name}", f"título: {titulo}", f"duração: {fala_dur:.1f} s (gravado {info['dur']:.1f} s)",
            f"cenas: {len(cenas)} · trilha: {musica.name if musica else 'nenhuma (ponha mp3 em ' + str(raiz_local() / 'telaverde' / 'trilhas') + ')'}",
-           f"feito em {time.time() - t_ini:.0f} s", ""]
+           f"feito em {time.time() - t_ini:.0f} s", f"jeito: {JEITO if modo != 'recorte' else 'recorte'}", ""]
     rel += ["PROBLEMAS (confira antes de postar):"] + [f"- {p}" for p in problemas] if problemas else ["CONFERIDO: nada fora do lugar."]
     rel += ["", "OBS:"] + [f"- {n}" for n in notas] if notas else []
     rel += ["", "CENAS:"] + [f"{c['n']:02d} [{c['ini']:.1f}–{c['fim']:.1f}] {c.get('fonte') or 'SEM IMAGEM'} ← {c.get('termo', '')} | “{c['texto'][:70]}”"
@@ -1210,7 +1447,7 @@ def faz(gravacao, titulo="", roteiro=None, imagens=None, saida=None, refazer=Fal
     (destino / "conferencia.txt").write_text("\n".join(rel) + "\n", encoding="utf-8")
     if not os.environ.get("DETTO_MANTER_TMP"):
         shutil.rmtree(tmp, ignore_errors=True)
-    log("\n".join(rel[:6 + len(problemas) + 1]))
+    log("\n".join(rel[:7 + len(problemas) + 1]))
     log(f"PRONTO: {final}")
     return {"ok": True, "video": str(final), "problemas": problemas, "pasta": str(destino)}
 
@@ -1228,10 +1465,11 @@ def main():
     p.add_argument("--palavras", default=None, help="words.json já pronto (teste)")
     p.add_argument("--lado", default="centro", choices=["centro", "direita", "esquerda"])
     p.add_argument("--so-livre", action="store_true", help="só imagens de licença livre (nada do YouTube/Google)")
+    p.add_argument("--recorte", action="store_true", help="o 1º jeito: você recortado embaixo e a imagem atrás")
     a = p.parse_args()
     try:
         faz(a.gravacao, a.titulo, a.roteiro, a.imagens, a.saida, a.refazer, a.sem_internet, a.sem_ia, a.palavras, a.lado,
-            so_livre=a.so_livre)
+            so_livre=a.so_livre, modo="recorte" if a.recorte else "quadro")
     except RuntimeError as e:
         log(f"ERRO: {e}")
         return 1

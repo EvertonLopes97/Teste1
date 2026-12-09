@@ -62,7 +62,7 @@ CONTRATO = {
     "tools/painel/shop_painel.py": ["estado", "acao", "arquivo"],
     "tools/painel/telaverde_painel.py": ["estado", "acao", "arquivo", "nome_da"],
     "tools/telaverde/telaverde.py": ["faz", "frases", "tira_retomadas", "trechos", "monta_cenas", "licenca_livre",
-                                      "destino_padrao", "confere"],
+                                      "destino_padrao", "confere", "monta_quadro", "plano_do_quadro"],
 }
 
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Aba REAGIR — card TELA VERDE (09/dez, estilo Eduardo Bellini): ele grava SÓ FALANDO o roteiro, escolhe a gravação
-aqui e o tools/telaverde/telaverde.py corta os silêncios, acha a imagem do que ele fala, recorta ele e põe o título.
+aqui e o tools/telaverde/telaverde.py corta os silêncios, acha a imagem do que ele fala, põe a imagem num quadro em cima dele (ele inteiro, com o fundo dele).
 Sai em `Meu Drive\\DETTO\\TelaVerde\\<nome da gravação>` com a folha de conferência e os créditos.
 
 Mesmo molde do react_painel.py: um processo por vez, o registro ao vivo na tela e os prontos para assistir/baixar.
@@ -125,13 +125,27 @@ def _fila():
         return {}
 
 
+# muda quando o JEITO de montar muda: o que foi feito no jeito antigo é refeito sozinho (09/dez: ele não quis o
+# recorte; agora é ele inteiro com o fundo dele e a imagem num quadro em cima)
+JEITO = "quadro-1"
+
+
 def _marca(grav, estado_):
     f = _fila()
-    f[str(grav)] = {"estado": estado_, "quando": time.strftime("%d/%m %H:%M")}
+    f[str(grav)] = {"estado": estado_, "quando": time.strftime("%d/%m %H:%M"), "jeito": JEITO}
     try:
         _fila_arq().write_text(json.dumps(f, ensure_ascii=False, indent=1), encoding="utf-8")
     except OSError:
         pass
+
+
+def _jeito_do_pronto(grav):
+    try:
+        txt = (pronto_de(grav).parent / "conferencia.txt").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    m = re.search(r"^jeito: (\S+)", txt, re.M)
+    return m.group(1) if m else ""
 
 
 def proxima_nova():
@@ -149,7 +163,10 @@ def proxima_nova():
                 st = f.stat()
             except OSError:
                 continue
-            if st.st_size < 500_000 or str(f) in fila or pronto_de(f).exists():
+            ja = fila.get(str(f)) or {}
+            if st.st_size < 500_000 or ja.get("jeito") == JEITO:
+                continue
+            if not ja and pronto_de(f).exists() and _jeito_do_pronto(f) == JEITO:
                 continue
             antes = FILA["tamanhos"].get(str(f))
             FILA["tamanhos"][str(f)] = st.st_size
