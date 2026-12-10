@@ -65,6 +65,7 @@ ser foi era vai vou tem ter tinha está estão estava fazer faz fez como quando 
 ao aos à às pelo pela pelos pelas num numa até ate também tambem só so agora hoje ontem amanhã depois antes
 coisa coisas vez vezes ano anos dia dias aqui lá bem bom boa todo toda todos todas nada tudo algo alguém""".split())
 INICIO_FRASE_COMUM = {"Mas", "E", "O", "A", "Os", "As", "Eu", "Ele", "Ela", "Então", "Isso", "Esse", "Essa", "Agora",
+                      "Rapaziada", "Pessoal", "Fala", "Bom", "Bora", "Vamos", "Ontem",
                       "Hoje", "Gente", "Cara", "Galera", "Olha", "Porque", "Só", "Tipo", "Aí", "Já", "Não", "Sim"}
 
 
@@ -320,6 +321,13 @@ def monta_cenas(fs, tr, minimo=2.0, maximo=4.0):
 
 
 # ------------------------------------------------------------------ o que buscar para cada cena
+# nomes que a transcrição automática costuma errar (sem IA, a busca usaria o nome errado)
+NOME_CERTO = {
+    "flacolopes": "Flaco López", "flacolopez": "Flaco López",
+    "leina": "Leila Pereira", "leyla": "Leila Pereira", "ferrera": "Ferreira",
+}
+
+
 def nomes_proprios(txt):
     """palavras com maiúscula que não abrem a frase ("Neymar", "Santos", "Vasco") + números de ano"""
     ws = re.findall(r"[\wÀ-ÿ'-]+", txt)
@@ -327,7 +335,7 @@ def nomes_proprios(txt):
     for i, w in enumerate(ws):
         if (w[:1].isupper() and w not in INICIO_FRASE_COMUM and len(w) > 2) or re.fullmatch(r"(19|20)\d\d", w):
             if norm(w) not in PALAVRA_VAZIA:
-                out.append(w)
+                out.append(NOME_CERTO.get(w.lower(), w))
     return list(dict.fromkeys(out))
 
 
@@ -427,44 +435,85 @@ def assunto_da_fala(texto):
     return next(w for w in ws if norm(w) == top)
 
 
+def _cenas_da_ia(resp, cenas):
+    """a resposta da IA por número de cena. Aceita o que as IAs grátis devolvem fora do formato: "n" como texto
+    ("cena 3"), lista sem "n" (vale a posição), "termo"/"query" no lugar de "busca", ou só o texto da busca."""
+    if not isinstance(resp, dict):
+        return {}
+    lista = resp.get("cenas") or resp.get("scenes") or []
+    if not isinstance(lista, list):
+        return {}
+    por_n = {}
+    for i, x in enumerate(lista):
+        if isinstance(x, str):
+            x = {"busca": x}
+        if not isinstance(x, dict):
+            continue
+        busca = next((str(x.get(k) or "").strip() for k in ("busca", "termo", "query", "search", "pesquisa")
+                      if str(x.get(k) or "").strip()), "")
+        if not busca:
+            continue
+        m = re.search(r"\d+", str(x.get("n") if x.get("n") is not None else x.get("cena") or ""))
+        n = int(m.group(0)) if m else (cenas[i]["n"] if i < len(cenas) else None)
+        if n is not None:
+            por_n[n] = dict(x, busca=busca)
+    return por_n
+
+
+def jogo_da_fala(texto, assunto):
+    """sem IA: "Palmeiras … contra o Toluca" → "Palmeiras x Toluca" (o time do assunto contra quem ele cita)"""
+    m = re.search(r"\b([A-ZÀ-Ý][\wÀ-ÿ]+)\s+(?:x|X|vs\.?|versus)\s+([A-ZÀ-Ý][\wÀ-ÿ]+)", texto)
+    if m:
+        return f"{m.group(1)} x {m.group(2)}"
+    time_ = (assunto or "").split()[0] if assunto else ""
+    m = re.search(r"\bcontra\s+(?:o|a|os|as)?\s*([A-ZÀ-Ý][\wÀ-ÿ]+)", texto)
+    if m and time_ and norm(m.group(1)) != norm(time_) and time_[:1].isupper():
+        return f"{time_} x {m.group(1)}"
+    return ""
+
+
 def decide_termos(cenas, titulo="", roteiro="", sem_ia=False):
     """preenche termo/en/tipo/exige de cada cena (IA; sem IA, os nomes próprios) e devolve o título"""
-    resp = None
+    resp, por_n = None, {}
     IA_STATUS["termos"] = "sem IA (pedido)" if sem_ia else ""
     if not sem_ia:
         txt = PROMPT_TERMOS
         if roteiro:
             txt += f"\nROTEIRO QUE ELE LEU (para acertar a grafia dos nomes):\n{roteiro[:4000]}\n"
         txt += "\nCENAS (o que ele FALA em cada uma):\n" + "\n".join(f'{c["n"]}. "{c["texto"]}"' for c in cenas)
-        log(f"   pedindo à IA o que buscar em {len(cenas)} cena(s)…")
-        resp = ia_json(txt)
-        if not isinstance(resp, dict) or not resp.get("cenas"):
-            log("   IA não respondeu direito; tento de novo em 25 s (limite por minuto do Gemini)…")
-            time.sleep(25)
+        for tentativa in range(3):
+            if tentativa:
+                log("   a IA respondeu fora do formato (sem a busca de cada cena); tento de novo em 25 s…")
+                time.sleep(25)
+            log(f"   pedindo à IA o que buscar em {len(cenas)} cena(s)…")
             resp = ia_json(txt)
-        IA_STATUS["termos"] = "IA" if isinstance(resp, dict) and resp.get("cenas") else "sem IA"
-    por_n = {}
+            por_n = _cenas_da_ia(resp, cenas)
+            if len(por_n) >= max(1, int(len(cenas) * 0.6)):
+                break
+        else:
+            resp, por_n = None, {}
+        IA_STATUS["termos"] = "IA" if por_n else "sem IA"
+    fala = " ".join(c["texto"] for c in cenas)
     jogo = str(resp.get("jogo") or "").strip()[:60] if isinstance(resp, dict) else ""
     assunto = str(resp.get("assunto") or "").strip()[:40] if isinstance(resp, dict) else ""
-    assunto = assunto or assunto_da_fala(" ".join(c["texto"] for c in cenas))
+    if len(assunto.split()) > 4:   # a IA mandou uma frase ("Palmeiras ganha títulos e está…"): não serve de assunto
+        assunto = ""
+    assunto = assunto or assunto_da_fala(fala)
+    jogo = jogo or jogo_da_fala(fala, assunto)
     if assunto:
         log(f"   assunto do vídeo: {assunto}")
     if jogo:
         log(f"   jogo do vídeo: {jogo}")
-    if isinstance(resp, dict):
-        for x in resp.get("cenas") or []:
-            try:
-                por_n[int(x.get("n"))] = x
-            except (TypeError, ValueError):
-                continue
     for c in cenas:
         c["jogo"], c["assunto"] = jogo, assunto
         x = por_n.get(c["n"])
-        if x and str(x.get("busca") or "").strip():
+        if x:
             c["termo"] = str(x["busca"]).strip()[:80]
             c["en"] = str(x.get("en") or "").strip()[:80]
             c["tipo"] = str(x.get("tipo") or "geral").strip().lower()
-            c["exige"] = [str(e).strip() for e in (x.get("exige") or []) if str(e).strip()][:2]
+            ex = x.get("exige") or []
+            ex = [ex] if isinstance(ex, str) else ex
+            c["exige"] = [str(e).strip() for e in ex if str(e).strip()][:2]
             c["midia"] = "foto" if str(x.get("midia") or "").strip().lower().startswith("f") else "video"
             c["termo_de"] = "IA"
         else:
@@ -664,7 +713,8 @@ FORA_YT = re.compile(r"\b(ao vivo|live|en vivo|react|reagindo|reacao|podcast|efo
                      r"seleção sportv|selecao sportv|g1|jornal|noticias|noticia|boletim|debate|debatem|opiniao|analise|"
                      r"analisa|comentarista|comentaristas|resenha|cortes|corte|entrevista|coletiva|programa|pod|"
                      r"craque neto|vampeta|mauro cezar|pvc|youtuber|vlog|bastidores|treino|fala|falou|diz|disse|apos o|pos jogo|"
-                     r"explica|reage|zoa|zoeira|resposta|responde|manda recado|desabafa|detona|critica|opina)\b")
+                     r"explica|reage|zoa|zoeira|resposta|responde|manda recado|desabafa|detona|critica|opina|parodia|vidente|"
+                     r"previsao|perde a linha|perder a linha|enlouquece|surta)\b")
 # canal de programa/debate (o título pode até ser "gol de fulano", mas o vídeo é gente falando)
 FORA_CANAL = re.compile(r"\b(jogo aberto|donos da bola|mesa redonda|craque neto|vampeta|podcast|pod|react|resenha|"
                         r"debate|g1|ge globo|uol esporte|jovem pan|os donos)\b")
@@ -1155,7 +1205,7 @@ def compoe(fala, fundo, titulo, saida, cx, lado="centro"):
 # Você fica INTEIRO, com o fundo de onde gravou; a imagem/o lance passa num QUADRO em cima de você (como os do
 # @lucastylty que ele mandou). O quadro nunca desce até a sua cabeça: se faltar espaço, o vídeo desce um pouco e o
 # alto vira o seu próprio fundo desfocado.
-JEITO = "quadro-3"       # o painel refaz sozinho o que foi montado num jeito antigo (igual ao JEITO do telaverde_painel)
+JEITO = "quadro-4"       # o painel refaz sozinho o que foi montado num jeito antigo (igual ao JEITO do telaverde_painel)
 TOPO_QUADRO = 150        # acima disso ficam o nome do perfil e a hora no Instagram/TikTok
 QUADRO_W_MAX = 960
 QUADRO_H_MAX = 540
@@ -1450,6 +1500,8 @@ def confere(final, cenas, med, fala_dur, destino, tmp):
         fora = [c["n"] for c in cenas if c.get("fonte") == "YouTube" and not all(cita(t, norm(c.get("credito", ""))) for t in times)]
         if fora:
             problemas.append(f"clipe que não é de {times[0]} x {times[1]} na(s) cena(s) {', '.join(map(str, fora))}")
+    if fala_dur < 60:
+        notas.append(f"ficou com {fala_dur:.0f} s depois de tirar os silêncios (a meta é 1 min): grave uns 5 s a mais")
     sem = [c["n"] for c in cenas if not c.get("arquivo")]
     if sem:
         problemas.append(f"cena(s) sem imagem: {', '.join(map(str, sem))} — ponha NN.jpg na pasta imagens e rode --refazer")

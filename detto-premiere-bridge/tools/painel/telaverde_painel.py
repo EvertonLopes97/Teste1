@@ -127,7 +127,7 @@ def _fila():
 
 # muda quando o JEITO de montar muda: o que foi feito no jeito antigo é refeito sozinho (09/dez: ele não quis o
 # recorte; agora é ele inteiro com o fundo dele e a imagem num quadro em cima)
-JEITO = "quadro-3"
+JEITO = "quadro-4"
 
 
 def _marca(grav, estado_):
@@ -145,7 +145,14 @@ def _jeito_do_pronto(grav):
     except OSError:
         return ""
     m = re.search(r"^jeito: (\S+)", txt, re.M)
-    return m.group(1) if m else ""
+    jeito = m.group(1) if m else ""
+    # 10/dez: o quadro-3 que saiu conferido e com a IA entendendo o assunto (Cartola) fica; só refaz o que
+    # saiu com o assunto virando frase (Palmeiras: a IA respondeu fora do formato e pegou lance de outro jogo)
+    if jeito == "quadro-3" and "CONFERIDO" in txt:
+        a = re.search(r"assunto: (.*)$", txt, re.M)
+        if a and a.group(1).strip() not in ("", "-") and len(a.group(1).split()) <= 4:
+            return JEITO
+    return jeito
 
 
 def proxima_nova():
@@ -166,7 +173,7 @@ def proxima_nova():
             ja = fila.get(str(f)) or {}
             if st.st_size < 500_000 or ja.get("jeito") == JEITO:
                 continue
-            if not ja and pronto_de(f).exists() and _jeito_do_pronto(f) == JEITO:
+            if pronto_de(f).exists() and _jeito_do_pronto(f) == JEITO:
                 continue
             antes = FILA["tamanhos"].get(str(f))
             FILA["tamanhos"][str(f)] = st.st_size

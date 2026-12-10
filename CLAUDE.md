@@ -22,6 +22,12 @@ Ele diz "mexe só nos REELS" e eu mexo só ali.
 - Causas: (1) `fifa` no FORA_YT barrava todo melhores momentos do Intercontinental/Derby das Américas (é evento FIFA); (2) whisper escreve "Flacolopes"/"Leina" e o exige matava tudo; (3) Gemini falhou no 2º vídeo seguido e o sem-IA pegava palavra solta.
 - Feito: FORA_YT só barra jogo de videogame (fifa 2x, ea fc, gameplay…); `cita()` aceita nome parecido (≥0,8); prompt corrige nomes e devolve "assunto"; com jogo, clipe só se o título cita OS DOIS times; melhores momentos tenta PT/EN/ES; foto não repete e tem busca frouxa (time/assunto); IA tenta 2x (25 s); sem IA a busca leva o assunto da fala ("cartola FC …"); quadro mira 960x540 (desce até 320 px); conferencia.txt diz buscas/jogo/assunto e acusa IA fora, imagem repetida e clipe de outro jogo.
 
+### 10/dez noite — 6ª versão (painel 2026-12-10b, JEITO quadro-4)
+- Palmeiras da 5ª saiu com lance de outros jogos: a IA devolveu as cenas noutro formato e o assunto virou frase, jogo vazio. Agora `_cenas_da_ia` aceita formatos tortos, tenta a IA 3x (aceita com 60% das cenas), assunto > 4 palavras é ignorado e o jogo sai da fala (`jogo_da_fala`: "contra o Toluca" + time do assunto).
+- Sem IA, `NOME_CERTO` corrige nomes da transcrição (Flacolopes, Leina). FORA_YT ganhou paródia/vidente/previsão/surta.
+- Conferência avisa quando o vídeo fica abaixo de 1 min depois de tirar os silêncios.
+- O painel não refaz quadro-3 CONFERIDO com assunto curto (Cartola fica); refaz o resto (Palmeiras).
+
 ## 05/dez — INSTAGRAM PELA API OFICIAL (Direct + números de verdade)
 - Pedido dele: "tudo interligado com a API das próprias redes, fiel aos números". Mesmo login do postar.py (token do Instagram em Configurações).
 - postar.py: `ig_permissoes` (login, perfil, postar, estatísticas, Direct) e `ig_numeros` (seguidores + views/alcance/interações/contas engajadas/visitas 28 dias). Só LEEM. CLI: `--permissoes detto.galo`, `--numeros detto.galo`.
