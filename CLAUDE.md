@@ -32,6 +32,7 @@ Ele diz "mexe só nos REELS" e eu mexo só ali.
 - Palmeiras da 6ª (12/12 8h51): IA e jogo certos, mas a mesma foto do elenco (faixa Copa do Brasil) em 9 cenas e a de um jogador em 6; só 1 lance do jogo; conferência disse "nada fora do lugar". Causa: o "usados" comparava o nome do arquivo e cada busca salvava a mesma foto com outro nome.
 - Feito: `busca_imagem.buscar(pula=...)` pula a foto já usada pela impressão (dhash, mesmo de outro site/tamanho); `PULA_FOTO` no telaverde; foto prefere os dois times + ano + palavras do termo; busca com o jogo antes da frouxa; fala de gol/empate/lance põe o LANCE antes da foto; melhores momentos também busca "{t1} {t2} gols".
 - Conferência: acusa a mesma foto em 3+ cenas, poucos lances do jogo, e lista em "YOUTUBE" o que cada busca de lance achou e por que pulou (não dava pra saber por que só 1 lance entrou: o YouTube não abre daqui).
+- 12/dez noite (painel 2026-12-12b): a atualização sozinha do painel (auto.py) não puxava a 12a: "há arquivos alterados no PC". Agora ela volta .pyc/__pycache__ ao do repositório, puxa mesmo com arquivo alterado que o código novo não mexe, e só trava quando bate, dizendo qual. ATUALIZAR.ps1 guarda o arquivo do PC que bate como .ANTIGO e puxa. O telaverde nunca usa o Claude (Gemini → IAs grátis → sem IA).
 
 ## 05/dez — INSTAGRAM PELA API OFICIAL (Direct + números de verdade)
 - Pedido dele: "tudo interligado com a API das próprias redes, fiel aos números". Mesmo login do postar.py (token do Instagram em Configurações).

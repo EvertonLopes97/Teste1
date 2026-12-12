@@ -286,11 +286,24 @@ def atualiza_se_preciso(CAN, SHP, EDI, log=print):
     rc, antes = _git("rev-parse", "HEAD", tempo=15)
     if rc != 0:
         return False
-    rc, sujo = _git("status", "--porcelain", "--untracked-files=no", tempo=30)
-    if sujo.strip():
-        ULTIMO["update_msg"] = f"{agora()}: há {atras} commit(s) novos, mas há arquivos alterados no PC — não puxei"
-        avisa_1x("upd-sujo", "🔄 atualização pendente, mas há arquivo alterado à mão no PC. Rode ATUALIZAR.ps1.", log, 720)
-        return False
+    # 12/dez: travou com "arquivos alterados" e ninguém sabia quais. Agora: arquivo gerado (__pycache__/.pyc)
+    # volta ao do repositório; arquivo alterado que o código novo NÃO mexe fica como está (o pull não toca nele);
+    # só trava quando o código novo mexe num arquivo que foi mudado no PC, e diz qual.
+    _, a = _git("diff", "--name-only", tempo=30)
+    _, b = _git("diff", "--name-only", "--cached", tempo=30)
+    sujos = sorted({x.strip() for x in (a + "\n" + b).splitlines() if x.strip()})
+    gerados = [x for x in sujos if "__pycache__/" in x or x.endswith(".pyc")]
+    if gerados:
+        _git("checkout", "--", *gerados, tempo=30)
+        sujos = [x for x in sujos if x not in gerados]
+    if sujos:
+        _, novos = _git("diff", "--name-only", "HEAD", "@{u}", tempo=30)
+        batem = [x for x in sujos if x in {n.strip() for n in novos.splitlines()}]
+        if batem:
+            ULTIMO["update_msg"] = (f"{agora()}: há {atras} commit(s) novos, mas o código novo mexe em arquivo alterado "
+                                    f"no PC ({', '.join(batem[:4])}) — não puxei")
+            avisa_1x("upd-sujo", f"🔄 atualização pendente: {', '.join(batem[:4])} foi alterado no PC. Rode ATUALIZAR.ps1.", log, 720)
+            return False
     rc, saida = _git("pull", "--ff-only", tempo=180)
     if rc != 0:
         ULTIMO["update_msg"] = f"{agora()}: pull falhou: {saida[-160:]}"

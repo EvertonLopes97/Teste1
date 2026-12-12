@@ -61,6 +61,22 @@ if ($LASTEXITCODE -ne 0) {
   if ($moveu) { git pull }
 }
 if ($LASTEXITCODE -ne 0) {
+  # ARQUIVO MUDADO NO PC que o codigo novo tambem muda (12/dez: "your local changes would be overwritten"):
+  # guardo a copia do PC com .ANTIGO ao lado, volto o arquivo ao do repositorio e tento de novo.
+  $saida = (git pull 2>&1 | Out-String)
+  if ($saida -match "would be overwritten by merge") {
+    $presos = [regex]::Matches($saida, '(?m)^\t(\S.*)$') | ForEach-Object { $_.Groups[1].Value.Trim() }
+    foreach ($f in $presos) {
+      if (Test-Path $f) {
+        Write-Host ("   guardando a sua copia de " + $f + " como " + $f + ".ANTIGO") -ForegroundColor Yellow
+        Copy-Item $f ($f + ".ANTIGO") -Force -ErrorAction SilentlyContinue
+        git checkout -- $f
+      }
+    }
+    git pull
+  }
+}
+if ($LASTEXITCODE -ne 0) {
   # CAMINHO INVALIDO NO WINDOWS (05/nov): um commit trouxe por engano uma pasta chamada "E:" (o ":" nao
   # vale em nome de arquivo aqui), e o pull morreu com "invalid path" em TODA tentativa — o repositorio
   # ficava impossivel de atualizar e nada que eu consertasse chegava no PC dele. Nesse caso o conserto e
