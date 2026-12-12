@@ -247,11 +247,29 @@ NAO_KIT = re.compile(r"goleiro|goalkeeper|\bgk\b|treino|training|entrenamiento|p
                      r"\bpolo\b|regata|jaqueta|agasalho|moletom|bermuda|calcao|shorts|meiao|chuteira|bola", re.I)
 
 
+def dhash(img):
+    """impressão da foto (64 bits): a mesma foto em outro tamanho/site dá quase o mesmo número"""
+    import cv2
+    g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
+    g = cv2.resize(g, (9, 8), interpolation=cv2.INTER_AREA)
+    bits = (g[:, 1:] > g[:, :-1]).flatten()
+    return "dh:%016x" % sum(1 << i for i, b in enumerate(bits) if b)
+
+
+def _parecida(dh, pula, limite=10):
+    if not dh or not dh.startswith("dh:"):
+        return False
+    a = int(dh[3:], 16)
+    return any(p.startswith("dh:") and bin(a ^ int(p[3:], 16)).count("1") <= limite for p in pula)
+
+
 def buscar(q, exige=(), rosto=False, destino=None, minimo=300, log=print, alternativas=(), prefere=(), kit=False, evita=(),
-           ano=None, tema=(), nao=(), extras=(), marca="", prazo=60):
+           ano=None, tema=(), nao=(), extras=(), marca="", prazo=60, pula=None):
     """Devolve {file, fonte, titulo, pagina} ou None. Junta candidatos das fontes, só aceita os que
     citam TODAS as palavras exigidas (e pelo menos uma de cada grupo de alternativas), e baixa na
-    ordem de pontuação (site de camisas, ano/marca/cor citados; "concept"/"fan made" fica de fora)."""
+    ordem de pontuação (site de camisas, ano/marca/cor citados; "concept"/"fan made" fica de fora).
+    pula: conjunto de endereços e "dh:<hash>" de fotos já usadas no mesmo vídeo; a foto igual (mesmo de
+    outro site) é pulada e vai a próxima. A foto aceita volta com "hash" para entrar no conjunto."""
     import cv2
     import numpy as np
     exige = [norm(e) for e in exige if norm(e)]
@@ -268,7 +286,7 @@ def buscar(q, exige=(), rosto=False, destino=None, minimo=300, log=print, altern
     meta = CACHE / f"{chave}.json"
     if meta.exists():
         m = json.loads(meta.read_text(encoding="utf-8"))
-        if Path(m.get("file", "")).exists():
+        if Path(m.get("file", "")).exists() and not (pula and (m.get("url") in pula or _parecida(m.get("hash", ""), pula))):
             return m
 
     def passa(c):
@@ -323,7 +341,7 @@ def buscar(q, exige=(), rosto=False, destino=None, minimo=300, log=print, altern
                 log(f"  {fonte.__name__}: {e}")
                 brutos = []
             FALHAS[fonte.__name__] = 0 if brutos else FALHAS.get(fonte.__name__, 0) + 1
-            achados = [c for c in brutos[:100] if c["url"] not in vistos and passa(c)]
+            achados = [c for c in brutos[:100] if c["url"] not in vistos and c["url"] not in (pula or ()) and passa(c)]
             vistos.update(c["url"] for c in achados)
             cands += achados
             if len(cands) >= 12:
@@ -347,6 +365,9 @@ def buscar(q, exige=(), rosto=False, destino=None, minimo=300, log=print, altern
             img = um_rosto(img)
             if img is None or min(img.shape[:2]) < 120:
                 continue
+        dh = dhash(img)
+        if pula and _parecida(dh, pula):
+            continue  # a mesma foto (recortada/de outro site) que já entrou no vídeo
         if max(img.shape[:2]) > 1400:
             k = 1400 / max(img.shape[:2])
             img = cv2.resize(img, (int(img.shape[1] * k), int(img.shape[0] * k)), interpolation=cv2.INTER_AREA)
@@ -356,7 +377,8 @@ def buscar(q, exige=(), rosto=False, destino=None, minimo=300, log=print, altern
         if not ok:
             continue
         out.write_bytes(buf.tobytes())
-        m = {"file": str(out), "fonte": c["fonte"], "titulo": c["titulo"], "pagina": c["pagina"], "busca": q, "url": c["url"]}
+        m = {"file": str(out), "fonte": c["fonte"], "titulo": c["titulo"], "pagina": c["pagina"], "busca": q, "url": c["url"],
+             "hash": dh}
         meta.write_text(json.dumps(m, ensure_ascii=False), encoding="utf-8")
         return m
     return None

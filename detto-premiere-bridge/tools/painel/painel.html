@@ -601,7 +601,7 @@ function iaCard(){
 }
 async function iaSalva(env){ const v = $("#ia_" + env).value.trim(); if(!v){ toast("cole a chave primeiro", true); return; }
   const r = await api("ia_chave", {nome: env, valor: v}); $("#ia_" + env).value = ""; editando = false; toast(r.msg, 5000); carrega(true); }
-const VERSAO_TELA = "2026-12-10b";
+const VERSAO_TELA = "2026-12-12a";
 // ---- CENTRAL (05/dez): o Claude escreve <Drive>\DETTO\central\central.json; aqui só mostra e guarda as suas marcas
 function cenDias(d){
   if(!d) return null;

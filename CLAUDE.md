@@ -28,6 +28,11 @@ Ele diz "mexe só nos REELS" e eu mexo só ali.
 - Conferência avisa quando o vídeo fica abaixo de 1 min depois de tirar os silêncios.
 - O painel não refaz quadro-3 CONFERIDO com assunto curto (Cartola fica); refaz o resto (Palmeiras).
 
+### 12/dez — 7ª versão (painel 2026-12-12a, JEITO quadro-5)
+- Palmeiras da 6ª (12/12 8h51): IA e jogo certos, mas a mesma foto do elenco (faixa Copa do Brasil) em 9 cenas e a de um jogador em 6; só 1 lance do jogo; conferência disse "nada fora do lugar". Causa: o "usados" comparava o nome do arquivo e cada busca salvava a mesma foto com outro nome.
+- Feito: `busca_imagem.buscar(pula=...)` pula a foto já usada pela impressão (dhash, mesmo de outro site/tamanho); `PULA_FOTO` no telaverde; foto prefere os dois times + ano + palavras do termo; busca com o jogo antes da frouxa; fala de gol/empate/lance põe o LANCE antes da foto; melhores momentos também busca "{t1} {t2} gols".
+- Conferência: acusa a mesma foto em 3+ cenas, poucos lances do jogo, e lista em "YOUTUBE" o que cada busca de lance achou e por que pulou (não dava pra saber por que só 1 lance entrou: o YouTube não abre daqui).
+
 ## 05/dez — INSTAGRAM PELA API OFICIAL (Direct + números de verdade)
 - Pedido dele: "tudo interligado com a API das próprias redes, fiel aos números". Mesmo login do postar.py (token do Instagram em Configurações).
 - postar.py: `ig_permissoes` (login, perfil, postar, estatísticas, Direct) e `ig_numeros` (seguidores + views/alcance/interações/contas engajadas/visitas 28 dias). Só LEEM. CLI: `--permissoes detto.galo`, `--numeros detto.galo`.

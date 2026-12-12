@@ -724,6 +724,9 @@ LANCE_YT = re.compile(r"\b(gol|gols|golaco|golacos|lance|lances|melhores momento
                       r"levanta\w*|festa|torcida|resumo|compacto|vitoria|virada|classifica\w*|goles|golazo|resumen|"
                       r"mejores momentos|jugada|jugadas|campeon|campeones|celebra\w*|festeja\w*)\b")
 _YT_BUSCAS = {}
+# 12/dez: o Palmeiras saiu com 1 lance só e não deu pra saber por quê; agora a conferência lista o que o YouTube
+# devolveu em cada busca de lance e por que cada vídeo ficou de fora
+YT_DIAG = []
 
 
 def cita(palavra, titulo_norm):
@@ -765,6 +768,8 @@ def youtube(termo, exige, cache, usados, lance=False, recente=False, ini_fixo=No
             raise RuntimeError((r.stderr or "busca falhou").strip().splitlines()[-1][:160])
         _YT_BUSCAS[chave] = achados
     ex = [e for e in exige if norm(e)]
+    if lance:
+        YT_DIAG.append(f"busca “{termo}” ({'mais novos' if recente else 'relevância'}): {len(_YT_BUSCAS[chave])} vídeo(s)")
     # 1º os vídeos curtos (até 2 min: quase sempre É o lance), depois os longos (melhores momentos/notícia)
     todos = _YT_BUSCAS[chave]
     curtos = [v for v in todos if 0 < float(v.get("duration") or 0) <= 120]
@@ -772,17 +777,23 @@ def youtube(termo, exige, cache, usados, lance=False, recente=False, ini_fixo=No
         tit = v.get("title") or ""
         dur = float(v.get("duration") or 0)
         if v["id"] in usados or FORA_YT.search(norm(tit)) or (dur and not 6 <= dur <= 1800) or v.get("live_status") == "is_live":
+            if lance and v["id"] not in usados and len(YT_DIAG) < 400:
+                m = FORA_YT.search(norm(tit))
+                YT_DIAG.append(f"  pulei “{tit[:60]}” ({'palavra ' + repr(m.group(0)) if m else 'duração/ao vivo'})")
             continue
         if ex and not all(cita(e, norm(tit)) for e in ex):
             if lance:
                 log(f"      YouTube: pulei “{tit[:60]}” (não cita {', '.join(ex)})")
+                YT_DIAG.append(f"  pulei “{tit[:60]}” (não cita {', '.join(ex)})")
             continue
         canal = norm(v.get("channel") or v.get("uploader") or "")
         if FORA_CANAL.search(canal) or (lance and not LANCE_YT.search(norm(tit))):
             if lance:
                 log(f"      YouTube: pulei “{tit[:60]}” (programa/canal de debate ou sem cara de lance)")
+                YT_DIAG.append(f"  pulei “{tit[:60]}” (canal de debate ou sem cara de lance)")
             continue
         if lance and dur and dur > 900:    # lance/melhores momentos não passam de 15 min (jogo inteiro/programa sim)
+            YT_DIAG.append(f"  pulei “{tit[:60]}” (mais de 15 min)")
             continue
         # lance curto: o lance costuma estar no meio (antes é a jogada armando, depois o replay)
         ini = 0.0 if dur <= 15 else dur * 0.3 if dur <= 120 else min(dur * 0.22, 75.0)
@@ -793,6 +804,8 @@ def youtube(termo, exige, cache, usados, lance=False, recente=False, ini_fixo=No
             _ytdlp(["-f", "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080]/b", "--download-sections",
                     f"*{ini:.0f}-{ini + 8:.0f}", "--force-keyframes-at-cuts", "--match-filter", "!is_live",
                     "--merge-output-format", "mp4", "-o", str(dest), f"https://www.youtube.com/watch?v={v['id']}"], tempo=300)
+        if not (dest.exists() and dest.stat().st_size > 50_000):
+            YT_DIAG.append(f"  não baixou “{tit[:60]}” (o YouTube recusou o pedaço {ini:.0f}-{ini + 8:.0f} s)")
         if dest.exists() and dest.stat().st_size > 50_000 and sonda(dest)["dur"] >= 2:
             if ini_fixo is None:
                 usados.add(v["id"])
@@ -801,16 +814,26 @@ def youtube(termo, exige, cache, usados, lance=False, recente=False, ini_fixo=No
     return None
 
 
-def foto_web(termo, exige, cache):
+# fotos já usadas no vídeo (endereço + impressão "dh:"): 12/dez o Palmeiras saiu com a mesma foto do elenco
+# em 9 cenas, porque cada busca salvava a mesma foto com outro nome e o "usados" só olhava o nome do arquivo
+PULA_FOTO = set()
+
+
+def foto_web(termo, exige, cache, prefere=()):
     """foto da internet (Bing/DuckDuckGo/Commons) pelo busca_imagem.py do projeto, que exige o nome no título"""
     sys.path.insert(0, str(TOOLS))
     import busca_imagem as BI
     dest = cache / f"web_{hashlib.md5((termo + '|' + ','.join(exige)).encode()).hexdigest()[:12]}.jpg"
-    r = BI.buscar(termo, exige=exige, destino=dest, minimo=450, log=lambda m: None, prazo=45)
+    try:
+        r = BI.buscar(termo, exige=exige, destino=dest, minimo=450, log=lambda m: None, prazo=45, pula=PULA_FOTO,
+                      prefere=prefere)
+    except TypeError:    # busca_imagem antigo (sem pula/prefere)
+        r = BI.buscar(termo, exige=exige, destino=dest, minimo=450, log=lambda m: None, prazo=45)
     if not r:
         return None
     return {"arquivo": r["file"], "fonte": f"foto da internet ({r.get('fonte', '')})", "licenca": "do dono da foto",
-            "credito": f"{r.get('titulo', '')[:80]} — {r.get('pagina') or r.get('url', '')}"}
+            "credito": f"{r.get('titulo', '')[:80]} — {r.get('pagina') or r.get('url', '')}",
+            "url_foto": r.get("url", ""), "hash_foto": r.get("hash", "")}
 
 
 def busca_internet(cena, cache, falhas, so_livre=False, usados_yt=None, usados=None):
@@ -832,14 +855,18 @@ def busca_internet(cena, cache, falhas, so_livre=False, usados_yt=None, usados=N
             _MM_USO[jogo] = k + 1
             # sem o clipe do lance exato: um pedaço DIFERENTE dos melhores momentos do jogo a cada cena
             for q, rec in ((f"{times[0]} x {times[1]} melhores momentos", True), (f"{times[0]} x {times[1]} melhores momentos", False),
-                           (f"{times[0]} vs {times[1]} highlights", False), (f"{times[1]} vs {times[0]} resumen goles", False)):
+                           (f"{times[0]} {times[1]} gols", True), (f"{times[0]} vs {times[1]} highlights", False),
+                           (f"{times[1]} vs {times[0]} resumen goles", False)):
                 r = youtube(q, times, cache, usados_yt, lance=True, recente=rec, ini_fixo=12 + 23 * k)
                 if r:
                     return r
             return None
 
+        # foto do jogo/torneio de agora na frente (12/dez: sem isso vinha foto do elenco na Copa do Brasil)
+        prefere = times + [time.strftime("%Y")] + [w for w in norm(termo).split() if len(w) > 4][:4]
+
         def foto(termo_, exige_):
-            r = foto_web(termo_, exige_, cache)
+            r = foto_web(termo_, exige_, cache, prefere=prefere)
             return r if r and r["arquivo"] not in usados else None
 
         clipe = [("YouTube", lambda: youtube(termo, ex_clipe, cache, usados_yt, lance=lance, recente=bool(jogo))),
@@ -848,13 +875,15 @@ def busca_internet(cena, cache, falhas, so_livre=False, usados_yt=None, usados=N
         fotos = [("Fotos", lambda: foto(termo, exige))]
         # o nome que a transcrição errou derruba o exige: tenta a mesma busca só com o time/assunto
         frouxo = times[:1] or ([assunto.split()[0]] if assunto else [])
-        if frouxo and [norm(e) for e in exige] != [norm(e) for e in frouxo]:
-            fotos.append(("Fotos", lambda: foto(termo, frouxo)))
-        if jogo:
+        if jogo:   # antes da busca frouxa: "Palmeiras" sozinho dá foto de qualquer jogo/ano
             fotos.append(("Fotos", lambda: foto(f"{jogo} {termo}", times)))
         elif assunto and norm(assunto) not in norm(termo):
             fotos.append(("Fotos", lambda: foto(f"{assunto} {termo}", frouxo)))
-        ordem_web = fotos + clipe if cena.get("midia") == "foto" else clipe + fotos
+        if frouxo and [norm(e) for e in exige] != [norm(e) for e in frouxo]:
+            fotos.append(("Fotos", lambda: foto(termo, frouxo)))
+        # fala de gol/empate/lance do jogo: o LANCE antes da foto, mesmo que a IA tenha pedido foto
+        fala_de_lance = bool(jogo) and re.search(r"\b(gol|empat|lance|chut|defes|brocou|marc|virad|penalt|cabec)", norm(cena.get("texto", "")))
+        ordem_web = fotos + clipe if cena.get("midia") == "foto" and not fala_de_lance else clipe + fotos
         for nome, fn in ordem_web:
             if falhas.get(nome, 0) >= 3:
                 continue
@@ -890,6 +919,8 @@ def busca_internet(cena, cache, falhas, so_livre=False, usados_yt=None, usados=N
 def acha_midias(cenas, pasta_imagens, sem_internet=False, so_livre=False):
     cache = pasta_cache()
     falhas, usados, usados_yt = {}, set(), set()
+    PULA_FOTO.clear()
+    YT_DIAG.clear()
     for c in cenas:
         if c.get("arquivo") and Path(c["arquivo"]).exists():
             usados.add(c["arquivo"])
@@ -902,6 +933,7 @@ def acha_midias(cenas, pasta_imagens, sem_internet=False, so_livre=False):
         if r:
             c.update(r)
             usados.add(r["arquivo"])
+            PULA_FOTO.update(x for x in (r.get("url_foto"), r.get("hash_foto")) if x)
             log(f"   cena {c['n']:>2}: {r['fonte']:<20} ← “{c.get('termo', '')}”")
         elif c["n"] > 1 and cenas[c["n"] - 2].get("arquivo"):   # quadro vazio no meio quebra o ritmo: segue a anterior
             ant = cenas[c["n"] - 2]
@@ -1205,7 +1237,7 @@ def compoe(fala, fundo, titulo, saida, cx, lado="centro"):
 # Você fica INTEIRO, com o fundo de onde gravou; a imagem/o lance passa num QUADRO em cima de você (como os do
 # @lucastylty que ele mandou). O quadro nunca desce até a sua cabeça: se faltar espaço, o vídeo desce um pouco e o
 # alto vira o seu próprio fundo desfocado.
-JEITO = "quadro-4"       # o painel refaz sozinho o que foi montado num jeito antigo (igual ao JEITO do telaverde_painel)
+JEITO = "quadro-5"       # o painel refaz sozinho o que foi montado num jeito antigo (igual ao JEITO do telaverde_painel)
 TOPO_QUADRO = 150        # acima disso ficam o nome do perfil e a hora no Instagram/TikTok
 QUADRO_W_MAX = 960
 QUADRO_H_MAX = 540
@@ -1494,9 +1526,38 @@ def confere(final, cenas, med, fala_dur, destino, tmp):
         problemas.append(f"{len(rep_)} cena(s) repetem a imagem da anterior (não achei outra): {', '.join(map(str, rep_))}")
     elif rep_:
         notas.append(f"cena(s) que repetem a imagem da anterior: {', '.join(map(str, rep_))}")
+    # a MESMA foto com outro nome de arquivo (12/dez: a foto do elenco em 9 cenas passou como "nada fora do lugar")
+    try:
+        sys.path.insert(0, str(TOOLS))
+        import cv2
+        from busca_imagem import dhash, _parecida
+        grupos = []
+        for c in cenas:
+            if not c.get("arquivo") or c.get("repetida") or Path(c["arquivo"]).suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp"):
+                continue
+            img = cv2.imread(c["arquivo"])
+            if img is None:
+                continue
+            dh = dhash(img)
+            for g in grupos:
+                if _parecida(dh, {g[0]}):
+                    g[1].append(c["n"])
+                    break
+            else:
+                grupos.append((dh, [c["n"]]))
+        for _, ns in grupos:
+            if len(ns) > 2:
+                problemas.append(f"a mesma foto aparece em {len(ns)} cenas: {', '.join(map(str, ns))}")
+            elif len(ns) == 2:
+                notas.append(f"a mesma foto nas cenas {ns[0]} e {ns[1]}")
+    except Exception as e:  # noqa: BLE001
+        notas.append(f"não conferi foto repetida ({str(e)[:60]})")
     times = [t.strip() for t in re.split(r"\s+(?:x|vs\.?|v|versus|contra)\s+", (cenas[0].get("jogo") or "") if cenas else "",
                                          flags=re.I) if t.strip()][:2]
     if len(times) == 2:
+        n_lance = sum(1 for c in cenas if c.get("fonte") == "YouTube")
+        if n_lance < max(3, len(cenas) // 4):
+            problemas.append(f"só {n_lance} lance(s) de {times[0]} x {times[1]} em {len(cenas)} cenas (veja YOUTUBE embaixo)")
         fora = [c["n"] for c in cenas if c.get("fonte") == "YouTube" and not all(cita(t, norm(c.get("credito", ""))) for t in times)]
         if fora:
             problemas.append(f"clipe que não é de {times[0]} x {times[1]} na(s) cena(s) {', '.join(map(str, fora))}")
@@ -1648,6 +1709,8 @@ def faz(gravacao, titulo="", roteiro=None, imagens=None, saida=None, refazer=Fal
            f"assunto: {(cenas[0].get('assunto') if cenas else '') or '-'}", ""]
     rel += ["PROBLEMAS (confira antes de postar):"] + [f"- {p}" for p in problemas] if problemas else ["CONFERIDO: nada fora do lugar."]
     rel += ["", "OBS:"] + [f"- {n}" for n in notas] if notas else []
+    if YT_DIAG:
+        rel += ["", "YOUTUBE (o que cada busca de lance achou e por que ficou de fora):"] + YT_DIAG[:60]
     rel += ["", "CENAS:"] + [f"{c['n']:02d} [{c['ini']:.1f}–{c['fim']:.1f}] {c.get('fonte') or 'SEM IMAGEM'} ← {c.get('termo', '')} | “{c['texto'][:70]}”"
                              for c in cenas]
     (destino / "conferencia.txt").write_text("\n".join(rel) + "\n", encoding="utf-8")
