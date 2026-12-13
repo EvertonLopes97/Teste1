@@ -722,7 +722,7 @@ FORA_CANAL = re.compile(r"\b(jogo aberto|donos da bola|mesa redonda|craque neto|
 LANCE_YT = re.compile(r"\b(gol|gols|golaco|golacos|lance|lances|melhores momentos|highlights|goal|goals|defesa|defesaca|"
                       r"penalti|penalty|falta|drible|assistencia|campeao|campeoes|taca|trofeu|titulo|comemora\w*|"
                       r"levanta\w*|festa|torcida|resumo|compacto|vitoria|virada|classifica\w*|goles|golazo|resumen|"
-                      r"mejores momentos|jugada|jugadas|campeon|campeones|celebra\w*|festeja\w*)\b")
+                      r"mejores momentos|jugada|jugadas|campeon|campeones|celebra\w*|festeja\w*|vence|venceu|bate|goleia|goleada|avanca)\b")
 _YT_BUSCAS = {}
 # 12/dez: o Palmeiras saiu com 1 lance só e não deu pra saber por quê; agora a conferência lista o que o YouTube
 # devolveu em cada busca de lance e por que cada vídeo ficou de fora
@@ -935,6 +935,18 @@ def acha_midias(cenas, pasta_imagens, sem_internet=False, so_livre=False):
             usados.add(r["arquivo"])
             PULA_FOTO.update(x for x in (r.get("url_foto"), r.get("hash_foto")) if x)
             log(f"   cena {c['n']:>2}: {r['fonte']:<20} ← “{c.get('termo', '')}”")
+        if not r and not sem_internet and not so_livre and c.get("jogo"):
+            # 13/dez: sem foto nova, antes de repetir a anterior entra outro pedaço dos melhores momentos do jogo
+            r = busca_internet(dict(c, midia="video", termo=f"{c['jogo']} melhores momentos", exige=[]), cache, falhas,
+                               usados_yt=usados_yt, usados=usados)
+            r = r if r and r.get("fonte") == "YouTube" else None   # só o lance; foto solta sem o nome não serve
+            if r:
+                c.update(r)
+                usados.add(r["arquivo"])
+                log(f"   cena {c['n']:>2}: {r['fonte']:<20} ← melhores momentos (não achei foto nova)")
+                continue
+        if r:
+            pass
         elif c["n"] > 1 and cenas[c["n"] - 2].get("arquivo"):   # quadro vazio no meio quebra o ritmo: segue a anterior
             ant = cenas[c["n"] - 2]
             c.update({k: ant.get(k, "") for k in ("arquivo", "fonte", "credito", "licenca")})
