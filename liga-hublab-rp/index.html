@@ -446,8 +446,13 @@
         <div class="grupo-botoes">
           <button type="button" id="btn-gravar">Gravar clipe agora</button>
           <button type="button" id="btn-gravar-gol">Gravar replay do último gol</button>
+          <button type="button" id="btn-melhores">Gravar melhores momentos</button>
           <button type="button" id="btn-card">Baixar card do placar</button>
         </div>
+        <label for="in-musica">Música de fundo (opcional)</label>
+        <input type="file" id="in-musica" accept="audio/*">
+        <p class="ajuda">Use um MP3 seu (do Suno, por exemplo) ou sem direitos autorais. Ela entra baixinha e abaixa sozinha quando o narrador fala. Música do próprio Instagram não entra no arquivo: essa você põe na hora de postar.</p>
+        <p class="ajuda">Melhores momentos: capa com o placar, os gols e as chances do jogo em sequência e o convite pra liga no fim (até 1 minuto e pouco). Serve pro jogo daqui do aparelho, mesmo antes de acabar.</p>
         <p class="status" id="status-export" role="status"></p>
         <div id="saida-export" class="saida-export" hidden>
           <a id="link-baixar" class="botao" href="#" download>Baixar</a>

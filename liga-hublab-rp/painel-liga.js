@@ -2520,6 +2520,93 @@
       h('p', {}, 'Nada aqui publica nem posta em rede social. O @ do Instagram é só o nome que aparece no jogo.')));
   }
 
+  // pedidos de vários seguidores de uma vez: cola os comentários ou o Direct, confere e cria os marcados
+  function jaTemJogador(insta) {
+    var k = String(insta || '').toLowerCase(), achou = false;
+    var ver = function (j) { if (j && String(j.insta || '').toLowerCase() === k) achou = true; };
+    (liga.livres || []).forEach(ver);
+    (liga.ordem || []).forEach(function (sg) { (liga.clubes[sg].elenco || []).forEach(ver); });
+    (servidor.convites || []).forEach(function (x) { if (String(x.insta || '').toLowerCase() === k) achou = true; });
+    return achou;
+  }
+  function textoDirect(nome, insta, pos, link) {
+    return 'Fala, @' + insta + '! Criei teu jogador ' + nome + ' (' + (NOME_POS[pos] || pos) + ') na Liga HubLab RP. ' +
+      'Abre esse link, entra com Google ou Discord e ele fica seu: ' + link;
+  }
+  function cartaoPedidosSeguidores() {
+    var area = h('textarea', { rows: 8, style: 'width:100%;box-sizing:border-box', 'aria-label': 'Comentários ou mensagens colados',
+      placeholder: 'Cole aqui os comentários do post ou as mensagens do Direct, do jeito que vierem.\nEx.:\njoao.silva_10\nQuero! atacante camisa 9' });
+    var meu = entrada('text', '', { maxlength: 31, placeholder: '@seuperfil (fica de fora)' });
+    var lista = h('div', { class: 'pilha' }), saida = h('div', { class: 'pilha' }), linhas = [];
+    var criar = botao('Criar os marcados', function () { criarMarcados(); }, 'principal');
+    criar.disabled = true;
+    function ler() {
+      lista.textContent = ''; saida.textContent = ''; linhas = [];
+      var achados = G0.lerPedidosSeguidores(area.value, [meu.value]);
+      if (!achados.length) { lista.appendChild(h('p', {}, 'Não achei nenhum @ com pedido. Confira se o nome de quem comentou veio junto no que você colou.')); criar.disabled = true; return; }
+      achados.forEach(function (p) {
+        var tem = jaTemJogador(p.insta);
+        var marca = h('input', { type: 'checkbox', 'aria-label': 'Criar o jogador do @' + p.insta });
+        marca.checked = p.claro && !tem; marca.disabled = tem;
+        var nome = entrada('text', p.nome, { maxlength: 30, 'aria-label': 'Nome do jogador do @' + p.insta });
+        var pos = selecao(Sim.POSICOES.map(function (q) { return [q, NOME_POS[q]]; }), p.pos);
+        pos.setAttribute('aria-label', 'Posição do @' + p.insta);
+        var num = entrada('number', p.numero, { min: 1, max: 99, 'aria-label': 'Número do @' + p.insta });
+        var obs = [];
+        if (tem) obs.push('já tem jogador ou link esperando');
+        else {
+          if (!p.quer) obs.push('não ficou claro que quer jogar');
+          if (!p.posDita) obs.push('não falou a posição');
+          if (!p.nomeDito) obs.push('nome tirado do @');
+        }
+        linhas.push({ p: p, marca: marca, nome: nome, pos: pos, num: num });
+        lista.appendChild(h('div', { class: 'pilha' },
+          h('label', { class: 'linha' }, marca, h('strong', {}, '@' + p.insta), obs.length ? ' (' + obs.join(', ') + ')' : ''),
+          h('p', { class: 'ajuda' }, '"' + p.trecho + '"'),
+          h('div', { class: 'campos' }, campo('Nome', nome), campo('Posição', pos), campo('Número', num))));
+      });
+      var claros = linhas.filter(function (l) { return l.marca.checked; }).length;
+      lista.insertBefore(h('p', {}, achados.length + ' pessoa(s) achada(s), ' + claros + ' já marcada(s) porque pediram com clareza. Confira o nome de cada um antes de criar.'), lista.firstChild);
+      criar.disabled = false;
+    }
+    function criarMarcados() {
+      var fila = linhas.filter(function (l) { return l.marca.checked && !l.marca.disabled; });
+      if (!fila.length) return aviso('Marque pelo menos um.', true);
+      criar.disabled = true; saida.textContent = '';
+      var feitos = 0, erros = 0, i = 0;
+      var status = h('p', { role: 'status' }, 'Criando 1 de ' + fila.length + '...'); saida.appendChild(status);
+      function proximo() {
+        if (i >= fila.length) {
+          status.textContent = 'Pronto: ' + feitos + ' criado(s)' + (erros ? ', ' + erros + ' com problema (veja abaixo)' : '') + '. Mande cada link no Direct da pessoa.';
+          criar.disabled = false;
+          pedir('GET', urlOficial('liga')).then(function (x) { if (x.convites) servidor.convites = x.convites; });
+          return;
+        }
+        var l = fila[i++]; status.textContent = 'Criando ' + i + ' de ' + fila.length + '...';
+        pedir('POST', urlOficial('liga/convite'), { criar: { nome: l.nome.value, insta: l.p.insta, pos: l.pos.value, numero: +l.num.value, consentimento: true } }).then(function (r) {
+          if (!r.ok) { erros++; saida.appendChild(h('p', {}, h('strong', {}, 'Não deu, @' + l.p.insta + ': '), r.erro || 'erro desconhecido.')); }
+          else {
+            feitos++; l.marca.checked = false; l.marca.disabled = true;
+            var link = PAGINA_LIGA + '?convite=' + encodeURIComponent(r.codigo);
+            var dm = entrada('text', textoDirect(r.jogador.nome, r.insta, l.pos.value, link), { readonly: true, style: 'width:100%', 'aria-label': 'Mensagem pro @' + r.insta });
+            saida.appendChild(h('div', { class: 'pilha' }, caixaLink(link, 'Link pro @' + r.insta + ' (' + r.jogador.nome + ')'),
+              campo('Mensagem pronta pro Direct', dm),
+              h('div', { class: 'botoes' }, botao('Copiar mensagem', function () {
+                if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(dm.value).then(function () { aviso('Mensagem copiada.'); }, function () { dm.select(); });
+                else dm.select();
+              }))));
+          }
+        }).catch(function () { erros++; saida.appendChild(h('p', {}, h('strong', {}, 'Não deu, @' + l.p.insta + ': '), 'sem conexão.')); })
+          .then(function () { setTimeout(proximo, i < fila.length ? 3200 : 0); }); // o servidor aceita uns 20 por minuto
+      }
+      proximo();
+    }
+    return cartao('Pedidos dos seguidores (vários de uma vez)',
+      h('p', { class: 'ajuda' }, 'Copie os comentários do post (ou as mensagens do Direct) e cole aqui. Eu acho cada @ que pediu jogador, a posição, o número e o nome, se a pessoa falou. Já vem marcado só quem pediu com clareza. Marcar é você confirmar que a pessoa topou entrar com esse nome.'),
+      campo('Comentários ou mensagens', area), h('div', { class: 'campos' }, campo('Seu @ (pra eu pular)', meu)),
+      h('div', { class: 'botoes' }, botao('Achar os pedidos', ler), criar), lista, saida,
+      h('p', { class: 'ajuda' }, 'Ler os comentários sozinho, sem colar, precisa ligar o seu Instagram profissional num app da Meta. Isso só com o seu ok.'));
+  }
   // =================== GESTÃO DA LIGA (só quem organiza) ===================
   // partes da gestão que só existem na liga oficial: pedidos de time, jogador pra seguidor, links e o login do site
   function gestaoOficial(m) {
@@ -2565,6 +2652,7 @@
         });
       }, 'principal')), lugar,
       (servidor.convites || []).length ? h('h3', {}, 'Esperando entrar') : null, (servidor.convites || []).length ? lista : null));
+    m.appendChild(cartaoPedidosSeguidores());
     m.appendChild(cartaoLinkDono());
     // link de convite de qualquer time
     var st = selecao(liga.ordem.map(function (x) { return [x, liga.clubes[x].nome]; }), pref.sigla), lt = h('div', {});

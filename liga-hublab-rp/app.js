@@ -494,15 +494,17 @@
 
   function novoJogo(op) {
     op = op || {};
+    if (app.mm && app.gravando) app.gravando.parar();
     pararReplay(); desconectar(true);
     var siglaCasa = op.casa || $('sel-casa').value, siglaFora = op.fora || $('sel-fora').value;
     var ts = op.times || montarTimes(siglaCasa, siglaFora);
     var semente = parseInt(op.semente || $('in-semente').value, 10) || novaSemente();
     $('in-semente').value = semente;
     app.modo = 'local';
-    app.partida = Sim.criarPartida({ casa: ts.casa, fora: ts.fora, semente: semente,
+    app.opPartida = { casa: ts.casa, fora: ts.fora, semente: semente,
       jogadoresPorTime: parseInt(op.n || $('sel-formato').value, 10), duracaoSeg: parseInt(op.duracao || $('sel-duracao').value, 10),
-      comandos: op.comandos || [] });
+      comandos: op.comandos || [] };
+    app.partida = Sim.criarPartida(app.opPartida);
     app.info = app.partida.info();
     app.fA = app.fB = app.partida.frames[0];
     app.acum = 0; app.vistos = 0; app.fila = []; app.placar = [0, 0]; app.golsLista = []; app.ultimoGol = null; app.fimAnunciado = false;
@@ -1187,6 +1189,8 @@
     // exportar
     $('btn-gravar').addEventListener('click', function () { gravarClipe(parseInt($('sel-clipe').value, 10)); });
     $('btn-gravar-gol').addEventListener('click', function () { verReplay(true); });
+    if ($('btn-melhores')) $('btn-melhores').addEventListener('click', gravarMelhoresMomentos);
+    if ($('in-musica')) $('in-musica').addEventListener('change', function () { carregarMusica(this.files && this.files[0]); });
     $('btn-card').addEventListener('click', baixarCard);
     // ao vivo
     $('btn-conectar').addEventListener('click', function () { conectar($('in-servidor').value); });
@@ -1535,6 +1539,7 @@
     if (r.voltar === 'aovivo') { app.fB = app.framesVivo[app.framesVivo.length - 1] || app.fB; app.fA = app.fB; }
     app.rodando = r.rodava; atualizarPlacar(); atualizarBotaoPlay();
     if (app.gravando && r.gravar) app.gravando.parar();
+    if (r.aoAcabar) r.aoAcabar();
   }
 
   // ===================== exportar: clipe vertical, card e textos =====================
@@ -1617,14 +1622,228 @@
       entregar(blob, nome, 'vídeo');
     };
     if (app.modo === 'local' && !app.rodando && !app.fimAnunciado && !app.replay) alternarPlay();
-    rec.start(500);
+    rec.start(500); tocarMusica();
     var fimEm = agora() + segundos * 1000;
     app.gravando = {
       quadro: function () { compor(ctx, 1080, 1920, app.replay ? app.tituloExtra : titulo); if (agora() >= fimEm) this.parar(); },
-      parar: function () { if (app.gravando !== this) return; app.gravando = null; try { rec.stop(); } catch (e) { /* já parou */ } stream.getVideoTracks().forEach(function (t) { t.stop(); }); }
+      parar: function () { if (app.gravando !== this) return; app.gravando = null; pararMusica(); try { rec.stop(); } catch (e) { /* já parou */ } stream.getVideoTracks().forEach(function (t) { t.stop(); }); }
     };
     setStatus('status-export', 'Gravando ' + Math.round(segundos) + ' segundos… a gravação para sozinha.', '');
     anunciar('Gravando clipe.', false);
+  }
+  // ===================== música de fundo e narração gravada dentro do vídeo =====================
+  // A música (MP3 do Suno ou sem direitos autorais) toca baixinha e abaixa sozinha quando o narrador fala.
+  // A narração gravada (a sua voz) só entra no arquivo quando a página está aberta por http (site ou GRAVAR-VIDEOS.bat):
+  // aberta direto do arquivo (file://), o navegador não deixa misturar o áudio e a voz só sai na caixa de som.
+  var Musica = { buf: null, nome: '', no: null, ganho: null, vozes: 0 };
+  function carregarMusica(arq) {
+    if (!arq) { Musica.buf = null; Musica.nome = ''; setStatus('status-export', 'Sem música de fundo.', ''); return; }
+    if (!Som.garantir()) { setStatus('status-export', 'Este navegador não toca áudio pela página.', 'erro'); return; }
+    if (arq.size > 30 * 1024 * 1024) { setStatus('status-export', 'Essa música passa de 30 MB. Use um MP3 menor.', 'erro'); return; }
+    var leitor = new FileReader();
+    leitor.onload = function () {
+      Som.ctx.decodeAudioData(leitor.result, function (buf) {
+        Musica.buf = buf; Musica.nome = arq.name;
+        setStatus('status-export', 'Música pronta: ' + arq.name + '. Ela entra baixinha nos vídeos que você gravar.', 'ok');
+      }, function () { setStatus('status-export', 'Não consegui ler essa música. Tente um MP3.', 'erro'); });
+    };
+    leitor.readAsArrayBuffer(arq);
+  }
+  function volumeMusica() { return Musica.vozes > 0 ? 0.06 : 0.2; }
+  function tocarMusica() {
+    if (!Musica.buf || Musica.no || !Som.garantir()) return;
+    var s = Som.ctx.createBufferSource(), g = Som.ctx.createGain();
+    s.buffer = Musica.buf; s.loop = true; g.gain.value = 0;
+    s.connect(g); g.connect(Som.mestre); s.start();
+    g.gain.setTargetAtTime(volumeMusica(), Som.ctx.currentTime, 0.4);
+    Musica.no = s; Musica.ganho = g;
+  }
+  function pararMusica() {
+    var s = Musica.no, g = Musica.ganho; Musica.no = null; Musica.ganho = null;
+    if (!s) return;
+    try { g.gain.setTargetAtTime(0, Som.ctx.currentTime, 0.2); s.stop(Som.ctx.currentTime + 1); } catch (e) { try { s.stop(); } catch (e2) { /* já parou */ } }
+  }
+  function ajustarMusica() { if (Musica.ganho && Som.ctx) { var t = Som.ctx.currentTime; Musica.ganho.gain.cancelScheduledValues(t); Musica.ganho.gain.setTargetAtTime(volumeMusica(), t, 0.15); } }
+  function podeMisturarVoz() { return /^https?:$/.test(location.protocol); }
+  if (window.LigaVozGravada && window.LigaVozGravada._criador) window.LigaVozGravada._criador(function (src) {
+    var a = new Audio(src), falando = false;
+    function fim() { if (falando) { falando = false; Musica.vozes = Math.max(0, Musica.vozes - 1); ajustarMusica(); } }
+    a.addEventListener('playing', function () { if (!falando) { falando = true; Musica.vozes++; ajustarMusica(); } });
+    a.addEventListener('ended', fim); a.addEventListener('error', fim); a.addEventListener('pause', fim);
+    // gravando: a voz passa pelo mesmo mixer do vídeo (e continua saindo na caixa de som)
+    if (app.gravando && podeMisturarVoz() && Som.garantir()) { try { Som.ctx.createMediaElementSource(a).connect(Som.mestre); } catch (e) { /* toca normal */ } }
+    return a;
+  });
+
+  // ===================== vídeo dos melhores momentos =====================
+  // Capa com o placar, os gols e as melhores chances do jogo em sequência (com narração, placar e legenda) e,
+  // no fim, o convite pra entrar na liga. Funciona com o jogo do aparelho: se ele ainda não acabou, o resto é
+  // simulado na hora, igualzinho (mesma semente e mesmos comandos).
+  function partidaCompleta() {
+    if (app.modo !== 'local' || !app.partida || !app.opPartida) return null;
+    var p = app.partida;
+    if (!p.estado().fim) {
+      p = Sim.criarPartida(Object.assign({}, app.opPartida, { comandos: (app.opPartida.comandos || []).concat(app.partida.comandosAplicados || []) }));
+      p.rodarAteFim();
+    }
+    return { frames: p.frames, eventos: p.eventos, placar: p.estado().placar.slice() };
+  }
+  var TIPOS_CHANCE = { trave: 3, espalmada: 2, defesa: 1 };
+  function montarLances(d) {
+    var placar = [0, 0], gols = [], chances = [];
+    d.eventos.forEach(function (ev) {
+      if (ev.tipo === 'gol') { gols.push({ ev: ev, antes: placar.slice(), depois: (ev.placar || placar).slice() }); if (ev.placar) placar = ev.placar.slice(); }
+      else if (TIPOS_CHANCE[ev.tipo] && (ev.tipo !== 'defesa' || ev.prio >= 2)) chances.push({ ev: ev, antes: placar.slice(), depois: placar.slice() });
+    });
+    var lances = gols.slice(0, 6), dur = 0, LIMITE = 56;
+    function duracao(l) { return l.ev.tipo === 'gol' ? 10.6 : 6.9; }
+    lances.forEach(function (l) { dur += duracao(l); });
+    chances.sort(function (a, b) { return (TIPOS_CHANCE[b.ev.tipo] - TIPOS_CHANCE[a.ev.tipo]) || (a.ev.k - b.ev.k); });
+    chances.forEach(function (l) {
+      if (dur + duracao(l) > LIMITE || lances.length >= 7) return;
+      if (lances.some(function (x) { return Math.abs(x.ev.k - l.ev.k) < 80; })) return; // não repete o mesmo lance
+      lances.push(l); dur += duracao(l);
+    });
+    lances.sort(function (a, b) { return a.ev.k - b.ev.k; });
+    var fr = d.frames;
+    return lances.map(function (l) {
+      var gol = l.ev.tipo === 'gol', idx = -1;
+      for (var i = fr.length - 1; i >= 0; i--) if (fr[i][0] <= l.ev.k) { idx = i; break; }
+      var ini = Math.max(0, idx - (gol ? 70 : 45)), fim = Math.min(fr.length - 1, idx + (gol ? 15 : 10));
+      var min = (l.ev.minTexto || l.ev.min) + "'";
+      var titulo = gol ? 'GOL • ' + min + ' • ' + (l.ev.nome || '') : (l.ev.tipo === 'trave' ? 'NA TRAVE • ' + min : 'QUE DEFESA • ' + min);
+      return { ev: l.ev, antes: l.antes, depois: l.depois, frames: fr.slice(ini, fim + 1), titulo: titulo.slice(0, 40) };
+    }).filter(function (l) { return l.frames.length > 5; });
+  }
+  function desenharFundoTimes(ctx, W, H) {
+    var T = app.info.times, g = ctx.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, T[0].cores.primaria); g.addColorStop(0.5, '#0b0b0b'); g.addColorStop(1, T[1].cores.primaria);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(0, 0, W, H);
+  }
+  function desenharCapaMM(ctx, W, H, mm) {
+    var T = app.info.times, p = mm.dados.placar;
+    desenharFundoTimes(ctx, W, H);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    if (window.LigaSimbolo) window.LigaSimbolo.selo(ctx, W / 2, 230, 110);
+    ctx.fillStyle = '#c4b5fd'; ctx.font = 'bold 46px system-ui, sans-serif'; ctx.fillText('LIGA HUBLAB RP', W / 2, 400);
+    ctx.fillStyle = '#fde68a'; ctx.font = '900 92px system-ui, sans-serif'; ctx.fillText('MELHORES', W / 2, 560); ctx.fillText('MOMENTOS', W / 2, 660);
+    ctx.fillStyle = 'rgba(0,0,0,.7)'; roundRect(ctx, 60, 760, W - 120, 330, 36); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 50px system-ui, sans-serif';
+    ctx.fillText(T[0].nome.slice(0, 26), W / 2, 840); ctx.fillText(T[1].nome.slice(0, 26), W / 2, 1060);
+    ctx.font = '900 150px system-ui, sans-serif'; ctx.fillText(p[0] + ' x ' + p[1], W / 2, 1000);
+    var gols = mm.segs.filter(function (s) { return s.ev.tipo === 'gol'; });
+    ctx.font = '38px system-ui, sans-serif'; ctx.fillStyle = '#e5e7eb';
+    gols.slice(0, 6).forEach(function (s, i) { ctx.fillText('⚽ ' + (s.ev.minTexto || s.ev.min) + "' " + String(s.ev.nome || '').slice(0, 24) + ' (' + T[s.ev.time].sigla + ')', W / 2, 1200 + i * 56); });
+    if (!gols.length) ctx.fillText('Sem gols, mas teve emoção', W / 2, 1200);
+    ctx.fillStyle = '#c4b5fd'; ctx.font = '30px system-ui, sans-serif'; ctx.fillText('Jogo simulado • personagens fictícios', W / 2, H - 120);
+    ctx.font = 'bold 34px system-ui, sans-serif'; ctx.fillText('#LigaHubLabRP', W / 2, H - 70);
+  }
+  function desenharConvite(ctx, W, H, mm) {
+    var T = app.info.times, p = mm.dados.placar;
+    desenharFundoTimes(ctx, W, H);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#e5e7eb'; ctx.font = 'bold 40px system-ui, sans-serif';
+    ctx.fillText('Final: ' + T[0].sigla + ' ' + p[0] + ' x ' + p[1] + ' ' + T[1].sigla, W / 2, 200);
+    if (window.LigaSimbolo) window.LigaSimbolo.selo(ctx, W / 2, 400, 120);
+    ctx.fillStyle = '#fde68a'; ctx.font = '900 100px system-ui, sans-serif';
+    ctx.fillText('QUER JOGAR', W / 2, 660); ctx.fillText('NA LIGA?', W / 2, 770);
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 52px system-ui, sans-serif';
+    ctx.fillText('Crie seu jogador de graça', W / 2, 900);
+    ctx.fillStyle = '#7c3aed'; roundRect(ctx, 120, 980, W - 240, 140, 70); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = '900 70px system-ui, sans-serif'; ctx.fillText('hublab.agency', W / 2, 1073);
+    ctx.fillStyle = 'rgba(0,0,0,.7)'; roundRect(ctx, 80, 1220, W - 160, 230, 32); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 48px system-ui, sans-serif'; ctx.fillText('Ou comenta QUERO', W / 2, 1310);
+    ctx.font = '40px system-ui, sans-serif'; ctx.fillStyle = '#e5e7eb'; ctx.fillText('com o nome e a posição do seu jogador', W / 2, 1385);
+    ctx.fillStyle = '#c4b5fd'; ctx.font = 'bold 34px system-ui, sans-serif'; ctx.fillText('#LigaHubLabRP', W / 2, H - 70);
+  }
+  function dispararLance(s) {
+    var ev = s.ev, fala = narrar(ev);
+    app.placar = s.depois.slice(); atualizarPlacar();
+    app.legenda = fala; app.legendaAte = agora() + 5500;
+    if (ev.tipo === 'gol') { Som.gol(); if (app.v3d) app.v3d.comemorar(ev.time); }
+    else { Som.chute(0); Som.torcidaOnda(ev.tipo === 'trave' ? 0.55 : 0.42, 2.2, 1.4); if (app.v3d && app.v3d.reagir) app.v3d.reagir(); }
+    var g = window.LigaVozGravada ? window.LigaVozGravada.grupos(ev, app.info.times) : [];
+    if (!vozGravada(g, ev.k, 3)) Voz.falar(fala, 3);
+  }
+  function proximoLance() {
+    var mm = app.mm; if (!mm) return;
+    mm.i++;
+    if (mm.i >= mm.segs.length) {
+      mm.fase = 'convite'; mm.ate = agora() + 5000;
+      app.placar = mm.dados.placar.slice(); atualizarPlacar(); Som.apitoFim();
+      var gf = window.LigaVozGravada ? window.LigaVozGravada.grupos({ tipo: 'fim', placar: mm.dados.placar }, app.info.times) : [];
+      vozGravada(gf, 'mm-fim', 3);
+      return;
+    }
+    var s = mm.segs[mm.i];
+    mm.fase = 'lance'; mm.disparou = false;
+    app.placar = s.antes.slice();
+    app.replay = { frames: s.frames, i: 0, acum: 0, vel: 0.8, voltar: 'local', rodava: false, gravar: false, aoAcabar: proximoLance };
+    app.fA = app.fB = s.frames[0];
+    app.tituloExtra = s.titulo; app.modo = 'replay'; app.legenda = ''; app.legendaAte = 0;
+    atualizarPlacar();
+  }
+  function gravarMelhoresMomentos() {
+    if (app.gravando) { setStatus('status-export', 'Já tem uma gravação em andamento.', 'erro'); return; }
+    var cv = document.createElement('canvas');
+    if (!window.MediaRecorder || !cv.captureStream) { setStatus('status-export', 'Este navegador não grava vídeo. Use Chrome, Edge ou Firefox no computador.', 'erro'); return; }
+    if (app.replay) pararReplay();
+    var dados = partidaCompleta();
+    if (!dados) { setStatus('status-export', 'Os melhores momentos saem do jogo simulado aqui no aparelho. Comece um jogo (pode ser o da liga) e aperte de novo.', 'erro'); return; }
+    var segs = montarLances(dados);
+    cv.width = 1080; cv.height = 1920;
+    var ctx = cv.getContext('2d'), stream = cv.captureStream(30);
+    if (Som.garantir()) {
+      if (!Som.destRec) { Som.destRec = Som.ctx.createMediaStreamDestination(); Som.mestre.connect(Som.destRec); }
+      Som.destRec.stream.getAudioTracks().forEach(function (tr) { stream.addTrack(tr); });
+    }
+    var mime = escolherMime(), rec;
+    try { rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 7000000 } : undefined); }
+    catch (e) { setStatus('status-export', 'Não consegui começar a gravação: ' + e.message, 'erro'); return; }
+    var pedacos = [], tipo = mime.indexOf('mp4') >= 0 ? 'mp4' : 'webm', rodava = app.rodando, placarAntes = app.placar.slice();
+    var antes = { fA: app.fA, fB: app.fB };
+    rec.ondataavailable = function (e) { if (e.data && e.data.size) pedacos.push(e.data); };
+    rec.onstop = function () {
+      var blob = new Blob(pedacos, { type: (rec.mimeType || 'video/' + tipo).split(';')[0] });
+      entregar(blob, 'melhores-momentos-' + app.info.times[0].sigla + '-x-' + app.info.times[1].sigla + '.' + tipo, 'vídeo');
+      $('txt-legenda').value = legendaMelhores(dados, segs);
+    };
+    if (app.rodando) { app.rodando = false; atualizarBotaoPlay(); }
+    var mm = app.mm = { fase: 'capa', ate: agora() + 3200, segs: segs, i: -1, dados: dados };
+    rec.start(500); tocarMusica(); Som.torcidaOnda(0.35, 3, 1);
+    app.gravando = {
+      quadro: function () {
+        if (mm.fase === 'capa') { desenharCapaMM(ctx, 1080, 1920, mm); if (agora() >= mm.ate) proximoLance(); }
+        else if (mm.fase === 'lance') {
+          var s = mm.segs[mm.i];
+          if (!mm.disparou && app.fB && app.fB[0] >= s.ev.k) { mm.disparou = true; dispararLance(s); }
+          compor(ctx, 1080, 1920, s.titulo);
+        } else { desenharConvite(ctx, 1080, 1920, mm); if (agora() >= mm.ate) this.parar(); }
+      },
+      parar: function () {
+        if (app.gravando !== this) return;
+        app.gravando = null; app.mm = null;
+        if (app.replay) { app.replay.aoAcabar = null; pararReplay(); }
+        app.placar = placarAntes; app.fA = antes.fA; app.fB = antes.fB; app.tituloExtra = ''; app.modo = 'local';
+        app.rodando = rodava; atualizarPlacar(); atualizarBotaoPlay();
+        pararMusica();
+        try { rec.stop(); } catch (e) { /* já parou */ }
+        stream.getVideoTracks().forEach(function (t) { t.stop(); });
+      }
+    };
+    var seg = Math.round(3.2 + 5 + segs.reduce(function (a, s) { return a + s.frames.length / 8 + 0.8; }, 0));
+    setStatus('status-export', 'Gravando os melhores momentos (' + segs.length + ' lances, uns ' + seg + ' segundos). Deixe esta aba aberta na frente até terminar.', '');
+    anunciar('Gravando os melhores momentos.', false);
+  }
+  function legendaMelhores(d, segs) {
+    var T = app.info.times, p = d.placar;
+    var gols = segs.filter(function (s) { return s.ev.tipo === 'gol'; }).map(function (s) { return (s.ev.minTexto || s.ev.min) + "' " + s.ev.nome; });
+    var criados = []; T.forEach(function (x) { x.escalacao.forEach(function (j) { if (j.criado) criados.push(j.nome); }); });
+    return 'MELHORES MOMENTOS | ' + T[0].nome + ' ' + p[0] + ' x ' + p[1] + ' ' + T[1].nome + (gols.length ? '\n⚽ ' + gols.join(' | ') : '') +
+      (criados.length ? '\nEm campo, jogador da torcida: ' + criados.join(', ') + '.' : '') +
+      '\n\nQuer jogar na liga? Comenta QUERO com o nome e a posição do seu jogador, ou crie o seu em hublab.agency.' +
+      '\nJogo simulado, times e jogadores fictícios.\n#LigaHubLabRP #futebol #simulação';
   }
   function entregar(blob, nome, tipo) {
     var a = $('link-baixar');

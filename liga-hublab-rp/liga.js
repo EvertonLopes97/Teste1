@@ -1789,6 +1789,62 @@
     c.elenco[k] = j;
     return { ok: true, jogador: j, saiu: velho.nome };
   }
+  // pedidos colados do Instagram (comentários ou Direct): acha quem pediu jogador, a posição, o número e o nome.
+  // Só lê o texto que quem organiza colou; quem decide criar é ele, marcando cada um.
+  var LIXO_IG = /^(responder|reply|ver tradu[çc][ãa]o|see translation|curtir|like|editado|edited|fixado|pinned|autor|author|seguindo|following|verificado|verified|ver respostas.*|view replies.*|ocultar respostas|.*curtidas?|.*likes?|\d+\s*(s|min|h|d|sem|w|m|a)|h[áa] \d+.*|\d+ de \w+.*|ontem|hoje|agora)$/i;
+  var POS_PALAVRAS = [[/goleir|\bgol\b|\bgk\b|arqueiro|\bgoal/i, 'GOL'], [/zagueir|\bzaga\b|beque|\bzag\b|defensor|\bcb\b/i, 'ZAG'],
+                      [/lateral|\bla?d\b|\bla?e\b|ala\b/i, 'LAT'], [/volante|cabe[çc]a de [áa]rea|\bvol\b/i, 'VOL'],
+                      [/\bmeia\b|meio[ -]?campo|\bmeio\b|armador|\bmei\b|camisa 10 cl[áa]ssic/i, 'MEI'],
+                      [/atacante|centro[ -]?avante|\bponta\b|ponteiro|\bata\b|\bcentroavante|artilheir|\bst\b|\bcf\b/i, 'ATA']];
+  var NUM_POS = { GOL: 1, ZAG: 4, LAT: 2, VOL: 5, MEI: 10, ATA: 9 };
+  var QUER = /(\bquero\b|\beu\b|\bbora\b|\bpartiu\b|\bme (coloca|bota|p[õo]e|inscreve|adiciona)|\bt[ôo] dentro\b|\bto dentro\b|\bparticipar\b|\bjogar\b|\bentrar\b|\bcria(r)? (o )?meu\b|\bdentro\b|\bopa\b|\bsim\b|🙋|✋|🖐|☝|🙌)/i;
+  var NAO = /\bn[ãa]o\s+(quero|vou|posso|tenho interesse)\b/i;
+  function nomeDoHandle(insta) {
+    var partes = String(insta).replace(/\d+/g, ' ').split(/[._\s]+/).filter(function (x) { return x.length > 1; });
+    var nome = partes.slice(0, 2).map(function (x) { return x.charAt(0).toUpperCase() + x.slice(1).toLowerCase(); }).join(' ');
+    return nome.length >= 2 ? nome : String(insta).slice(0, 30);
+  }
+  function lerPedidosSeguidores(texto, ignorar) {
+    var fora = (ignorar || []).map(function (x) { return String(handleInsta(x) || '').toLowerCase(); });
+    var blocos = [], atual = null;
+    function novo(insta) { atual = { insta: insta, texto: [] }; blocos.push(atual); }
+    String(texto || '').split(/\r?\n/).forEach(function (bruta) {
+      var l = bruta.replace(/\s+/g, ' ').trim();
+      if (!l || LIXO_IG.test(l)) return;
+      var so = /^@?([A-Za-z0-9._]{2,30})(\s*[✔️☑️]*\s*(verificado)?)?$/.exec(l);
+      if (so && /[A-Za-z]/.test(so[1]) && (l.charAt(0) === '@' || /[0-9._]/.test(so[1]) || so[1] === so[1].toLowerCase()) && !QUER.test(so[1]) && !NAO.test(l)) {
+        var achouPos = POS_PALAVRAS.some(function (pp) { return pp[0].test(so[1]); });
+        if (!achouPos) { novo(so[1]); return; }
+      }
+      var ini = /^@?([A-Za-z0-9._]{2,30})[\s:,-]+(.+)$/.exec(l);
+      if (ini && (l.charAt(0) === '@' || /[0-9._]/.test(ini[1]))) { novo(ini[1]); atual.texto.push(ini[2]); return; }
+      if (atual) atual.texto.push(l);
+    });
+    var porHandle = {}, saida = [];
+    blocos.forEach(function (b) {
+      var insta = handleInsta(b.insta); if (!insta || !b.texto.length) return;
+      var k = insta.toLowerCase(); if (fora.indexOf(k) >= 0) return;
+      if (!porHandle[k]) { porHandle[k] = { insta: insta, textos: [] }; saida.push(porHandle[k]); }
+      porHandle[k].textos = porHandle[k].textos.concat(b.texto);
+    });
+    return saida.map(function (p) {
+      var t = p.textos.join(' ').replace(/@[A-Za-z0-9._]+/g, ' ');
+      var pos = null; POS_PALAVRAS.some(function (pp) { if (pp[0].test(t)) { pos = pp[1]; return true; } return false; });
+      var mn = /(?:camisa|n[úu]mero|n[ºo°]\.?|#)\s*(\d{1,2})\b/i.exec(t);
+      var numero = mn ? clamp(+mn[1], 1, 99) : NUM_POS[pos || 'MEI'];
+      var mnome = /(?:\bnome\b(?: do (?:meu )?jogador)?|me chama(?:m)? de|meu jogador (?:se chama|[ée])|pode ser)\s*[:=\-]?\s*([A-Za-zÀ-ÿ'][A-Za-zÀ-ÿ' ]{1,29})/i.exec(t);
+      var nome = '';
+      if (mnome) {
+        nome = mnome[1].split(/\s+(?:e|na|no|de camisa|camisa|posi[çc][ãa]o|joga|jogo|sou|pfv|por favor|pf)\b/i)[0].trim();
+        if (POS_PALAVRAS.some(function (pp) { return pp[0].test(nome); })) nome = '';
+        nome = nome.split(/\s+/).slice(0, 3).map(function (x) { return x.charAt(0).toUpperCase() + x.slice(1); }).join(' ');
+      }
+      var nomeDito = nomeLimpo(nome).length >= 2;
+      var quer = QUER.test(t) && !NAO.test(t);
+      return { insta: p.insta, nome: nomeDito ? nomeLimpo(nome) : nomeDoHandle(p.insta), nomeDito: nomeDito, pos: pos || 'MEI', posDita: !!pos,
+               numero: numero, quer: quer, claro: quer && !!pos, trecho: p.textos.join(' / ').slice(0, 160) };
+    });
+  }
   // seguidor que topou entrar (comentou ou mandou o nome autorizando): vai pra fila
   function inscreverSeguidor(liga, p) {
     if (p.consentimento !== true) return erro('Precisa da autorização da pessoa pra usar o nome.');
@@ -2073,7 +2129,7 @@
     proporAmistoso: proporAmistoso, responderAmistoso: responderAmistoso,
     pedirClube: pedirClube, entrarNoTime: entrarNoTime, substituirTime: substituirTime, substituirJogador: substituirJogador,
     checarRegraTime: checarRegraTime, passarTime: passarTime, vagaDeTime: vagaDeTime, timesVagos: timesVagos, criarTimeNovo: criarTimeNovo, noticia: noticia, pedirTime: pedirTime, responderPedidoTime: responderPedidoTime, assumirJogador: assumirJogador, treinarMeuJogador: treinarMeuJogador, treinosProprios: treinosProprios,
-    inscreverSeguidor: inscreverSeguidor, usarInscritos: usarInscritos,
+    inscreverSeguidor: inscreverSeguidor, usarInscritos: usarInscritos, lerPedidosSeguidores: lerPedidosSeguidores,
     fantasiaDe: fantasiaDe, abrirPacote: abrirPacote, montarFantasia: montarFantasia, jogoNaoOficial: jogoNaoOficial,
     FOCOS: FOCOS, pontosTreino: pontosTreino, treinar: treinar, treinarJogador: treinarJogador, treinarPosicao: treinarPosicao,
     SESSOES_POSICAO: SESSOES_POSICAO, ovrPosicoes: ovrPosicoes, escalacaoAtual: escalacaoAtual, peneira: peneira, promoverBase: promoverBase, dispensarBase: dispensarBase,

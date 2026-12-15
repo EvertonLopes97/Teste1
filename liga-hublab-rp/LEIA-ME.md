@@ -455,3 +455,11 @@ No servidor: `pm2 logs liga-hublab` mostra o que está acontecendo, `pm2 restart
 - Os links e códigos só aparecem uma vez e ficam guardados embaralhados (`convites.json` e `contas.json` na pasta de dados, com cópia no Supabase).
 - Testes: `node teste/teste-login-liga.js`.
 
+
+## Vídeo de melhores momentos, música e pedidos dos seguidores (15/12)
+
+- **Gravar melhores momentos** (na tela do jogo, junto do "Gravar o gol"): monta um vídeo em pé (1080x1920, uns 60 segundos) do jogo que está na tela: capa com o placar, os gols e as chances mais fortes com legenda, narração e torcida, e no fim um convite "Quer jogar na liga?". Se o jogo ainda não acabou, ele simula até o fim (mesmo resultado que daria assistindo). A legenda do post já sai pronta na caixa de legenda.
+- **Música de fundo (opcional)**: escolha um MP3 (pode ser do Suno) antes de gravar. Ela abaixa sozinha quando a narração fala. A música da biblioteca do Instagram não entra no arquivo; essa só dá pra pôr na hora de postar.
+- **Sua voz no vídeo**: as falas gravadas (gravar-narracao.html ou GERAR-NARRACAO.bat) entram no arquivo quando a liga é aberta por http (no site, ou num servidor local). Aberta direto do arquivo (duplo clique), o navegador não deixa misturar a voz na gravação; aí ela só toca na caixa de som.
+- **Pedidos dos seguidores** (Gestão da liga, só na liga oficial): cole os comentários do post ou as mensagens do Direct. Ele acha cada @, a posição, o número e o nome (se a pessoa falou), já marca quem pediu com clareza, pula quem já tem jogador e cria os marcados de uma vez (uns 20 por minuto). Pra cada um sai o link e a mensagem pronta pro Direct. Marcar é você confirmar que a pessoa topou entrar com aquele nome.
+- **Postar e agendar**: o vídeo e as artes baixam no aparelho; agende no Muse ou no agendador do próprio Instagram. Ler comentários e postar sozinho precisa ligar o Instagram profissional num app da Meta, e isso só com o seu ok.
