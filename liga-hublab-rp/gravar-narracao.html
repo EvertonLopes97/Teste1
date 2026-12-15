@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Estúdio de narração: Liga HubLab RP</title>
+<style>
+  :root { color-scheme: dark; --fundo: #0b1220; --cartao: #111a2e; --texto: #f1f5f9; --suave: #94a3b8; --verde: #22c55e; --vermelho: #ef4444; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--fundo); color: var(--texto); min-height: 100vh; display: flex; flex-direction: column; }
+  header { padding: .8rem 1rem; display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+  header h1 { font-size: 1.15rem; margin: 0; flex: 1; }
+  .prog { flex: 2; min-width: 200px; }
+  .trilho { height: 10px; background: #1e293b; border-radius: 99px; overflow: hidden; margin-top: .3rem; }
+  #barra { height: 100%; width: 0; background: var(--verde); transition: width .3s; }
+  main { flex: 1; display: grid; place-items: center; padding: 1rem; }
+  #cartao-fala { width: min(900px, 100%); background: var(--cartao); border-radius: 22px; padding: 1.6rem; text-align: center; border: 3px solid transparent; }
+  #cartao-fala.gravando { border-color: var(--vermelho); box-shadow: 0 0 0 6px rgba(239,68,68,.18); }
+  #grupo { color: var(--suave); text-transform: uppercase; letter-spacing: .08em; font-size: .9rem; }
+  #texto { font-size: clamp(1.8rem, 5vw, 3.4rem); font-weight: 800; line-height: 1.15; margin: .8rem 0 1rem; }
+  #estado, #posicao { color: var(--suave); margin: .2rem 0; }
+  .botoes { display: flex; gap: .6rem; justify-content: center; flex-wrap: wrap; margin-top: 1rem; }
+  button { font: inherit; font-weight: 700; border: 0; border-radius: 14px; padding: .9rem 1.3rem; min-height: 52px; background: #1e293b; color: var(--texto); cursor: pointer; }
+  button:disabled { opacity: .4; cursor: default; }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid #facc15; outline-offset: 2px; }
+  #btn-gravar { background: var(--vermelho); font-size: 1.25rem; min-width: 190px; }
+  #btn-gravar.gravando { background: #7f1d1d; }
+  .opcoes { display: flex; gap: 1rem; justify-content: center; flex-wrap: wrap; margin-top: 1rem; color: var(--suave); }
+  footer { padding: .8rem 1rem 1.2rem; display: grid; gap: .8rem; }
+  footer .linha { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; justify-content: center; }
+  select, input[type=text] { font: inherit; background: #0f172a; color: var(--texto); border: 1px solid #334155; border-radius: 10px; padding: .6rem; min-height: 44px; }
+  input[type=text] { min-width: 260px; }
+  #aviso { text-align: center; min-height: 1.4em; color: #bbf7d0; }
+  #aviso.erro { color: #fecaca; }
+  .ajuda { color: var(--suave); font-size: .9rem; text-align: center; margin: 0; }
+  details { text-align: center; }
+  summary { cursor: pointer; color: var(--suave); padding: .4rem; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🎙️ Estúdio de narração</h1>
+  <div class="prog"><span id="progresso">…</span><div class="trilho"><div id="barra"></div></div></div>
+  <label>Mostrar <select id="sel-filtro"><option value="faltam">Só o que falta</option><option value="todas">Todas</option><option value="feitas">Já gravadas</option><option value="times">Nomes dos times</option></select></label>
+</header>
+<main>
+  <section id="cartao-fala" aria-live="polite">
+    <div id="grupo"></div>
+    <div id="texto">Carregando…</div>
+    <p id="estado"></p>
+    <p id="posicao"></p>
+    <div class="botoes">
+      <button id="btn-voltar" type="button">← Voltar</button>
+      <button id="btn-gravar" type="button">● Gravar</button>
+      <button id="btn-ouvir" type="button">▶ Ouvir</button>
+      <button id="btn-pular" type="button">Pular →</button>
+    </div>
+    <div class="opcoes">
+      <label><input type="checkbox" id="ck-avancar" checked> Ir pra próxima depois de gravar</label>
+      <label><input type="checkbox" id="ck-ouvir"> Ouvir logo depois</label>
+    </div>
+  </section>
+</main>
+<footer>
+  <p id="aviso" role="status"></p>
+  <div class="linha">
+    <button id="btn-pasta" type="button">📁 Salvar na pasta do projeto</button>
+    <button id="btn-baixar" type="button">⬇ Baixar os arquivos</button>
+    <button id="btn-apagar" type="button">Apagar esta gravação</button>
+  </div>
+  <p class="ajuda" id="pasta">Escolha a pasta liga-hublab-rp (ou audio/narracao dentro dela). Dali pra frente cada fala gravada já vai pra lá, e o jogo usa a sua voz.</p>
+  <details>
+    <summary>Acrescentar uma fala minha</summary>
+    <div class="linha">
+      <select id="sel-novo-grupo" aria-label="Em que lance ela entra"></select>
+      <input type="text" id="in-nova" maxlength="140" placeholder="Ex.: Olha a bola, olha a bola!" aria-label="Fala nova">
+      <button id="btn-acrescentar" type="button">Acrescentar</button>
+    </div>
+  </details>
+  <p class="ajuda">Atalhos: espaço grava e para, setas passam, Enter ouve. As gravações ficam só neste computador. Os nomes dos times vêm da liga salva neste navegador: crie ou mude os times no painel e eles aparecem aqui.</p>
+</footer>
+<script src="narracao-falas.js"></script>
+<script src="gravar-narracao.js"></script>
+</body>
+</html>
