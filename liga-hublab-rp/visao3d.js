@@ -157,14 +157,17 @@
     var texRede = this.texturaCanvas(nc); texRede.wrapS = texRede.wrapT = T.RepeatWrapping; texRede.repeat.set(larg * 2.5, alt * 2.5);
     var matRede = new T.MeshStandardMaterial({ map: texRede, transparent: true, alphaTest: 0.2, side: T.DoubleSide, depthWrite: false, roughness: 1 });
     var self = this;
+    this.postes = []; this.vibraTrave = null; this.voo = null; this.bolaFora = null; this.semBolaAte = 0;
     [-1, 1].forEach(function (s) {
       [-1, 1].forEach(function (lado) {
         var poste = new T.Mesh(new T.CylinderGeometry(0.06, 0.06, alt, 12), matTrave);
         poste.position.set(s * MW, alt / 2, lado * larg / 2); poste.castShadow = true; g.add(poste);
+        self.postes.push({ m: poste, trav: false, base: poste.position.clone() });
         var lat = new T.Mesh(new T.PlaneGeometry(fundo, alt), matRede); lat.position.set(s * (MW + fundo / 2), alt / 2, lado * larg / 2); g.add(lat);
       });
       var trav = new T.Mesh(new T.CylinderGeometry(0.06, 0.06, larg + 0.12, 12), matTrave);
       trav.rotation.x = Math.PI / 2; trav.position.set(s * MW, alt, 0); trav.castShadow = true; g.add(trav);
+      self.postes.push({ m: trav, trav: true, base: trav.position.clone() });
       var tras = new T.Mesh(new T.PlaneGeometry(larg, alt), matRede); tras.rotation.y = Math.PI / 2; tras.position.set(s * (MW + fundo), alt / 2, 0); g.add(tras);
       var teto = new T.Mesh(new T.PlaneGeometry(fundo, larg), matRede); teto.rotation.x = Math.PI / 2; teto.position.set(s * (MW + fundo / 2), alt, 0); g.add(teto);
     });
@@ -467,6 +470,38 @@
 
   // lance de perigo (trave, defesa difícil): a torcida levanta junto, um "uuuh" no estádio
   Visao3D.prototype.reagir = function () { this.tensao = 1.6; };
+  // bola na trave: a trave mais perto da bola treme um instante (a bola já bate nela, vem do simulador)
+  Visao3D.prototype.bateuNaTrave = function () {
+    this.tensao = 1.6;
+    var b = this.bolaPos, C = this.C; if (!b || !this.postes || !this.postes.length) return;
+    var alto = b.y > C.alturaGol - 0.45 && Math.abs(b.z) < C.gol / 2, melhor = null, dm = 1e9;
+    this.postes.forEach(function (p) {
+      if (p.trav !== alto) return;
+      var d = Math.abs(b.x - p.base.x) + (alto ? 0 : Math.abs(b.z - p.base.z));
+      if (d < dm) { dm = d; melhor = p; }
+    });
+    if (melhor) { if (this.vibraTrave) this.vibraTrave.p.m.position.copy(this.vibraTrave.p.base); this.vibraTrave = { p: melhor, t: 0 }; }
+  };
+  // falta: quem sofreu cai e levanta, quem fez reclama com o juiz (antes do cartão, quando tem cartão)
+  Visao3D.prototype.falta = function (ev) {
+    if (!this.info || !ev || !this.jog.length) return;
+    var n = this.info.n, vt = ev.time === 0 ? 1 : 0, T = this.info.times[vt], s = -1;
+    if (T) T.escalacao.forEach(function (j, k) { if (s < 0 && j.nome === ev.outro) s = k; });
+    var vit = s >= 0 ? this.jog[vt * n + s] : null, aut = ev.idx >= 0 ? this.jog[ev.idx] : null;
+    if (vit && (vit.atleta || vit.animado) && !vit.goleiro) this.tocarUmaVez(vit, 'derrubado', 'levantar', 0);
+    if (aut && aut !== vit && (aut.atleta || aut.animado) && !aut.goleiro) this.tocarUmaVez(aut, 'reclamar');
+    this.faltaVista = this.tempo;
+  };
+  // chute pra fora: a bola do chute segue o voo até a torcida, e o gandula já joga outra (a do simulador)
+  Visao3D.prototype.bolaPraFora = function () {
+    var T = this.T, v = this.velBolaAnt, b = this.bolaPosAnt; if (!T || !v || !b || !this.bola || !this.grupo) return;
+    var vel = Math.sqrt(v[0] * v[0] + v[2] * v[2]); if (vel < 6) return;
+    if (!this.bolaFora) { this.bolaFora = new T.Mesh(this.bola.geometry, this.bola.material); this.bolaFora.castShadow = true; }
+    if (!this.bolaFora.parent) this.grupo.add(this.bolaFora);
+    this.bolaFora.visible = true; this.bolaFora.position.set(b[0], b[1] + this.raioBola, b[2]);
+    this.voo = { vx: v[0], vy: Math.max(v[1], 2.5), vz: v[2], t: 0, quicou: false };
+    this.semBolaAte = this.tempo + 3.2; // a bola do jogo some até o gandula jogar a outra
+  };
 
   Visao3D.prototype.refletores = function (g, est, alturaEstadio) {
     var T = this.T, C = this.C, MW = C.w / 2, MH = C.h / 2, nivel = clamp(est.iluminacao === undefined ? 1 : est.iluminacao | 0, 0, 3);
@@ -890,8 +925,10 @@
   // toca uma animação de uma vez só (pulo, cabeceio) por cima da corrida
   Visao3D.prototype.tocarUmaVez = function (J, nome, depois, peso) {
     var a = J.A && J.A[nome]; if (!a || J.especial) return;
-    a.reset(); a.setEffectiveWeight(1); a.fadeIn(0.12); a.play();
-    J.especial = { a: a, fim: a.getClip().duration * 0.92, depois: depois || null, peso: peso };
+    // entrada mais macia; a cabeçada mistura com a corrida (não encolhe as pernas de uma vez) e sai um pouco mais lenta
+    var cab = nome === 'cabeceio' || nome === 'pulo';
+    a.reset(); a.timeScale = cab ? 0.85 : 1; a.setEffectiveWeight(cab ? 0.7 : 1); a.fadeIn(cab ? 0.25 : 0.2); a.play();
+    J.especial = { a: a, fim: a.getClip().duration / a.timeScale * 0.92, depois: depois || null, peso: peso === undefined && cab ? 0.35 : peso };
   };
   // drible na tela: quem dribla ginga o corpo (corte, elástico, pedalada), pula por cima no chapéu, abaixa na caneta;
   // quem foi driblado se desequilibra. A bola já faz o caminho do drible (vem do simulador).
@@ -1415,7 +1452,7 @@
     this.extAtual = ext;
     if (this.quarto && this.desenharQuarto) { try { this.desenharQuarto(dt, calmo); } catch (e) { this.quarto = null; } }
     if (ext && this.jog[0] && this.jog[0].atleta) {
-      if (ext.cartao > 0 && !(this._cartaoAnt > 0)) { // falta com cartão: o mais perto da bola cai e levanta
+      if (ext.cartao > 0 && !(this._cartaoAnt > 0) && !(this.tempo - (this.faltaVista || -99) < 5)) { // cartão sem a falta vista: o mais perto da bola cai e levanta
         var melhor = -1, dm = 3.5;
         for (var q2 = 0; q2 < n * 2; q2++) { var kq = 5 + q2 * 2, dq = Math.sqrt(Math.pow(fB[kq] - bx, 2) + Math.pow(fB[kq + 1] - by, 2)); if (dq < dm && q2 !== carregador) { dm = dq; melhor = q2; } }
         if (melhor >= 0 && !this.jog[melhor].especial) this.tocarUmaVez(this.jog[melhor], 'derrubado', 'levantar', 0);
@@ -1432,12 +1469,12 @@
       var k = 5 + i * 2, J = this.jog[i];
       var x = lerp(fA[k], fB[k], alfa), y = lerp(fA[k + 1], fB[k + 1], alfa);
       var vx = (fB[k] - fA[k]) * 10, vy = (fB[k + 1] - fA[k + 1]) * 10, v = Math.sqrt(vx * vx + vy * vy);
-      J.vel = lerp(J.vel, v, 1 - Math.exp(-dt * 8));
+      J.vel = lerp(J.vel, v, 1 - Math.exp(-dt * 6)); // troca de passo mais suave (parado, trote, pique)
       J.g.position.set(x, 0, y);
       // pra onde olha: correndo, pra frente; parado, pra bola
       var alvoDir = v > 0.6 ? Math.atan2(vx, vy) : Math.atan2(bx - x, by - y);
       var dd = alvoDir - J.dir; while (dd > Math.PI) dd -= Math.PI * 2; while (dd < -Math.PI) dd += Math.PI * 2;
-      J.dir += dd * (1 - Math.exp(-dt * 7));
+      J.dir += dd * (1 - Math.exp(-dt * 6));
       J.raiz.rotation.y = J.dir;
       var lateral = ext && ext.lateral === i && carregador !== i;
       this.animar(J, dt, calmo, i === carregador && !lateral, i === donoB);
@@ -1456,7 +1493,7 @@
           J.g.rotation.x = J.rol; J.g.position.y = J.alt;
         }
       }
-      J.marcador.scale.setScalar(donoB === i || carregador === i ? 1.35 : 1);
+      var alvoM = donoB === i || carregador === i ? 1.35 : 1; J.marcaEsc = lerp(J.marcaEsc || 1, alvoM, 1 - Math.exp(-dt * 10)); J.marcador.scale.setScalar(J.marcaEsc); // a marca no chão cresce e encolhe sem pulo
     }
     // gandula que está jogando a bola levanta os braços
     var gd = fB[5 + n * 4 + 2];
@@ -1468,9 +1505,24 @@
     // bola (na mão do cobrador quando ele busca e traz)
     var raio = this.raioBola;
     this.bola.position.set(bx, raio + bz, by);
+    if (this.semBolaAte) { var some = this.tempo < this.semBolaAte && !(gd >= 0); this.bola.visible = !some; this.sombra.visible = !some; if (!some) this.semBolaAte = 0; }
     if (carregador < 0) { this.bola.rotation.x += (fB[2] - fA[2]) * 1.2; this.bola.rotation.z -= (fB[1] - fA[1]) * 1.2; }
     this.sombra.position.set(bx, 0.025, by); this.sombra.scale.setScalar(0.9 + bz * 0.3);
     var velBola = Math.sqrt(Math.pow(fB[1] - fA[1], 2) + Math.pow(fB[2] - fA[2], 2)) * 10;
+    if (velBola < 45) { this.velBolaAnt = [(fB[1] - fA[1]) * 10, (fB[3] - fA[3]) * 10, (fB[2] - fA[2]) * 10]; this.bolaPosAnt = [bx, bz, by]; }
+    if (this.vibraTrave) {
+      var vt = this.vibraTrave; vt.t += dt;
+      var amp = calmo ? 0 : 0.045 * Math.exp(-vt.t * 5) * Math.sin(vt.t * 55);
+      vt.p.m.position.copy(vt.p.base); if (vt.p.trav) vt.p.m.position.y += amp; else vt.p.m.position.x += amp;
+      if (vt.t > 0.9) { vt.p.m.position.copy(vt.p.base); this.vibraTrave = null; }
+    }
+    if (this.voo && this.bolaFora) {
+      var vo = this.voo, bf = this.bolaFora; vo.t += dt;
+      bf.position.x += vo.vx * dt; bf.position.z += vo.vz * dt; bf.position.y += vo.vy * dt; vo.vy -= 9.8 * dt;
+      if (bf.position.y < this.raioBola) { bf.position.y = this.raioBola; vo.vy = vo.quicou ? 0 : -vo.vy * 0.45; vo.vx *= 0.6; vo.vz *= 0.6; vo.quicou = true; }
+      // passou da placa: cai na arquibancada e some no meio da torcida
+      if (vo.t > 2.6 || Math.abs(bf.position.x) > MW + 22 || Math.abs(bf.position.z) > MH + 22) { bf.visible = false; this.voo = null; }
+    }
     this.histBola.unshift([bx, raio + bz, by]); if (this.histBola.length > 14) this.histBola.pop();
     for (var r = 0; r < this.rastro.length; r++) {
       var h = this.histBola[(r + 1) * 2], m = this.rastro[r];

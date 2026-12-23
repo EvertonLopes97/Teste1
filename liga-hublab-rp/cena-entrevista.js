@@ -28,6 +28,7 @@
     var hc = d.contraste, lista = (d.patrocinios && d.patrocinios.length ? d.patrocinios : [{ placa: 'LIGA HUBLAB RP' }])
       .map(function (p) { return String(p.placa || p.nome || '').toUpperCase(); });
     lista.unshift('LIGA HUBLAB RP');
+    if (d.escudo) lista.splice(1, 0, '#ESCUDO'); // o escudo do clube entra no painel, alternando com a liga e os patrocinadores
     if (hc) { x.fillStyle = '#000'; x.fillRect(0, 0, W, H); }
     else {
       var fg = x.createLinearGradient(0, 0, W, H); fg.addColorStop(0, '#0b1226'); fg.addColorStop(0.55, '#121c3a'); fg.addColorStop(1, '#0a1022'); x.fillStyle = fg; x.fillRect(0, 0, W, H);
@@ -44,6 +45,7 @@
         var txt = lista[k % lista.length], cor = cores[k % cores.length]; k++;
         x.save(); x.translate(cx + cel / 2, cy + alt / 2);
         // a liga entra com o monograma HL (o símbolo das peças pequenas)
+        if (txt === '#ESCUDO') { var te = Math.min(cel, alt) * 0.62; x.globalAlpha = hc ? 1 : 0.95; try { x.drawImage(d.escudo, -te / 2, -te / 2, te, te); } catch (e) { /* sem escudo */ } x.restore(); continue; }
         if (txt === 'LIGA HUBLAB RP' && window.LigaSimbolo) { x.globalAlpha = hc ? 1 : 0.9; window.LigaSimbolo.hl(x, -cel * 0.16, -alt * 0.26, cel * 0.32, alt * 0.52, hc); x.restore(); continue; }
         var tam = Math.min(alt * 0.22, cel * 1.1 / Math.max(6, txt.length));
         x.font = '800 ' + tam + 'px system-ui, Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
@@ -115,6 +117,10 @@
     // cabeça de perfil
     x.fillStyle = '#e0ac69'; x.beginPath(); x.arc(bx, H * 0.47, H * 0.12, 0, Math.PI * 2); x.fill();
     x.fillStyle = '#3b2412'; x.beginPath(); x.arc(bx - H * 0.02, H * 0.42, H * 0.12, Math.PI * 1.05, Math.PI * 1.95); x.fill();
+    if (d.reporterGenero === 'fem') { // cabelo comprido caindo atrás do ombro
+      x.beginPath(); x.moveTo(bx - H * 0.12, H * 0.42); x.quadraticCurveTo(bx - H * 0.17, H * 0.55, bx - H * 0.1, H * 0.66);
+      x.lineTo(bx - H * 0.01, H * 0.62); x.quadraticCurveTo(bx - H * 0.06, H * 0.5, bx - H * 0.02, H * 0.4); x.closePath(); x.fill();
+    }
     if (falando) { x.fillStyle = 'rgba(60,10,10,.85)'; x.beginPath(); x.ellipse(bx + H * 0.09, H * 0.52, H * 0.015, (Math.sin(t * 15) * 0.5 + 0.5) * H * 0.014 + H * 0.004, 0, 0, Math.PI * 2); x.fill(); }
     // braço estendido e a mão segurando o microfone
     var mx = W * 0.405, my = H * 0.53 + Math.sin(t * 1.5) * 3, ang = -0.42; // cabeça do microfone, inclinada pra boca do jogador

@@ -245,7 +245,9 @@
     est.pecas = clone(e.pecas || {}); est.cantos = clone(e.cantos || {});
     return { nome: c.nome, sigla: c.sigla, cidade: c.cidade, estado: c.estado, cores: c.cores, uniforme: c.uniforme, insta: c.insta,
              formacao: c.formacao, jogadores: jogs, titulares: c.titulares.slice(), slotsFixos: !!c.slotsFixos, estadio: est,
-             mentalidade: c.tatica.mentalidade, pressao: c.tatica.pressao, estiloPasse: c.tatica.estiloPasse, linha: c.tatica.linha, finalizacao: c.tatica.finalizacao || 'normal' };
+             mentalidade: c.tatica.mentalidade, pressao: c.tatica.pressao, estiloPasse: c.tatica.estiloPasse, linha: c.tatica.linha, finalizacao: c.tatica.finalizacao || 'normal',
+             // time com dono: o computador só troca em emergência (sem perna, ou pendurado e fazendo falta), a não ser que o dono deixe com ele
+             subsAutomaticas: c.dono && !c.trocaAutomatica ? 'emergencia' : true };
   }
   // foto do time pro jogo: só o que mexe no resultado (o boneco, a foto e as estatísticas voltam do elenco na hora de ver)
   var CAMPOS_FOTO = ['id', 'nome', 'pos', 'numero', 'idade', 'criado', 'atributos', 'posicoes', 'estilo', 'habilidades', 'com'];
@@ -274,7 +276,7 @@
       return o;
     }
     return { casa: timeParaPartida(liga, jogo.casa, jogo), fora: timeParaPartida(liga, jogo.fora, jogo), semente: jogo.semente,
-             jogadoresPorTime: cfg.jogadoresPorTime, duracaoSeg: cfg.duracaoSeg, comandos: jogo.comandos || [] };
+             jogadoresPorTime: cfg.jogadoresPorTime, duracaoSeg: cfg.duracaoSeg, comandos: jogo.comandos || [], regras: Sim.REGRAS || 0 };
   }
   // no horário do apito, guarda os dois times do jeito que estão (o servidor chama a cada pouco)
   function congelarJogo(liga, jogo, agoraMs) {
@@ -604,6 +606,7 @@
     if (p.cores) { if (cor.test(p.cores.primaria || '')) c.cores.primaria = p.cores.primaria; if (cor.test(p.cores.secundaria || '')) c.cores.secundaria = p.cores.secundaria; }
     if (p.uniforme) ['modelo', 'calcao', 'meiao', 'goleiro'].forEach(function (k) { if (p.uniforme[k]) c.uniforme[k] = String(p.uniforme[k]).slice(0, 12); });
     if (p.insta !== undefined) { var h = handleInsta(p.insta); if (h === null) return erro('@ do Instagram inválido.'); c.insta = h; }
+    if (p.trocaAutomatica !== undefined) c.trocaAutomatica = p.trocaAutomatica === true;
     return { ok: true };
   }
   // trocar a sigla do time (ex.: TRB vira DET). A sigla é a chave do time em toda a liga (jogos, propostas, reservas...),
@@ -2083,7 +2086,8 @@
     var texto = String(p.texto || '').replace(/[<>]/g, '').replace(/[ \t]+/g, ' ').trim().slice(0, 600);
     var audio = String(p.audio || ''); if (audio && !REF_AUDIO.test(audio)) return erro('Áudio inválido.');
     if (!texto && !audio) return erro('Escreva a resposta ou grave o áudio.');
-    q.resposta = { texto: texto, audio: audio };
+    var voz = p.voz === 'fem' || p.voz === 'masc' ? p.voz : '';
+    q.resposta = { texto: texto, audio: audio }; if (voz) q.resposta.voz = voz;
     return { ok: true, coletiva: col };
   }
   function publicarColetiva(liga, sigla, id) {

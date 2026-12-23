@@ -215,6 +215,16 @@
   tr.meu td:first-child { box-shadow: inset 4px 0 0 var(--ok); }
   td.pts { font-weight: 900; font-size: 1.12em; color: var(--destaque); }
   .forma { display: inline-flex; gap: .2rem; }
+  .resumo-tabela { margin: 0 0 .6rem; font-weight: 600; }
+  table.classificacao td.pts { font-size: 1.15em; font-weight: 800; }
+  table.classificacao tbody tr:hover td, table.classificacao tbody tr:hover th { background: rgba(255,255,255,.06); }
+  table.classificacao th.time-col { position: sticky; left: 0; background: var(--painel); z-index: 1; }
+  .aprov { display: inline-flex; align-items: center; gap: .35rem; justify-content: flex-end; }
+  .aprov-barra { display: inline-block; width: 2.6rem; height: .4rem; border-radius: .2rem; background: var(--painel2); overflow: hidden; }
+  .aprov-barra span { display: block; height: 100%; background: var(--destaque); }
+  .prox { display: inline-flex; align-items: center; gap: .3rem; font-size: .85em; color: var(--texto2); white-space: nowrap; }
+  .prox canvas { width: 22px; height: 22px; }
+  body.alto-contraste .aprov-barra span { background: #fff; }
   .forma span[class^="f-"] { width: 1.35rem; height: 1.35rem; border-radius: .3rem; display: inline-flex; align-items: center; justify-content: center; font-size: .72em; font-weight: 800; color: #000; }
   .forma .f-V { background: var(--ok); } .forma .f-E { background: #94a3b8; } .forma .f-D { background: #f87171; }
   body.alto-contraste .forma span[class^="f-"] { background: #fff; color: #000; }
@@ -274,6 +284,7 @@
   .cartao, .hero { min-width: 0; overflow-wrap: anywhere; }
   @media (max-width: 700px) {
     .opc { display: none; }
+    .prox-col span[aria-hidden] { display: none; } .prox-col .prox canvas { width: 20px; height: 20px; }
     table.classificacao td, table.classificacao th { padding: .35rem .3rem; }
     .linha-jogo { grid-template-columns: minmax(0, 1fr) 4.6rem minmax(0, 1fr); }
     .linha-jogo .rod { display: none; }

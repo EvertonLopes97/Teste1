@@ -133,5 +133,62 @@
     });
   }
 
-  return { calcular: calcular, desenhar: desenhar, corNota: corNota };
+  // ===== onde o jogo está acontecendo (pelos quadros do próprio jogo: é igual pra todo mundo e não mexe no resultado) =====
+  // pra cada time: quanto tempo com a bola no ataque, quanto tempo sufocado na defesa e por onde o adversário chega
+  function mapa(frames, info, ateTick, janelaMin) {
+    if (!frames || !frames.length || !info || !info.campo) return null;
+    var n = info.n, MW = info.campo.w / 2, MH = info.campo.h / 2, ini = ateTick - (janelaMin || 15) * (info.minutoTicks || 60);
+    var S = (typeof window !== 'undefined' && window.LigaSim) || null;
+    var r = [0, 1].map(function () { return { comBola: 0, noAtaque: 0, sufoco: 0, viaLado: 0, viaMeio: 0 }; }), tot = 0, ultimo = -1;
+    for (var k = 0; k < frames.length; k++) {
+      var f = frames[k]; if (f[0] > ateTick) break; if (f[0] < ini || f[0] % 5) continue;
+      var dono = f[4], t = dono >= 0 ? (dono < n ? 0 : 1) : (dono <= -2 ? (-(dono + 2) < n ? 0 : 1) : ultimo);
+      if (t < 0) continue; ultimo = t; tot++;
+      var ex = S && S.lerExtras ? S.lerExtras(f, n) : null, seg = ex ? ex.periodo >= 1 : f[0] >= (info.totalTicks || 0) / 2;
+      var dir = (t === 0 ? 1 : -1) * (seg ? -1 : 1), xr = f[1] * dir, lado = Math.abs(f[2]) > MH / 3;
+      r[t].comBola++;
+      if (xr > MW / 3) { r[t].noAtaque++; r[1 - t].sufoco++; if (lado) r[1 - t].viaLado++; else r[1 - t].viaMeio++; }
+    }
+    if (tot < 20) return null;
+    return { janela: janelaMin || 15, times: r.map(function (x) {
+      return { posse: Math.round(x.comBola / tot * 100), ataque: Math.round(x.noAtaque / tot * 100), sufoco: Math.round(x.sufoco / tot * 100),
+               por: x.viaLado + x.viaMeio < 8 ? '' : (x.viaLado > x.viaMeio * 1.3 ? 'lados' : (x.viaMeio > x.viaLado * 1.3 ? 'meio' : 'todo lado')) };
+    }) };
+  }
+  // uma dica de treinador pra cada time, com o comando que dá pra mandar na hora
+  function dica(m, t, placar, st) {
+    var x = m.times[t], dif = placar[t] - placar[1 - t];
+    if (x.sufoco >= 30 && x.por === 'lados') return { texto: 'Está tomando muita pressão pelos lados. Recuar a linha de defesa fecha o espaço nas costas dos laterais.', cmd: { linha: 'recuada' }, botao: 'Recuar a linha' };
+    if (x.sufoco >= 30) return { texto: 'Está tomando muita pressão pelo meio. Ficar mais defensivo põe mais gente na frente da área.', cmd: { mentalidade: 'defensivo' }, botao: 'Ficar defensivo' };
+    if (dif < 0 && x.ataque < 15) return { texto: 'Perdendo e quase não chega no ataque. Ficar ofensivo sobe o time pra pressionar.', cmd: { mentalidade: 'ofensivo' }, botao: 'Ficar ofensivo' };
+    if (dif < 0 && st && st.chutes < 3 && x.ataque >= 15) return { texto: 'Chega no ataque mas quase não chuta. Mandar finalizar de longe aproveita as chegadas.', cmd: { finalizacao: 'de_longe' }, botao: 'Chutar de longe' };
+    if (dif < 0) return { texto: 'Perdendo. Marcar mais alto rouba a bola mais perto do gol deles.', cmd: { pressao: 'alta' }, botao: 'Marcar alto' };
+    if (dif > 0 && x.posse < 40) return { texto: 'Ganhando, mas sem a bola. Passe curto ajuda a segurar a posse e gastar o tempo.', cmd: { estiloPasse: 'curto' }, botao: 'Passe curto' };
+    if (dif > 0) return { texto: 'Ganhando e com o jogo controlado. Dá pra manter como está.', cmd: null };
+    return { texto: x.ataque >= 25 ? 'Jogo empatado e o time está chegando bem. Mantém a pressão.' : 'Jogo empatado e travado. Ficar ofensivo pode abrir o placar, mas deixa espaço atrás.', cmd: x.ataque >= 25 ? null : { mentalidade: 'ofensivo' }, botao: 'Ficar ofensivo' };
+  }
+  function desenharMapa(el, m, info, placar, stats, podeMexer, aoMandar) {
+    var d = document; while (el.firstChild) el.removeChild(el.firstChild);
+    if (!m) { var p0 = d.createElement('p'); p0.className = 'ajuda'; p0.textContent = 'O mapa do jogo aparece depois dos primeiros minutos.'; el.appendChild(p0); return; }
+    var h = d.createElement('h3'); h.textContent = 'Como está o jogo (últimos ' + m.janela + ' minutos)'; el.appendChild(h);
+    [0, 1].forEach(function (t) {
+      var x = m.times[t], T = info.times[t], bloco = d.createElement('div'); bloco.className = 'mapa-time';
+      var nome = d.createElement('h4'); nome.textContent = T.nome; bloco.appendChild(nome);
+      [['Com a bola', x.posse], ['Bola no ataque', x.ataque], ['Pressão sofrida na defesa', x.sufoco]].forEach(function (l) {
+        var lab = d.createElement('label'), mt = d.createElement('meter');
+        mt.min = 0; mt.max = 100; mt.value = l[1]; if (l[0].indexOf('Pressão') === 0) { mt.low = 20; mt.high = 30; mt.optimum = 0; }
+        lab.appendChild(d.createTextNode(l[0] + ': ' + l[1] + '% ')); lab.appendChild(mt); bloco.appendChild(lab);
+      });
+      if (x.por) { var pp = d.createElement('p'); pp.textContent = 'O adversário chega mais ' + (x.por === 'lados' ? 'pelos lados' : x.por === 'meio' ? 'pelo meio' : 'por todo lado') + '.'; bloco.appendChild(pp); }
+      var dc = dica(m, t, placar, stats && stats[t]), pd = d.createElement('p'); pd.className = 'dica-treinador';
+      pd.textContent = 'Dica: ' + dc.texto; bloco.appendChild(pd);
+      if (dc.cmd && podeMexer[t]) {
+        var b = d.createElement('button'); b.type = 'button'; b.textContent = dc.botao;
+        b.addEventListener('click', function () { aoMandar(t, dc.cmd); }); bloco.appendChild(b);
+      }
+      el.appendChild(bloco);
+    });
+  }
+
+  return { calcular: calcular, desenhar: desenhar, corNota: corNota, mapa: mapa, dica: dica, desenharMapa: desenharMapa };
 });

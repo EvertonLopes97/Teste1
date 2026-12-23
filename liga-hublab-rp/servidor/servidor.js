@@ -519,6 +519,39 @@ function ligaAudioGet(res, nome) {
     res.end(buf);
   });
 }
+// voz de IA da liga (Kokoro, servidor/voz, só pra dentro da máquina em 127.0.0.1:8790): o repórter e as respostas da coletiva.
+// Cada fala vira um arquivo (mesmo texto e mesma voz = o mesmo arquivo), então nada é gerado duas vezes.
+// Sem a voz ligada responde 503 e a tela usa a voz do navegador.
+const PASTA_VOZ = path.join(CFG.pastaDados, 'voz');
+const PORTA_VOZ = Number(process.env.VOZ_PORTA || 8790);
+function ligaVoz(req, res, ip, url) {
+  const texto = String(url.searchParams.get('t') || '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 600);
+  const voz = url.searchParams.get('v') === 'fem' ? 'fem' : 'masc';
+  if (!texto) return responder(res, 400, { erro: 'sem texto' });
+  const nome = crypto.createHash('sha256').update(voz + '|' + texto).digest('hex').slice(0, 32) + '.ogg', arq = path.join(PASTA_VOZ, nome);
+  const mandar = buf => { res.writeHead(200, { 'Content-Type': 'audio/ogg', 'Content-Length': buf.length, 'Cache-Control': 'public, max-age=604800', 'X-Content-Type-Options': 'nosniff' }); res.end(buf); };
+  fs.readFile(arq, (err, buf) => {
+    if (!err) return mandar(buf);
+    if (!podeIP(ip, 30, 60000)) return responder(res, 429, { erro: 'muitos pedidos, espera um pouquinho' });
+    const corpo = JSON.stringify({ texto, voz });
+    let feito = false; const falha = () => { if (!feito) { feito = true; responder(res, 503, { erro: 'voz indisponível' }); } };
+    const pedido = http.request({ host: '127.0.0.1', port: PORTA_VOZ, path: '/falar', method: 'POST', timeout: 25000,
+      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(corpo) } }, r => {
+      if (r.statusCode !== 200) { r.resume(); return falha(); }
+      const partes = []; let tam = 0;
+      r.on('data', c => { tam += c.length; if (tam < 4 * 1024 * 1024) partes.push(c); });
+      r.on('end', () => {
+        if (feito) return; feito = true;
+        const b = Buffer.concat(partes);
+        fs.mkdir(PASTA_VOZ, { recursive: true }, () => fs.writeFile(arq, b, () => {}));
+        mandar(b);
+      });
+    });
+    pedido.on('timeout', () => { pedido.destroy(); falha(); });
+    pedido.on('error', falha);
+    pedido.end(corpo);
+  });
+}
 // imagens do time que o dono sobe (escudo, patrocínio, uniforme, bandeira, camisa da torcida): dados-servidor/imagens, nome sorteado
 const PASTA_IMAGENS = path.join(CFG.pastaDados, 'imagens');
 const EXT_IMAGEM = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
@@ -628,6 +661,7 @@ const servidor = http.createServer((req, res) => {
   if (req.method === 'GET' && p.startsWith('/liga/imagem/')) return ligaImagemGet(res, p.slice('/liga/imagem/'.length));
   if (req.method === 'POST' && p === '/liga/audio') return ligaAudio(req, res, ip).catch(e => responder(res, 500, { erro: 'falhou' }));
   if (req.method === 'GET' && p.startsWith('/liga/audio/')) return ligaAudioGet(res, p.slice('/liga/audio/'.length));
+  if (req.method === 'GET' && p === '/liga/voz') return ligaVoz(req, res, ip, url);
   if (req.method === 'GET' && (p === '/historico' || p === '/historico/')) return historico(res, '');
   if (req.method === 'GET' && p.startsWith('/historico/')) return historico(res, p.slice('/historico/'.length));
   if (req.method === 'POST' && p === '/comando') return comando(req, res, ip).catch(e => responder(res, 500, { erro: 'falhou' }, CORS));

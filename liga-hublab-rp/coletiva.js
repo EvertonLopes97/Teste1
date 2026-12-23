@@ -16,6 +16,8 @@
   function ordinal(n) { return n + 'º'; }
 
   var REPORTERES = ['Bia Fontes', 'Caio Rangel', 'Duda Prates', 'Léo Marçal', 'Rita Gouveia', 'Téo Valadares'];
+  var GENERO_REPORTER = { 'Bia Fontes': 'fem', 'Caio Rangel': 'masc', 'Duda Prates': 'fem', 'Léo Marçal': 'masc', 'Rita Gouveia': 'fem', 'Téo Valadares': 'masc' };
+  function generoReporter(nome) { return GENERO_REPORTER[nome] || 'masc'; }
 
   // cada tema tem perguntas pra situações diferentes; "quando" diz se a pergunta faz sentido com esses dados
   var TEMAS = {
@@ -94,6 +96,6 @@
   var NOMES_TIPO = { resultado: 'Resultado', mercado: 'Mercado', lesao: 'Departamento médico', base: 'Base', coletiva: 'Coletiva', geral: 'Liga' };
 
   var DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
-  return { perguntas: perguntas, reporter: reporter, manchete: manchete, tipoNoticia: tipoNoticia, NOMES_TIPO: NOMES_TIPO,
+  return { perguntas: perguntas, reporter: reporter, generoReporter: generoReporter, manchete: manchete, tipoNoticia: tipoNoticia, NOMES_TIPO: NOMES_TIPO,
            NOMES_TEMA: NOMES_TEMA, TEMAS: ORDEM_TEMAS, DIAS: DIAS, ordinal: ordinal, hash: hash };
 });

@@ -235,7 +235,8 @@
       insta: td.insta ? String(td.insta).replace(/[^A-Za-z0-9._]/g, '').slice(0, 30) : '',
       // quem bate falta, pênalti e quem é o capitão (escolhido no painel do time)
       funcoes: { faltas: String((td.funcoes && td.funcoes.faltas) || ''), penaltis: String((td.funcoes && td.funcoes.penaltis) || ''), capitao: String((td.funcoes && td.funcoes.capitao) || '') },
-      subsAutomaticas: td.subsAutomaticas !== false
+      // time com dono: 'emergencia' (o computador só troca quem não aguenta mais ou está pendurado e fazendo falta)
+      subsAutomaticas: td.subsAutomaticas === 'emergencia' ? 'emergencia' : td.subsAutomaticas !== false
     };
   }
 
@@ -261,6 +262,9 @@
     var ritmoChute = clamp(Math.pow(760 / duracaoSeg, 0.5), 0.3, 1.1);
     var ritmoGol = clamp(Math.pow(760 / duracaoSeg, 1.05), 0.12, 1);
     var guardarFrames = op.guardarFrames !== false;
+    // regras 2 (jogos novos): goleiro não leva a bola pra dentro do próprio gol e quem cabeceou por último leva o gol.
+    // Jogo salvo sem esse número continua igualzinho (a reprise bate com o placar que já foi pra tabela).
+    var R2 = (op.regras | 0) >= 2;
     var times = [prepararTime(op.casa, 0, n), prepararTime(op.fora, 1, n)];
     // "cada jogo é um jogo": o time melhor leva vantagem de verdade, mas todo time tem o seu dia bom ou ruim.
     // A forma do dia sai da semente (sorteio separado, então o resto do jogo não muda) e mexe em todos os atributos do time.
@@ -286,7 +290,7 @@
       placar: [0, 0], segundoTempo: false, fim: false, saidaInicial: rng() < 0.5 ? 0 : 1,
       troca: null, trocasPendentes: [],
       inicio2: 0, acrescimo: 0, fimTempo: 0, paradas: 0, esperaApito: 0,
-      amarelos: {}, cartaoMostrado: 0, cartaoT: 0, bandeira: [0, 0], bandeiraT: [0, 0],
+      amarelos: {}, faltasJog: {}, cartaoMostrado: 0, cartaoT: 0, bandeira: [0, 0], bandeiraT: [0, 0],
       lateralIdx: -1, lateralT: 0, ultimoCartao: -1, cabeceioIdx: -1, cabeceioT: 0, cabeceioCd: 0, semImpedimento: false, subsIA: [0, 0]
     };
     // trio de arbitragem: o juiz corre na diagonal; cada bandeirinha cuida de meio campo, numa lateral, na linha do penúltimo defensor
@@ -1063,7 +1067,7 @@
     }
     function cometerFalta(o, i, c) {
       c.drib = null;
-      stats[o.t].faltas++;
+      stats[o.t].faltas++; st.faltasJog[J(o).id] = (st.faltasJog[J(o).id] || 0) + 1;
       var naArea = naPropriaArea(o, c.x, c.y), d = dirTime(c.t), idxC = st.dono;
       // lei da vantagem: falta no campo de ataque com o time ainda com a bola, o juiz manda seguir (e o cartão vem igual)
       if (!naArea && c.x * d > -MW * 0.1 && rng() < 0.22) {
@@ -1132,6 +1136,10 @@
         var p = jog[st.dono];
         bola.x = p.x + p.fx * 0.7; bola.y = p.y + p.fy * 0.7; bola.z = 0;
         bola.vx = p.vx; bola.vy = p.vy; bola.vz = 0;
+        if (R2 && sinal(bola.x) === -dirTime(p.t) && Math.abs(bola.x) > MW - 0.35) { // quem defende esse gol não carrega a bola pra dentro dele
+          bola.x = sinal(bola.x) * (MW - 0.35);
+          if (Math.abs(p.x) > MW - 0.6) p.x = sinal(p.x) * (MW - 0.6);
+        }
         if (p.drib && p.drib.t0) formaDaFinta(p);
         return;
       }
@@ -1200,6 +1208,7 @@
           if (salto <= 1.25 || rng() < clamp(0.75 - (salto - 1.25) * 0.18 + (J(G).atr.goleiro - 70) / 100, 0.25, 0.9)) {
             dados.noCanto = caido; evento('defesa', dados);
             st.dono = gk; st.ultimoToque = 1 - atk.t; G.dec = caido ? 1.8 : 1.2; G.cd = 0;
+            if (R2) { if (Math.abs(G.x) > MW - 0.6) G.x = sinal(G.x) * (MW - 0.6); bola.x = sinal(bola.x) * Math.min(Math.abs(bola.x), MW - 0.35); } // segurou em cima da linha, do lado de fora do gol
             return true;
           }
           dados.rebote = true; evento('defesa', dados);
@@ -1247,6 +1256,7 @@
         var defensor = dirTime(0) === -lado ? 0 : 1;
         if (Math.abs(bola.y) < GW / 2 && bola.z < C.alturaGol) {
           var autor = st.dono >= 0 ? st.dono : (st.passe ? st.passe.de : -1);
+          if (R2 && st.dono < 0 && st.cabeceioT > 0 && st.cabeceioIdx >= 0) autor = st.cabeceioIdx; // a cabeçada no caminho é de quem cabeceou
           if (autor < 0) {
             var md = 1e9;
             for (var i = 0; i < jog.length; i++) { var dd = dist(jog[i].x, jog[i].y, bola.x, bola.y); if (dd < md) { md = dd; autor = i; } }
@@ -1573,10 +1583,17 @@
       for (var tm = 0; tm < 2; tm++) {
         var T = times[tm]; if (!T.subsAutomaticas || st.subsIA[tm] >= 3) continue;
         if (T.subs + st.trocasPendentes.filter(function (x) { return x.tm === tm; }).length >= 5) continue;
-        var pior = null;
-        for (var k = 1; k < n; k++) { var q = jog[tm * n + k]; if (q.expulso || st.trocasPendentes.some(function (x) { return x.tm === tm && x.sai === k; })) continue; if (!pior || q.folego < pior.folego) pior = q; }
+        var pior = null, emerg = T.subsAutomaticas === 'emergencia';
+        for (var k = 1; k < n; k++) {
+          var q = jog[tm * n + k]; if (q.expulso || st.trocasPendentes.some(function (x) { return x.tm === tm && x.sai === k; })) continue;
+          if (emerg) { // só quem está sem perna, ou pendurado no amarelo e cometendo falta atrás de falta; o jogador de gente só sem perna nenhuma
+            var jq = T.escalacao[k], pend = st.amarelos[jq.id] && (st.faltasJog[jq.id] || 0) >= 3;
+            if (!(q.folego < (jq.criado ? 12 : 25) || (pend && !jq.criado))) continue;
+          }
+          if (!pior || q.folego < pior.folego) pior = q;
+        }
         var janela = Math.floor((mins - 58) / 9);                                   // 58-66, 67-75, 76-84: uma troca por janela
-        if (!pior || st.subsIA[tm] > janela || pior.folego > 80) continue;
+        if (!pior || (!emerg && (st.subsIA[tm] > janela || pior.folego > 80))) continue;
         var rs = reservaPara(pior); if (!rs) continue;
         st.trocasPendentes.push({ tm: tm, sai: pior.s, entraId: rs.id, desde: st.tick }); st.subsIA[tm]++;
       }
@@ -1784,7 +1801,7 @@
   function textoRelogio(seg) { seg = Math.max(0, Math.floor(seg)); var mm = Math.floor(seg / 60), ss = seg % 60; return (mm < 10 ? '0' : '') + mm + ':' + (ss < 10 ? '0' : '') + ss; }
 
   return {
-    VERSAO: VERSAO, DT: DT, CAMPOS: CAMPOS, FORMACOES: FORMACOES, POSICOES: POSICOES, NOME_POSICAO: NOME_POSICAO,
+    VERSAO: VERSAO, REGRAS: 2, DT: DT, CAMPOS: CAMPOS, FORMACOES: FORMACOES, POSICOES: POSICOES, NOME_POSICAO: NOME_POSICAO,
     MENTALIDADES: MENTALIDADES, TATICAS: TATICAS, FORMACOES: FORMACOES, overall: overall, ovrNaPosicao: ovrNaPosicao, fatorPosicao: fatorPosicao, encaixe: encaixe, FATOR_POS: FATOR_POS, COMPAT: COMPAT, mulberry32: mulberry32, hashTexto: hashTexto, atributosPadrao: atributosPadrao,
     normalizarPos: normalizarPos, normalizarJogador: normalizarJogador, criarPartida: criarPartida, simularCompleta: simularCompleta,
     EXTRAS: EXTRAS, lerExtras: lerExtras, textoRelogio: textoRelogio

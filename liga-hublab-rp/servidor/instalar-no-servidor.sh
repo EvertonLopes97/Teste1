@@ -200,5 +200,8 @@ case "$FORA" in
   *) aviso "Por fora ainda não respondeu (veio: ${FORA:-nada}). Mande esta tela pro Claude.";;
 esac
 
+# 6. voz de IA da coletiva (Kokoro). Se não der, a liga segue igual, com a voz do navegador.
+bash "$DIR/servidor/instalar-voz.sh" || aviso "A voz de IA não instalou agora. A liga segue normal."
+
 echo
 echo "Comandos úteis:  pm2 logs liga-hublab   |   pm2 restart liga-hublab   |   node servidor/contas.js nova \"Nome\""

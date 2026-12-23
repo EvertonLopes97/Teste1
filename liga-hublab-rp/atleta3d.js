@@ -864,7 +864,7 @@
     if (J.especial) {
       J.especial.fim -= dt;
       if (J.especial.fim <= 0) {
-        J.especial.a.fadeOut(0.25);
+        J.especial.a.fadeOut(0.32);
         var depois = J.especial.depois; J.especial = null;
         if (depois) this.tocarUmaVez(J, depois);
       } else outra = J.especial.peso === undefined ? 0.1 : J.especial.peso;

@@ -92,7 +92,7 @@
     var tm = d.time || {};
     var time = { nome: tm.nome || '', sigla: tm.sigla || '', cores: tm.cores || { primaria: '#1d4ed8', secundaria: '#ffffff' }, uniforme: tm.uniforme || {}, escalacao: [jog] };
     var repJ = { id: 'reporter-' + (d.reporter || ''), nome: d.reporter || 'Repórter', pos: 'MEI', numero: '' };
-    if (VV) repJ.visual = VV.normalizarVisual({}, repJ.id, 'MEI');
+    if (VV) repJ.visual = VV.normalizarVisual(d.reporterGenero === 'fem' ? { cabelo: 'longo', barba: 'nenhuma', altura: 166 } : { barba: 'nenhuma' }, repJ.id, 'MEI');
     var repT = { nome: 'TV', sigla: '', cores: { primaria: '#1e293b', secundaria: '#1e293b' }, uniforme: {}, escalacao: [repJ] };
     if (!v.geo) v.jogadores(new T.Group(), { n: 0, times: [time, repT] }); // só cria as peças (acessórios)
     v.info = { n: 1, times: [time, repT] };

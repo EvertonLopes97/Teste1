@@ -463,3 +463,14 @@ No servidor: `pm2 logs liga-hublab` mostra o que está acontecendo, `pm2 restart
 - **Sua voz no vídeo**: as falas gravadas (gravar-narracao.html ou GERAR-NARRACAO.bat) entram no arquivo quando a liga é aberta por http (no site, ou num servidor local). Aberta direto do arquivo (duplo clique), o navegador não deixa misturar a voz na gravação; aí ela só toca na caixa de som.
 - **Pedidos dos seguidores** (Gestão da liga, só na liga oficial): cole os comentários do post ou as mensagens do Direct. Ele acha cada @, a posição, o número e o nome (se a pessoa falou), já marca quem pediu com clareza, pula quem já tem jogador e cria os marcados de uma vez (uns 20 por minuto). Pra cada um sai o link e a mensagem pronta pro Direct. Marcar é você confirmar que a pessoa topou entrar com aquele nome.
 - **Postar e agendar**: o vídeo e as artes baixam no aparelho; agende no Muse ou no agendador do próprio Instagram. Ler comentários e postar sozinho precisa ligar o Instagram profissional num app da Meta, e isso só com o seu ok.
+
+## Atualização grande de 23/12
+
+- **Coletiva:** a voz do repórter segue o gênero do repórter (a Bia Fontes fala com voz de mulher), um pouco mais rápida e com a voz mais natural do navegador. Você escolhe a voz que lê as suas respostas escritas. Sem foto do treinador, entra a foto ou o rosto do seu jogador. O painel atrás tem o escudo do clube e o patrocínio da camisa.
+- **Voz de IA no servidor (Kokoro):** grátis, roda 24 horas no servidor da liga, sem o seu PC ligado. Instala sozinha quando você roda o ENVIAR-LIGA-PRO-SERVIDOR. Ligada, a coletiva fala com ela (e ela entra no clipe baixado). Se não instalar, tudo segue com a voz do navegador.
+- **Substituição:** o boneco de quem entra aparece em campo no lugar do que saiu.
+- **Troca automática:** time com dono só troca sozinho em emergência (sem perna ou pendurado no amarelo e fazendo falta). O jogador de gente só sai sem perna nenhuma. Pra deixar o computador trocar como antes, é a opção trocaAutomatica do clube.
+- **Ao vivo (aba Tática):** mapa dos últimos 15 minutos (bola com cada time, bola no ataque, pressão sofrida, por onde o adversário chega) e uma dica com botão que manda a mudança na hora.
+- **Gol contra:** o goleiro não leva mais a bola pra dentro do próprio gol, e a cabeçada no caminho é de quem cabeceou. Em 120 jogos de teste, gol contra do goleiro caiu de 55 pra 4. Vale pros jogos novos (regras 2); jogo já salvo continua igualzinho na reprise.
+- **3D:** falta mostrada na hora (quem sofreu cai, quem fez reclama), trave tremendo quando a bola bate, chute pra fora voando até a torcida e o gandula jogando outra, entradas de movimento mais macias, cabeceio sem encolher as pernas de uma vez.
+- **Tabela:** resumo do líder, aproveitamento com barrinha e o próximo adversário de cada time.

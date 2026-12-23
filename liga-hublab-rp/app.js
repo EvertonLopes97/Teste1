@@ -109,7 +109,11 @@
     escolher: function () {
       if (!window.speechSynthesis) return;
       var vs = speechSynthesis.getVoices();
-      Voz.voz = vs.filter(function (v) { return /^pt[-_]BR/i.test(v.lang); })[0] || vs.filter(function (v) { return /^pt/i.test(v.lang); })[0] || null;
+      var br = vs.filter(function (v) { return /^pt[-_]BR/i.test(v.lang); }), pt = br.length ? br : vs.filter(function (v) { return /^pt/i.test(v.lang); });
+      // a voz mais natural primeiro (Edge: "Natural"/"Online"; Chrome: Google); narrador masculino quando der pra saber
+      var nota = function (v) { var n = v.name || '', x = 0; if (/natural|neural|online/i.test(n)) x += 6; if (/google/i.test(n)) x += 3;
+        if (/ant[ôo]nio|daniel|donato|f[áa]bio|j[úu]lio|humberto|val[ée]rio|nicolau|\bmale\b/i.test(n)) x += 2; if (!v.localService) x += 1; return x; };
+      Voz.voz = pt.slice().sort(function (a, b) { return nota(b) - nota(a); })[0] || null;
     },
     falar: function (texto, prio, forcar, patro) {
       // patrocínio: fala mesmo com a narração desligada (opção "Ouvir os patrocinadores", ligada de fábrica) e entra na fila, sem ser engolido
@@ -503,7 +507,7 @@
     app.modo = 'local';
     app.opPartida = { casa: ts.casa, fora: ts.fora, semente: semente,
       jogadoresPorTime: parseInt(op.n || $('sel-formato').value, 10), duracaoSeg: parseInt(op.duracao || $('sel-duracao').value, 10),
-      comandos: op.comandos || [] };
+      comandos: op.comandos || [], regras: op.regras !== undefined ? (op.regras | 0) : 2 }; // jogo de liga traz as regras dele; jogo solto usa as novas
     app.partida = Sim.criarPartida(app.opPartida);
     app.info = app.partida.info();
     app.fA = app.fB = app.partida.frames[0];
@@ -579,7 +583,10 @@
     // substituição: o quarto árbitro levanta a placa com os números (e a TV mostra)
     if (ev.tipo === 'aviso_troca' && app.v3d && app.v3d.avisarTroca && !silencioso) app.v3d.avisarTroca(numerosDaTroca(ev));
     if (ev.tipo === 'substituicao' && app.v3d && app.v3d.trocaFeita && !silencioso) app.v3d.trocaFeita(ev);
-    if ((ev.tipo === 'trave' || ev.tipo === 'espalmada' || ev.tipo === 'penalti') && app.v3d && app.v3d.reagir && !silencioso) app.v3d.reagir();
+    if ((ev.tipo === 'espalmada' || ev.tipo === 'penalti') && app.v3d && app.v3d.reagir && !silencioso) app.v3d.reagir();
+    if (ev.tipo === 'trave' && app.v3d && !silencioso) { if (app.v3d.bateuNaTrave) app.v3d.bateuNaTrave(); else if (app.v3d.reagir) app.v3d.reagir(); }
+    if (ev.tipo === 'falta' && ev.outro && app.v3d && app.v3d.falta && !silencioso) app.v3d.falta(ev);
+    if (ev.tipo === 'chute_fora' && !ev.desvio && app.v3d && app.v3d.bolaPraFora && !silencioso) app.v3d.bolaPraFora();
     if (ev.tipo === 'drible' && app.v3d && app.v3d.finta && !silencioso) app.v3d.finta(ev.idx, ev.alvo, ev.tipoDrible);
     if (ev.tipo === 'intervalo' && app.trava && app.modo === 'local') { // ao vivo: o intervalo acaba no relógio de parede
       app.trava.t1 = ev.k;
@@ -596,6 +603,8 @@
     }
     if (ev.tipo === 'substituicao' || ev.tipo === 'mentalidade') {
       if (app.partida) app.info = app.partida.info();
+      // a tela 3D guarda a info de quando montou: passa a escalação nova pra ela trocar o boneco de quem entrou
+      if (app.v3d && app.v3d.info && app.info && app.v3d.info !== app.info) app.v3d.info.times = app.info.times;
       prepararArtes(app.info, function () { if (app.v3d) app.v3d.atualizarArtes(); });
       if (app.v3d) app.v3d.atualizarArtes();
       atualizarTreinador();
@@ -675,7 +684,7 @@
     }
     var op = G.opcoesPartida(liga, jogo), quando = G.horaLocal ? G.horaLocal(jogo.inicio || new Date().toISOString(), liga.config.fuso) : '';
     var trava = !livre && (est === 'antes' || est === 'aovivo') ? { ini: Date.parse(jogo.inicio), intervaloSeg: liga.config.intervaloTempoSeg | 0, t1: -1, quando: quando } : null;
-    novoJogo({ times: { casa: op.casa, fora: op.fora }, semente: op.semente, n: String(op.jogadoresPorTime), duracao: String(op.duracaoSeg),
+    novoJogo({ times: { casa: op.casa, fora: op.fora }, semente: op.semente, n: String(op.jogadoresPorTime), duracao: String(op.duracaoSeg), regras: op.regras | 0,
                comandos: op.comandos, intervalo: String(liga.config.intervaloTempoSeg | 0), trava: trava });
     app.ligaJogo = trava || (livre && !jogo.placar) ? id : null;
     app.carreira = livre ? { casa: jogo.casa, fora: jogo.fora } : null;
@@ -751,7 +760,7 @@
     var trava = (j.estado === 'antes' || j.estado === 'aovivo') && j.inicio ? { ini: Date.parse(j.inicio), intervaloSeg: cfg.intervaloTempoSeg | 0, t1: -1, quando: quando } : null;
     if (!primeira && trava && app.fimAnunciado) return; // já acabou aqui: não refaz
     var op = j.op;
-    novoJogo({ times: { casa: op.casa, fora: op.fora }, semente: op.semente, n: String(op.jogadoresPorTime), duracao: String(op.duracaoSeg),
+    novoJogo({ times: { casa: op.casa, fora: op.fora }, semente: op.semente, n: String(op.jogadoresPorTime), duracao: String(op.duracaoSeg), regras: op.regras | 0,
                comandos: op.comandos || [], intervalo: String(cfg.intervaloTempoSeg | 0), trava: trava });
     app.ligaJogo = null; app.carreira = null;
     if (!primeira && trava && comecouAntes) { app.comecou = true; app.rodando = rodavaAntes; atualizarBotaoPlay(); } // refaz sem apito de novo
@@ -769,7 +778,7 @@
     if (!G || !G.opcoesAmistosoLivre || !liga || !liga.clubes) { setStatus('status-vivo', 'Não achei a liga neste aparelho. Abra o painel da liga primeiro.', 'erro'); return false; }
     var op = G.opcoesAmistosoLivre(liga, sig[0], sig[1], novaSemente());
     if (!op) { setStatus('status-vivo', 'Esses times não estão na liga.', 'erro'); return false; }
-    novoJogo({ times: { casa: op.casa, fora: op.fora }, semente: op.semente, n: String(op.jogadoresPorTime), duracao: String(op.duracaoSeg),
+    novoJogo({ times: { casa: op.casa, fora: op.fora }, semente: op.semente, n: String(op.jogadoresPorTime), duracao: String(op.duracaoSeg), regras: op.regras | 0,
                intervalo: String(liga.config.intervaloTempoSeg | 0), trava: null });
     app.ligaJogo = null; app.carreira = null;
     setStatus('status-vivo', 'Amistoso fora da tabela: ' + op.casa.nome + ' x ' + op.fora.nome + '. Não vale ponto nem ranking, e não cansa ninguém. Pode acelerar.', 'ok');
@@ -956,7 +965,17 @@
     if (!window.LigaPainel || !app.info || !$('notas')) return;
     var posse = null;
     try { if (app.modo === 'local' && app.partida) posse = app.partida.estado().posse; } catch (e) { posse = null; }
-    try { window.LigaPainel.desenhar($('notas'), window.LigaPainel.calcular(app.eventosTodos, app.info), app.info, posse); } catch (e) { /* painel é extra */ }
+    var calc = null;
+    try { calc = window.LigaPainel.calcular(app.eventosTodos, app.info); window.LigaPainel.desenhar($('notas'), calc, app.info, posse); } catch (e) { /* painel é extra */ }
+    // mapa do jogo e dica de treinador (aba Tática): só pelos quadros já mostrados, então ninguém vê o futuro
+    try {
+      var el = $('mapa-jogo');
+      if (el && window.LigaPainel.mapa && app.partida && app.partida.frames && app.modo === 'local') {
+        var mp = window.LigaPainel.mapa(app.partida.frames, app.info, tickAtual(), 15);
+        var pode = app.oficial ? (app.oficial.meus || [false, false]) : [true, true];
+        window.LigaPainel.desenharMapa(el, mp, app.info, app.placar, calc && calc.stats, pode, function (t, cmd) { enviarComando(Object.assign({ time: t }, cmd)); });
+      }
+    } catch (e) { /* o mapa é extra */ }
   }
   function placarTexto() {
     var T = app.info.times;
@@ -1343,7 +1362,7 @@
     var t = form.t, f = $('sel-formacao').value;
     if (f !== 'personalizada' && Sim.FORMACOES[f]) enviarComando({ time: t, formacao: f });
     else enviarComando({ time: t, posicoes: form.pos.map(function (p) { return [Math.round(p[0] * 1000) / 1000, Math.round(p[1] * 1000) / 1000]; }) });
-    setTimeout(function () { if (app.partida) app.info = app.partida.info(); atualizarTreinador(); }, 300);
+    setTimeout(function () { if (app.partida) app.info = app.partida.info(); if (app.v3d && app.v3d.info && app.info && app.v3d.info !== app.info) app.v3d.info.times = app.info.times; atualizarTreinador(); }, 300);
   }
 
   function alternarTelaCheia() {
@@ -2028,7 +2047,7 @@
       .catch(function (e) { setStatus('status-vivo', 'Não consegui abrir a partida gravada (' + e.message + ').', 'erro'); }));
     Promise.all(esperas).then(function () {
       if (partidaJson && partidaJson.casa && partidaJson.fora) {
-        novoJogo({ times: { casa: partidaJson.casa, fora: partidaJson.fora }, semente: partidaJson.semente, n: String(partidaJson.jogadoresPorTime || 11),
+        novoJogo({ times: { casa: partidaJson.casa, fora: partidaJson.fora }, semente: partidaJson.semente, n: String(partidaJson.jogadoresPorTime || 11), regras: partidaJson.regras | 0,
                    duracao: String(partidaJson.duracaoSeg || 1200), intervalo: String(partidaJson.intervaloTempoSeg === undefined ? 300 : partidaJson.intervaloTempoSeg), comandos: partidaJson.comandos || [] });
         setStatus('status-vivo', 'Partida gravada carregada: é o mesmo jogo, lance por lance.', 'ok');
       } else if (!(params.get('ligaJogo') && abrirJogoDaLiga(params.get('ligaJogo'))) && !(params.get('amistoso') && abrirAmistosoLivre(params.get('amistoso')))) novoJogo();

@@ -1641,6 +1641,13 @@
     }
     return cartao('Amistosos', corpo, h('p', { class: 'ajuda' }, 'Os dois times precisam aceitar. O amistoso passa no horário, ao vivo, e conta pro Ranking HubLab (não entra na classificação do campeonato).'));
   }
+  // próximo adversário na tabela: escudo pequeno e a sigla, com o nome pra quem usa leitor de tela
+  function proximoNaTabela(sigla) {
+    var j = G.proximoJogoDe ? G.proximoJogoDe(liga, sigla) : null; if (!j) return h('span', { class: 'ajuda' }, '–');
+    var adv = j.casa === sigla ? j.fora : j.casa, c = liga.clubes[adv]; if (!c) return h('span', { class: 'ajuda' }, '–');
+    return h('span', { class: 'prox', 'aria-label': (j.casa === sigla ? 'Em casa contra ' : 'Fora contra ') + c.nome }, escudoCanvas(adv, 40),
+      h('span', { 'aria-hidden': 'true' }, (j.casa === sigla ? '' : '@') + adv));
+  }
   // tabela de classificação: posição, escudo, pontos em destaque, últimos 5 jogos
   function cartaoTabela(minha) {
     var tb = h('tbody', {}), tab = G.tabela(liga);
@@ -1653,12 +1660,17 @@
         h('th', { scope: 'row', class: 'time-col' }, h('span', { class: 'time-cel' }, escudoCanvas(t.sigla, 48), h('span', {}, h('span', { class: 'nome-time' }, t.nome), h('small', {}, t.sigla)))),
         h('td', { class: 'num pts' }, String(t.pts)), h('td', { class: 'num' }, String(t.j)), h('td', { class: 'num opc' }, String(t.v)),
         h('td', { class: 'num opc' }, String(t.e)), h('td', { class: 'num opc' }, String(t.d)), h('td', { class: 'num opc' }, t.gp + ':' + t.gc),
-        h('td', { class: 'num' }, (t.sg > 0 ? '+' : '') + t.sg), h('td', { class: 'num opc' }, t.aprov + '%'), h('td', { class: 'forma-col' }, forma)));
+        h('td', { class: 'num' }, (t.sg > 0 ? '+' : '') + t.sg),
+        h('td', { class: 'num opc aprov-col' }, h('span', { class: 'aprov' }, h('span', { class: 'aprov-barra', 'aria-hidden': 'true' }, h('span', { style: 'width:' + Math.max(0, Math.min(100, t.aprov)) + '%' })), t.aprov + '%')),
+        h('td', { class: 'forma-col' }, forma), h('td', { class: 'prox-col' }, proximoNaTabela(t.sigla))));
     });
-    var cab = [['Pos', 'pos'], ['Time', ''], ['Pts', 'num'], ['J', 'num'], ['V', 'num opc'], ['E', 'num opc'], ['D', 'num opc'], ['Gols', 'num opc'], ['SG', 'num'], ['%', 'num opc'], ['Últimos 5', 'forma-col']];
-    return cartao('Classificação', h('div', { class: 'tabela-rolagem' }, h('table', { class: 'classificacao' }, h('caption', { class: 'sr-only' }, 'Classificação da liga'),
+    var cab = [['Pos', 'pos'], ['Time', ''], ['Pts', 'num'], ['J', 'num'], ['V', 'num opc'], ['E', 'num opc'], ['D', 'num opc'], ['Gols', 'num opc'], ['SG', 'num'], ['%', 'num opc'], ['Últimos 5', 'forma-col'], ['Próximo', 'prox-col']];
+    var lider = tab[0], vice = tab[1], jogou = tab.some(function (t) { return t.j > 0; });
+    var resumo = jogou && lider ? 'Rodada ' + (liga.rodadaAtual || 1) + ' • ' + lider.nome + ' lidera com ' + lider.pts + (lider.pts === 1 ? ' ponto' : ' pontos') +
+      (vice ? (lider.pts - vice.pts > 0 ? ', ' + (lider.pts - vice.pts) + ' à frente do ' + vice.nome : ', empatado com o ' + vice.nome + ' nos pontos') : '') + '.' : 'A tabela começa a andar depois da primeira rodada.';
+    return cartao('Classificação', h('p', { class: 'resumo-tabela' }, resumo), h('div', { class: 'tabela-rolagem' }, h('table', { class: 'classificacao' }, h('caption', { class: 'sr-only' }, 'Classificação da liga'),
       h('thead', {}, h('tr', {}, cab.map(function (x) { return h('th', { class: x[1], scope: 'col' }, x[0]); }))), tb)),
-      h('p', { class: 'ajuda' }, 'Pts pontos • J jogos • V vitórias • E empates • D derrotas • SG saldo de gols • % aproveitamento.'));
+      h('p', { class: 'ajuda' }, 'Pts pontos • J jogos • V vitórias • E empates • D derrotas • SG saldo de gols • % aproveitamento • Próximo: o adversário do próximo jogo.'));
   }
 
   // =================== JOGADORES (artilharia, assistências, cartões) ===================
@@ -2803,19 +2815,64 @@
     }).catch(function () { return null; });
     return Promise.resolve(null);
   }
-  // ---- voz do repórter (a do navegador, sem custo) ----
+  // ---- vozes da coletiva (as do navegador, sem custo) ----
+  // escolhe pelo gênero e prefere as vozes mais naturais (Edge: "Natural"/"Online"; Chrome: Google). Sem pt-BR, qualquer pt.
+  var NOMES_FEM = /francisca|thalita|maria|luciana|vit[óo]ria|leila|helo[íi]sa|camila|fernanda|raquel|manuela|brenda|elza|giovanna|leticia|let[íi]cia|yara|female|feminin|mulher|google portugu[êe]s/i;
+  var NOMES_MASC = /ant[ôo]nio|daniel|donato|f[áa]bio|j[úu]lio|humberto|val[ée]rio|nicolau|felipe|ricardo|duarte|\bmale\b|masculin|homem/i;
+  function escolherVoz(genero) {
+    if (!window.speechSynthesis) return null;
+    var todas = speechSynthesis.getVoices() || [];
+    var br = todas.filter(function (v) { return /^pt[-_]BR/i.test(v.lang); }), pt = br.length ? br : todas.filter(function (v) { return /^pt/i.test(v.lang); });
+    if (!pt.length) return null;
+    var nota = function (v) {
+      var n = v.name || '', g = NOMES_FEM.test(n) ? 'fem' : (NOMES_MASC.test(n) ? 'masc' : '');
+      var x = 0;
+      if (g === genero) x += 10; else if (g) x -= 10;
+      if (/natural|neural|online/i.test(n)) x += 6;
+      if (/google/i.test(n)) x += 3;
+      if (!v.localService) x += 1;
+      return x;
+    };
+    return pt.slice().sort(function (a, b) { return nota(b) - nota(a); })[0];
+  }
+  function generoDoReporter(nome) { return COL && COL.generoReporter ? COL.generoReporter(nome) : 'masc'; }
+  // voz de IA da liga (Kokoro no servidor da liga): mais natural que a do navegador. Se não responder, usa a do navegador.
+  var vozIA = { desligada: false, tocando: null };
+  function urlVozIA(texto, genero) { return servidor && BASE_OFICIAL && !vozIA.desligada ? urlOficial('liga/voz?v=' + (genero === 'fem' ? 'fem' : 'masc') + '&t=' + encodeURIComponent(String(texto).slice(0, 600))) : ''; }
+  function falarIA(texto, genero) {
+    var u = urlVozIA(texto, genero); if (!u) return Promise.reject(new Error('sem voz IA'));
+    return new Promise(function (ok, falha) {
+      if (vozIA.tocando) try { vozIA.tocando.pause(); } catch (e) { /* ok */ }
+      var a = new Audio(), comecou = false; a.preload = 'auto'; a.src = u; vozIA.tocando = a;
+      var desiste = setTimeout(function () { if (!comecou) { a.pause(); falha(new Error('demorou')); } }, 9000);
+      a.onplaying = function () { comecou = true; vozIA.confirmada = true; clearTimeout(desiste); };
+      a.onended = function () { clearTimeout(desiste); ok(); };
+      a.onerror = function () { clearTimeout(desiste); if (!comecou) { vozIA.desligada = true; falha(new Error('sem voz IA')); } else ok(); };
+      var p = a.play(); if (p && p.catch) p.catch(function () { clearTimeout(desiste); if (!comecou) falha(new Error('não tocou')); });
+    });
+  }
   function falar(texto, op) {
     op = op || {};
+    if (texto && !op.soNavegador && urlVozIA(texto, op.genero)) return falarIA(texto, op.genero || 'masc').catch(function () { return falar(texto, Object.assign({}, op, { soNavegador: true })); });
     return new Promise(function (ok) {
+      if (!texto) return ok();
       if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) return setTimeout(ok, Math.min(9000, 1200 + texto.length * 55));
       try { speechSynthesis.cancel(); } catch (e) { /* ok */ }
-      var u = new SpeechSynthesisUtterance(texto), vs = speechSynthesis.getVoices().filter(function (v) { return /^pt/i.test(v.lang); });
-      u.lang = 'pt-BR'; if (vs.length) u.voice = vs[op.outraVoz && vs.length > 1 ? 1 : 0];
-      u.rate = 1.05; u.pitch = op.outraVoz ? 0.85 : 1;
+      var u = new SpeechSynthesisUtterance(texto), v = escolherVoz(op.genero || 'masc');
+      u.lang = (v && v.lang) || 'pt-BR'; if (v) u.voice = v;
+      // um pouco mais rápido e com o tom natural soa menos robótico; a voz natural do Edge já vem boa em 1.05
+      u.rate = v && /natural|neural|online/i.test(v.name) ? 1.05 : 1.15; u.pitch = 1;
       var feito = false, fim = function () { if (!feito) { feito = true; ok(); } };
       u.onend = fim; u.onerror = fim; setTimeout(fim, 2000 + texto.length * 90); // se a voz travar, segue assim mesmo
       speechSynthesis.speak(u);
     });
+  }
+  if (window.speechSynthesis && speechSynthesis.addEventListener) { try { speechSynthesis.addEventListener('voiceschanged', function () { /* a lista chega depois no Chrome */ }); speechSynthesis.getVoices(); } catch (e) { /* ok */ } }
+  var vozResposta = {}; // por coletiva: 'masc' ou 'fem' (a voz que lê a resposta escrita)
+  // rosto do treinador: a foto dele; sem foto, a foto ou o rosto do jogador do dono do time
+  function rostoTreinador(c) {
+    var t = c.treinador || {}, m = c.dono ? G0.meuJogador(liga, c.dono) : null, j = m && m.j;
+    return { img: t.img || (j && j.img) || '', visual: (j && j.visual) || null };
   }
   // ---- gravar a resposta (até 1 minuto) ----
   function tipoGravacao() {
@@ -2917,8 +2974,15 @@
     var lista = h('ol', { class: 'perguntas-coletiva' });
     aberta.perguntas.forEach(function (q, i) { lista.appendChild(blocoPergunta(c, aberta, q, i)); });
     var respondidas = aberta.perguntas.filter(function (q) { return q.resposta; }).length;
+    var jaVoz = (aberta.perguntas.filter(function (q) { return q.resposta && q.resposta.voz; })[0] || {}).resposta;
+    if (!vozResposta[aberta.id]) vozResposta[aberta.id] = (jaVoz && jaVoz.voz) || 'masc';
+    var selVoz = selecao([['masc', 'Masculina'], ['fem', 'Feminina']], vozResposta[aberta.id], { id: 'sel-voz-resposta' });
+    selVoz.addEventListener('change', function () { vozResposta[aberta.id] = selVoz.value; });
     return cartao('Sua coletiva',
       h('p', {}, 'Repórter ' + aberta.reporter + (aberta.adversario ? ' • antes do jogo contra o ' + aberta.adversario : '') + '. Respondidas: ' + respondidas + ' de ' + aberta.perguntas.length + '.'),
+      h('div', { class: 'campos' }, campo('Voz que lê as suas respostas escritas', selVoz),
+        botao('Ouvir essa voz', function () { falar('Boa noite a todos. O time trabalhou bem a semana inteira e vai entrar pra vencer.', { genero: selVoz.value }); })),
+      h('p', { class: 'ajuda' }, 'Resposta gravada com o microfone sai com a sua voz de verdade. A voz escolhida aqui vale pras respostas que você guardar depois de escolher.'),
       lista,
       h('div', { class: 'botoes' },
         botao('Publicar coletiva', function () {
@@ -2936,7 +3000,7 @@
     var audioRef = resp && resp.audio, tocador = h('div', { class: 'tocador' });
     if (audioRef) urlDoAudio(audioRef).then(function (u) { if (u) tocador.appendChild(h('audio', { controls: true, src: u, preload: 'none', 'aria-label': 'Sua resposta gravada' })); else tocador.appendChild(h('span', { class: 'ajuda' }, 'Áudio gravado em outro aparelho.')); });
     function salvarResposta(audio) {
-      var r = G.responderColetiva(liga, c.sigla, col.id, i, { texto: txt.value, audio: audio !== undefined ? audio : (audioRef || '') });
+      var r = G.responderColetiva(liga, c.sigla, col.id, i, { texto: txt.value, audio: audio !== undefined ? audio : (audioRef || ''), voz: vozResposta[col.id] || (resp && resp.voz) || 'masc' });
       if (acao(r, audio ? 'Resposta gravada.' : 'Resposta guardada.')) delete rascunhos[chave];
     }
     var gravandoAqui = gravando && gravando.chave === chave;
@@ -2954,7 +3018,7 @@
     }, gravandoAqui ? 'perigo' : '', { 'aria-pressed': gravandoAqui ? 'true' : 'false' });
     return h('li', { class: 'pergunta-coletiva' + (resp ? ' respondida' : '') },
       h('p', {}, h('span', { class: 'pill' }, (COL && COL.NOMES_TEMA[q.tema]) || q.tema), ' ', h('strong', {}, q.texto)),
-      h('div', { class: 'botoes' }, botao('Ouvir pergunta', function () { falar(q.texto); }), bGravar),
+      h('div', { class: 'botoes' }, botao('Ouvir pergunta', function () { falar(q.texto, { genero: generoDoReporter(col.reporter) }); }), bGravar),
       campo('Escrever a resposta', txt), tocador,
       h('div', { class: 'botoes' }, botao(resp ? 'Guardar mudança' : 'Guardar resposta', function () { salvarResposta(); }, resp ? '' : 'principal'),
         resp ? h('span', { class: 'pill ok' }, 'respondida') : null));
@@ -2990,18 +3054,20 @@
     var legenda = h('p', { class: 'legenda-coletiva', 'aria-live': 'polite' }), parar = false, foto = null;
     corpo.appendChild(h('h2', { id: 'dlg-titulo' }, COL ? COL.manchete(col, c.nome) : 'Coletiva'));
     corpo.appendChild(cv); corpo.appendChild(legenda);
-    var bFechar = botao('Fechar', function () { parar = true; try { speechSynthesis.cancel(); } catch (e) { /* ok */ } if (dlg.close) dlg.close(); else dlg.removeAttribute('open'); });
+    var bFechar = botao('Fechar', function () { parar = true; try { speechSynthesis.cancel(); } catch (e) { /* ok */ } if (vozIA.tocando) try { vozIA.tocando.pause(); } catch (e) { /* ok */ } if (dlg.close) dlg.close(); else dlg.removeAttribute('open'); });
     corpo.appendChild(h('div', { class: 'botoes' }, bFechar));
     if (dlg.showModal) { if (!dlg.open) dlg.showModal(); } else dlg.setAttribute('open', '');
     dlg.addEventListener('close', function () { parar = true; }, { once: true });
     var est = { quemFala: '', legenda: '', t0: performance.now() };
-    if (c.treinador && c.treinador.img) { foto = new Image(); foto.src = c.treinador.img; }
+    var rosto = rostoTreinador(c), generoRep = generoDoReporter(col.reporter), escudoPainel = escudoCanvas(c.sigla, 128);
+    var patroPainel = (window.LIGA_PATROCINIOS_CONFIG || []).slice(0, 4); if (c.uniforme && c.uniforme.patrocinio) patroPainel.unshift({ placa: c.uniforme.patrocinio });
+    if (rosto.img) { foto = new Image(); foto.src = rosto.img; }
     function quadro() {
       if (parar) return;
       if (CENA) {
         try {
-          CENA.desenhar(cv, { jogador: { nome: nomeTreinador(c), pos: 'Treinador', img: c.treinador && c.treinador.img }, time: { nome: c.nome, sigla: c.sigla, cores: c.cores },
-            reporter: col.reporter, patrocinios: [], quemFala: est.quemFala, legenda: est.legenda, t: (performance.now() - est.t0) / 1000,
+          CENA.desenhar(cv, { jogador: { id: 'treinador-' + c.sigla, nome: nomeTreinador(c), pos: 'Treinador', img: rosto.img, visual: rosto.visual }, time: { nome: c.nome, sigla: c.sigla, cores: c.cores, uniforme: c.uniforme },
+            reporter: col.reporter, reporterGenero: generoRep, patrocinios: patroPainel, escudo: escudoPainel, quemFala: est.quemFala, legenda: est.legenda, t: (performance.now() - est.t0) / 1000,
             foto: foto && foto.complete && foto.naturalWidth ? foto : null, contraste: document.body.classList.contains('alto-contraste') });
         } catch (e) { /* a cena é enfeite */ }
       }
@@ -3025,14 +3091,16 @@
         passo = passo.then(function () {
           if (parar) return;
           fala('reporter', q.texto);
-          return destino ? esperar(Math.min(9000, 1800 + q.texto.length * 55)) : falar(q.texto);
+          var uq = destino && vozIA.confirmada ? urlVozIA(q.texto, generoRep) : '';
+          return destino ? (uq ? tocarAudio(uq, destino) : esperar(Math.min(9000, 1800 + q.texto.length * 55))) : falar(q.texto, { genero: generoRep });
         }).then(function () {
           if (parar) return;
           var r = q.resposta || {};
           fala('jogador', r.texto || 'Resposta em áudio');
           return urlDoAudio(r.audio).then(function (u) {
             if (u) return tocarAudio(u, destino);
-            return destino ? esperar(Math.min(12000, 2000 + (r.texto || '').length * 60)) : falar(r.texto || '', { outraVoz: true });
+            var ur = destino && r.texto && vozIA.confirmada ? urlVozIA(r.texto, r.voz || 'masc') : '';
+            return destino ? (ur ? tocarAudio(ur, destino) : esperar(Math.min(12000, 2000 + (r.texto || '').length * 60))) : falar(r.texto || '', { genero: r.voz || 'masc' });
           });
         }).then(function () { est.quemFala = ''; return esperar(500); });
       });
@@ -3057,7 +3125,9 @@
     };
     legenda.textContent = 'Gravando o clipe. Deixe esta janela aberta até o fim.';
     rec.start(500);
-    roteiro(destino).then(function () { return esperar(800); }).then(function () { if (rec.state === 'recording') rec.stop(); });
+    // confere uma vez se a voz de IA do servidor está ligada: ligada, ela entra no arquivo; senão o clipe sai com legenda
+    var sonda = urlVozIA('Coletiva.', 'fem') && !vozIA.confirmada ? fetch(urlVozIA('Coletiva.', 'fem')).then(function (r) { if (r.ok) vozIA.confirmada = true; else vozIA.desligada = true; }, function () { vozIA.desligada = true; }) : Promise.resolve();
+    sonda.then(function () { return roteiro(destino); }).then(function () { return esperar(800); }).then(function () { if (rec.state === 'recording') rec.stop(); });
   }
 
   var TELAS = { inicio: telaInicio, elenco: telaElenco, treino: telaTreino, mercado: telaMercado, jogos: telaJogos, jogadores: telaJogadores, estadio: telaEstadio,
