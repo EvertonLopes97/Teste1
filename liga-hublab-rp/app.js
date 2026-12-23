@@ -507,7 +507,7 @@
     app.modo = 'local';
     app.opPartida = { casa: ts.casa, fora: ts.fora, semente: semente,
       jogadoresPorTime: parseInt(op.n || $('sel-formato').value, 10), duracaoSeg: parseInt(op.duracao || $('sel-duracao').value, 10),
-      comandos: op.comandos || [], regras: op.regras !== undefined ? (op.regras | 0) : 2 }; // jogo de liga traz as regras dele; jogo solto usa as novas
+      comandos: op.comandos || [], regras: op.regras !== undefined ? (op.regras | 0) : (Sim.REGRAS || 2) }; // jogo de liga traz as regras dele; jogo solto usa as novas
     app.partida = Sim.criarPartida(app.opPartida);
     app.info = app.partida.info();
     app.fA = app.fB = app.partida.frames[0];

@@ -478,7 +478,7 @@ No servidor: `pm2 logs liga-hublab` mostra o que está acontecendo, `pm2 restart
 
 ## Terceira leva de 23/12 (refino de lances, uniformes, escudos e avatar)
 
-- **Lances (regras 2, só em jogo novo; jogo salvo continua igual):** cabeceio virou um salto com o tronco na bola; goleiro espalma de verdade (a bola bate na mão e sai por cima, vira escanteio) e no gol ele pula e a bola passa por ele; faltas com jeito (carrinho, puxão de camisa, empurrão, calço, trombada), um pouco mais de falta; jogador rápido mais rápido e lento mais lento; mais chute de fora. Placar médio mantido (243 gols em 120 jogos, eram 244).
+- **Lances (regras 3, só em jogo novo; jogo salvo, inclusive os da leva anterior, continua igual):** cabeceio virou um salto com o tronco na bola; goleiro espalma de verdade (a bola bate na mão e sai por cima, vira escanteio) e no gol ele pula e a bola passa por ele; faltas com jeito (carrinho, puxão de camisa, empurrão, calço, trombada), um pouco mais de falta; jogador rápido mais rápido e lento mais lento; mais chute de fora. Placar médio mantido (243 gols em 120 jogos, eram 244).
 - **Impedimento:** só marca quem estava mesmo à frente; linha amarela no gramado e o tira-teima num quadradinho no canto da tela, sem parar o jogo.
 - **Estádio:** gandula com bola reserva do lado, placas de LED e do gol maiores, árvores com copa redonda e uma cidade de prédios em volta.
 - **Uniformes:** 32 uniformes prontos (um toque veste o time), 51 modelos de camisa. O uniforme enviado como imagem está desligado enquanto testa (pra ligar: `window.LIGA_UNIFORME_ENVIADO = true`).

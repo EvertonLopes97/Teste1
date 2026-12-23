@@ -265,6 +265,7 @@
     // regras 2 (jogos novos): goleiro não leva a bola pra dentro do próprio gol e quem cabeceou por último leva o gol.
     // Jogo salvo sem esse número continua igualzinho (a reprise bate com o placar que já foi pra tabela).
     var R2 = (op.regras | 0) >= 2;
+    var R3 = (op.regras | 0) >= 3; // regras 3 (23/12, terceira leva): jogo salvo com regras 2 continua igual
     var times = [prepararTime(op.casa, 0, n), prepararTime(op.fora, 1, n)];
     // "cada jogo é um jogo": o time melhor leva vantagem de verdade, mas todo time tem o seu dia bom ou ruim.
     // A forma do dia sai da semente (sorteio separado, então o resto do jogo não muda) e mexe em todos os atributos do time.
@@ -483,7 +484,7 @@
     var VEL_CONDUZ = 3.5, VEL_PIQUE = 8.0, GIRO_PARADO = 9.0, GIRO_PIQUE = 2.6, FREIO = 9.0;
     function mover(p, tx, ty, corre, turbo) {
       var a = J(p).atr;
-      var maxV = (R2 ? 4.6 + a.vel * 0.045 : 5.2 + a.vel * 0.035) * // regras 2: rápido é mais rápido e lento mais lento (média igual)
+      var maxV = (R3 ? 4.6 + a.vel * 0.045 : 5.2 + a.vel * 0.035) * // regras 3: rápido é mais rápido e lento mais lento (média igual)
                   (corre ? 1 : 0.72) * (turbo || 1) * (0.82 + 0.18 * p.folego / 100);
       if (st.dono === p.i) maxV *= 0.85;
       var dx = tx - p.x, dy = ty - p.y, dd = hyp(dx, dy), dvx = 0, dvy = 0;
@@ -699,8 +700,8 @@
         var gapImp = m.x * dAt - linhaImpedimento(p.t);
         if (gapImp > 0.35) impedido = true;
         // atacante colado na linha que sai na hora errada (o passe demorou um tico): às vezes fica impedido
-        // (regras 2: só marca quem estava mesmo à frente, que o tira-teima mostra a linha)
-        else if (!R2 && gapImp > -3 && (J(m).pos === 'ATA' || alvo) && rng() < 0.5) impedido = true;
+        // (regras 3: só marca quem estava mesmo à frente, que o tira-teima mostra a linha)
+        else if (!R3 && gapImp > -3 && (J(m).pos === 'ATA' || alvo) && rng() < 0.5) impedido = true;
       }
       st.semImpedimento = false;
       st.dono = -1; p.cd = 0.45; st.ultimoToque = p.t;
@@ -736,7 +737,7 @@
         stats[p.t].noAlvo++;
         var pDef = penalti ? clamp(0.12 + ag.goleiro / 500, 0.1, 0.35)
                            : clamp(0.54 + ag.goleiro / 160 + dg / 100 - a.chute / 220, 0.3, 0.93);
-        if (!penalti) pDef = 1 - (1 - pDef) * ritmoGol * (R2 ? 1.12 : 1); // regras 2: sem o gol contra falso do goleiro, o chute certo entra um pouco mais (placar continua de futebol)
+        if (!penalti) pDef = 1 - (1 - pDef) * ritmoGol * (R3 ? 1.12 : R2 ? 1.25 : 1); // regras 2: sem o gol contra falso do goleiro, o chute certo entra um pouco mais (placar continua de futebol)
         if (cabeca) pDef = clamp(pDef + 0.04, 0, 0.95);
         res = rng() < pDef ? (rng() < 0.3 && !penalti ? 'espalmada' : 'defesa') : 'gol';
         y = (rng() * 2 - 1) * (GW / 2 - 0.35);
@@ -754,8 +755,8 @@
       var vChute = cabeca ? 13 + a.chute / 20 : (falta ? 22 + a.chute / 14 : 20 + a.chute / 10);
       chutarBola(gx + d * 0.4, y, vChute, false, z);
       // o goleiro lê o chute, espera um tico (reação) e mergulha pra chegar junto com a bola no ponto onde ela vai
-      // regras 2: no gol o goleiro também pula, mas chega atrasado (a bola passa por ele, não aparece dentro do gol)
-      if (R2 && res === 'gol' && !penalti) {
+      // regras 3: no gol o goleiro também pula, mas chega atrasado (a bola passa por ele, não aparece dentro do gol)
+      if (R3 && res === 'gol' && !penalti) {
         var tVg = dist(bola.x, bola.y, gx, y) / vChute, reG = Math.min(0.3, tVg * 0.45) + 0.12, sg = y - gk.y;
         if (Math.abs(sg) > 0.6) gk.mergulho = { y: clamp(gk.y + sg * 0.75, -GW / 2, GW / 2), x: gx - d * 0.5, t: 0, reacao: reG, voo: Math.max(0.25, tVg - reG + 0.25), y0: gk.y, x0: gk.x,
                                                 lado: Math.abs(sg) > 0.9 ? sinal(sg) : 0, alto: z > 1.6 };
@@ -828,7 +829,7 @@
         var rolar = mp.idx >= 0 && mp.score > 4 && rng() < 0.6;
         if (!rolar && rng() < clamp((0.3 + xg * 1.6) * apetite, 0.3, 0.95) * ritmoChute + 0.05) { chutar(p, pressao, false); return; }
         if (rolar) { passar(p, mp.idx, false); return; }
-      } else if (fin !== 'trabalhada' && dg < C.area * 2.2 + alcance * escala && (a.chute > 70 || alcance >= 5) && pressao > (R2 ? 2.2 : 2.5) && rng() < (R2 ? 0.045 : 0.03) * ritmoChute * apetite * (1 + alcance / 6) * (fin === 'de_longe' ? 2.2 : 1)) { chutar(p, pressao, false); return; } // chute de fora, de vez em quando (mais pra quem tem carta de chute de longe)
+      } else if (fin !== 'trabalhada' && dg < C.area * 2.2 + alcance * escala && (a.chute > 70 || alcance >= 5) && pressao > (R3 ? 2.2 : 2.5) && rng() < (R3 ? 0.045 : 0.03) * ritmoChute * apetite * (1 + alcance / 6) * (fin === 'de_longe' ? 2.2 : 1)) { chutar(p, pressao, false); return; } // chute de fora, de vez em quando (mais pra quem tem carta de chute de longe)
       if (p.s !== 0 && p.x * dirTime(p.t) > -MW * 0.25 && rng() < 0.3 * (1 + (a.passe - 65) / 60) && passeEmProfundidade(p)) return;
       var estilo = times[p.t].estiloPasse;
       if ((estilo === 'longo' && rng() < 0.34 * Hab.gostoDePasse(jp, 'alto')) || (estilo !== 'longo' && Hab.tem(jp, 'lancador') && rng() < 0.12)) {
@@ -1098,9 +1099,9 @@
         iniciarReinicio('penalti', c.t, d * (MW - C.marcaPenal), 0, 3, -1);
       } else {
         var df = dadosJog(i); df.outro = J(c).nome; df.time = o.t;
-        // regras 2: o jeito da falta (só muda o texto e a animação, não sorteia nada): por trás é puxão ou empurrão,
+        // regras 3: o jeito da falta (só muda o texto e a animação, não sorteia nada): por trás é puxão ou empurrão,
         // de frente ou de lado é carrinho, calço ou trombada
-        if (R2) { var atras = (o.x - c.x) * d < -0.2; df.jeito = atras ? (st.tick % 3 === 0 ? 'empurrao' : 'puxao') : ['carrinho', 'calco', 'trombada', 'carrinho'][st.tick % 4]; }
+        if (R3) { var atras = (o.x - c.x) * d < -0.2; df.jeito = atras ? (st.tick % 3 === 0 ? 'empurrao' : 'puxao') : ['carrinho', 'calco', 'trombada', 'carrinho'][st.tick % 4]; }
         evento('falta', df);
         aplicarCartao(o, c, false);
         // perto do gol: falta perigosa. De frente pro gol é cobrança direta com barreira; aberta é cruzamento na área
@@ -1131,7 +1132,7 @@
         if (alvoDrible && c.drib.falhou) pDesarme *= 1.6; // se enrolou na finta: fica fácil tirar
         pDesarme *= (0.5 + 0.5 * Hab.forcaDoMarcador(J(c))) * (1 + Hab.bonusMarcacao(ao)); // Driblador/Zigue-zague escapam; Marcação individual pega mais
         // entrada atrasada ou puxão: falta mesmo sem tirar a bola (mais com pressão alta e contra quem dribla)
-        var agress = 0.024 * (times[o.t].pressao === 'alta' ? 1.4 : (times[o.t].pressao === 'baixa' ? 0.75 : 1)) * (c.drib ? 1.6 : 1) * (1.2 - ao.defesa / 250) * (naPropriaArea(o, c.x, c.y) ? 0.06 : 1) * (st.amarelos[J(o).id] ? 0.4 : 1) * (R2 ? 1.25 : 1); // pendurado chega mais leve; regras 2: um pouco mais de falta
+        var agress = 0.024 * (times[o.t].pressao === 'alta' ? 1.4 : (times[o.t].pressao === 'baixa' ? 0.75 : 1)) * (c.drib ? 1.6 : 1) * (1.2 - ao.defesa / 250) * (naPropriaArea(o, c.x, c.y) ? 0.06 : 1) * (st.amarelos[J(o).id] ? 0.4 : 1) * (R3 ? 1.25 : 1); // pendurado chega mais leve; regras 3: um pouco mais de falta
         if (rng() < agress) return cometerFalta(o, i, c);
         if (rng() >= pDesarme) continue;
         if (c.drib) c.drib = null;
@@ -1242,7 +1243,7 @@
         }
         if (ch.res === 'espalmada') {
           evento('espalmada', dados);
-          if (R2) { // a bola bate na mão do goleiro e sobe por cima do travessão: sai pela linha de fundo e vira escanteio
+          if (R3) { // a bola bate na mão do goleiro e sobe por cima do travessão: sai pela linha de fundo e vira escanteio
             var Ge = jog[gk]; if (Ge.mergulho) { Ge.caido = 0.9; Ge.ladoCaido = Ge.mergulho.lado; Ge.mergulho = null; }
             bola.x = ch.d * (MW + 0.25); bola.z = C.alturaGol + 0.35; bola.vx = ch.d * 3.2; bola.vz = 4; bola.vy = sinal(ch.y || 1) * 1.5; // já por cima do travessão, passando a linha
             st.dono = -1; st.passe = null; st.ultimoToque = 1 - atk.t;
@@ -1845,7 +1846,7 @@
   function textoRelogio(seg) { seg = Math.max(0, Math.floor(seg)); var mm = Math.floor(seg / 60), ss = seg % 60; return (mm < 10 ? '0' : '') + mm + ':' + (ss < 10 ? '0' : '') + ss; }
 
   return {
-    VERSAO: VERSAO, REGRAS: 2, DT: DT, CAMPOS: CAMPOS, FORMACOES: FORMACOES, POSICOES: POSICOES, NOME_POSICAO: NOME_POSICAO,
+    VERSAO: VERSAO, REGRAS: 3, DT: DT, CAMPOS: CAMPOS, FORMACOES: FORMACOES, POSICOES: POSICOES, NOME_POSICAO: NOME_POSICAO,
     MENTALIDADES: MENTALIDADES, TATICAS: TATICAS, FORMACOES: FORMACOES, overall: overall, ovrNaPosicao: ovrNaPosicao, fatorPosicao: fatorPosicao, encaixe: encaixe, FATOR_POS: FATOR_POS, COMPAT: COMPAT, mulberry32: mulberry32, hashTexto: hashTexto, atributosPadrao: atributosPadrao,
     normalizarPos: normalizarPos, normalizarJogador: normalizarJogador, criarPartida: criarPartida, simularCompleta: simularCompleta,
     EXTRAS: EXTRAS, lerExtras: lerExtras, textoRelogio: textoRelogio
