@@ -149,7 +149,7 @@
 
     // ---- árvores e postes na beira da rua ----
     var matTronco = new T.MeshStandardMaterial({ color: 0x5b3a1e, roughness: 1 }), matCopa = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
-    var troncos = lista(T, new T.CylinderGeometry(0.18, 0.26, 1, 6), matTronco, 400), copas = lista(T, new T.IcosahedronGeometry(1, 0), matCopa, 400);
+    var troncos = lista(T, new T.CylinderGeometry(0.18, 0.26, 1, 6), matTronco, 400), copas = lista(T, new T.IcosahedronGeometry(1, 2), matCopa, 800); // copa redonda (a de 20 faces parecia torta de longe)
     var matPoste = new T.MeshStandardMaterial({ color: 0x6b7280, metalness: 0.6, roughness: 0.4 });
     var matLuz = new T.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3c4, emissiveIntensity: op.noite ? 2.2 : 0.2 });
     var postes = lista(T, new T.CylinderGeometry(0.1, 0.14, 1, 6), matPoste, 200), luzes = lista(T, caixa, matLuz, 200);
@@ -157,7 +157,8 @@
       var h = 2.2 + R() * 1.6, r = 1.6 + R() * 1.2; d.rotation.set(0, R() * 6, 0);
       d.position.set(px, h / 2, pz); d.scale.set(1, h, 1); por(troncos, d);
       C.setHSL(0.27 + R() * 0.08, 0.45 + R() * 0.2, (op.noite ? 0.16 : 0.26) + R() * 0.08);
-      d.position.set(px, h + r * 0.7, pz); d.scale.set(r, r * 1.1, r); por(copas, d, C);
+      d.rotation.set(0, 0, 0); d.position.set(px, h + r * 0.7, pz); d.scale.set(r, r * 1.05, r); por(copas, d, C);
+      d.position.set(px + r * 0.35, h + r * 1.25, pz - r * 0.2); d.scale.set(r * 0.7, r * 0.7, r * 0.7); por(copas, d, C); // segunda copa por cima: mais cheia
     }
     function poste(px, pz, ry) {
       d.rotation.set(0, 0, 0); d.position.set(px, 4.5, pz); d.scale.set(1, 9, 1); por(postes, d);
@@ -171,6 +172,25 @@
     // postes dentro dos estacionamentos
     lotes.forEach(function (L) { for (var u = -0.35; u <= 0.36; u += 0.35) { var px = L.giro ? L.cx : L.cx + u * L.w, pz = L.giro ? L.cz + u * L.h : L.cz; poste(px, pz, 0); } });
     [troncos, copas, postes, luzes].forEach(function (im) { im.castShadow = im !== luzes; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; raiz3.add(im); });
+
+    // ---- cidade em volta (23/12): prédios depois dos estacionamentos, mais altos quanto mais longe ----
+    if (ex.cidade !== 0) {
+      var wc = document.createElement('canvas'); wc.width = 64; wc.height = 128; var wx = wc.getContext('2d');
+      wx.fillStyle = '#ffffff'; wx.fillRect(0, 0, 64, 128);
+      for (var jy = 6; jy < 124; jy += 12) for (var jx = 5; jx < 60; jx += 14) { wx.fillStyle = R() < (op.noite ? 0.55 : 0.2) ? '#fde68a' : '#475569'; wx.fillRect(jx, jy, 8, 7); }
+      var texJan = tc(wc); texJan.wrapS = texJan.wrapT = T.RepeatWrapping;
+      var matPredio = new T.MeshStandardMaterial({ map: texJan, emissiveMap: texJan, emissive: op.noite ? 0x8a7a50 : 0x000000, roughness: 0.85 });
+      var predios = lista(T, new T.BoxGeometry(1, 1, 1), matPredio, 260), lim = Math.max(EX, EZ) + vaga + 30;
+      var CORES_PREDIO = ['#cbd5e1', '#94a3b8', '#e2e8f0', '#a8a29e', '#d6d3d1', '#9ca3af', '#bfdbfe', '#fde68a'];
+      for (var bi = 0; bi < 240; bi++) {
+        var ang = bi / 240 * Math.PI * 2 + R() * 0.02, dist = lim + R() * 140, fora = (dist - lim) / 140;
+        var w = 10 + R() * 16, hP = 8 + R() * 22 + fora * fora * 70 + (R() < 0.08 ? 40 : 0);
+        d.rotation.set(0, -ang + (R() - 0.5) * 0.2, 0); d.position.set(Math.cos(ang) * dist * 1.15, hP / 2 - 0.1, Math.sin(ang) * dist); d.scale.set(w, hP, w * (0.7 + R() * 0.6));
+        C.set(CORES_PREDIO[Math.floor(R() * CORES_PREDIO.length)]); if (op.noite) C.multiplyScalar(0.45);
+        por(predios, d, C);
+      }
+      predios.castShadow = false; predios.instanceMatrix.needsUpdate = true; if (predios.instanceColor) predios.instanceColor.needsUpdate = true; raiz3.add(predios);
+    }
 
     return { grupo: raiz3, carros: nCarros, limites: { x: EX + vaga, z: EZ + vaga } };
   }

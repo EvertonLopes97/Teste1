@@ -197,7 +197,7 @@
   var MORFO_FORMATO = ['', 'rostoRedondo', 'rostoFino', 'rostoLargo', 'rostoComprido', 'rostoQuadrado'];
   var MORFO_OLHOS = ['', 'olhosPuxados', 'olhosSerios', 'olhosGrandes'];
   var MORFO_NARIZ = ['narizFino', '', 'narizLargo', 'narizPontudo'];
-  var TIPO_BARBA = { nenhuma: 0, rala: 1, bigode: 2, cavanhaque: 3, cheia: 4 };
+  var TIPO_BARBA = { nenhuma: 0, rala: 1, bigode: 2, cavanhaque: 3, cheia: 4, curta: 5, contorno: 6, costeleta: 7, cavanhaqueLongo: 8, bigodao: 9, ancora: 10 };
   // força das variações do modelo (formato, olhos, nariz): em 1 ficavam parecidas demais
   var FORCA_MORFO = (raiz.LIGA_FORCA_MORFO) || [1.7, 1.4, 1.6];
 
@@ -240,6 +240,12 @@
       // cheia: desce pelo queixo até o começo do pescoço (sumindo aos poucos), sobe afinando pela bochecha, e a costeleta encosta no cabelo
       '  float subida = smoothstep(' + f(b - 0.01) + ', topo + 0.004, y);',
       '  float cheia = faixaB(' + f(q - 0.042) + ', topo, y, 0.009) * smoothstep(-0.012, 0.016, z + 0.012 * subida) * (1.0 - labios) * (1.0 - smoothstep(0.066, 0.08, ax)) * (1.0 - 0.45 * subida * smoothstep(0.03, 0.06, ax));',
+      // 23/12: barbas novas: curta, só no contorno do queixo, costeleta, cavanhaque comprido, bigodão e âncora
+      '  float contorno = cheia * (1.0 - faixaB(' + f(b - 0.012) + ', topo + 0.01, y, 0.005) * (1.0 - smoothstep(0.05, 0.062, ax)));',
+      '  float costeleta = cheia * smoothstep(0.054, 0.066, ax) * smoothstep(' + f(b + 0.004) + ', ' + f(b + 0.02) + ', y);',
+      '  float cavLongo = max(bigode, faixaB(' + f(q - 0.05) + ', ' + f(b - 0.006) + ', y, 0.003) * (1.0 - smoothstep(0.017, 0.024, ax))) * (1.0 - labios);',
+      '  float bigodao = faixaB(' + f(b + 0.012) + ', ' + f(b + 0.033) + ', y, 0.003) * (1.0 - smoothstep(0.03, 0.039, ax)) * smoothstep(' + f(nz - 0.05) + ', ' + f(nz - 0.035) + ', z) * (1.0 - labios);',
+      '  if (uBarba > 4.5) return uBarba < 5.5 ? cheia * 0.85 : uBarba < 6.5 ? contorno : uBarba < 7.5 ? costeleta : uBarba < 8.5 ? cavLongo : uBarba < 9.5 ? bigodao : max(bigode, queixo) * (1.0 - labios);',
       '  return uBarba < 1.5 ? cheia * 0.55 : uBarba < 2.5 ? bigode : uBarba < 3.5 ? max(max(bigode, queixo), canto) * (1.0 - labios) : cheia;',
       '}',
       'float barbaDe(vec3 p) {',
@@ -251,7 +257,7 @@
       '  return uBarba < 1.5 ? m * (0.35 + 0.65 * pl) : clamp(mix(cob, 1.0, smoothstep(0.75, 0.95, m)) * (0.82 + 0.18 * pl), 0.0, 1.0);',
       '}',
       // espessura da barba (metros): cheia tem volume de verdade
-      'float espBarba() { return uBarba < 1.5 ? 0.0006 : uBarba < 3.5 ? 0.0022 : 0.0036; }',
+      'float espBarba() { return uBarba < 1.5 ? 0.0006 : uBarba < 3.5 ? 0.0022 : uBarba < 4.5 ? 0.0036 : uBarba < 5.5 ? 0.0012 : 0.0022; }',
       // cabelo raspado (raspado, degradê, moicano): sombra dos fios no couro cabeludo
       'float raspaDe(vec3 p) {',
       '  if (uRaspa < 0.01) return 0.0;',
@@ -648,7 +654,8 @@
   P.montarAtleta = function (g, Tm, t, j, goleiro, V, hc, B, opcoes) {
     var T = this.T, G = this.geo, op = opcoes || {};
     var realista = medidasDoModelo(B);
-    var v = j.visual || (V ? V.gerarVisual(j.nome, j.pos) : {});
+    // o mesmo avatar da tela de montar (normalizado igual à vitrine): o que falta vem do mesmo sorteio, não muda no jogo
+    var v = j.visual ? (V && V.normalizarVisual ? V.normalizarVisual(j.visual, j.id || j.nome, j.pos) : j.visual) : (V ? V.gerarVisual(j.nome, j.pos) : {});
     var cor = V ? V.cores(v) : { pele: '#c18a5e', cabelo: '#141110', chuteira: '#121212' };
     var u = Tm.uniforme || {};
     var c1 = op.camisa || (hc ? (t === 0 ? '#ffd60a' : '#00e5ff') : (goleiro ? hexOk(u.goleiro, '#f97316') : Tm.cores.primaria));
@@ -885,6 +892,20 @@
       J.raiz.updateMatrixWorld(true);
       var lado = new T.Vector3(Math.cos(J.dir), 0, -Math.sin(J.dir));
       girarOssoAt(T, J.tronco, lado, J.inclina);
+    }
+    // cabeceio: sobe e desce num arco, tronco vai pra trás e chicoteia pra frente, a cabeça bate na bola, braços abrem
+    if (J.salto) {
+      var sj = J.salto; sj.t += dt; var ks = clamp(sj.t / sj.dur, 0, 1), arcoS = Math.sin(ks * Math.PI);
+      J.g.position.y += arcoS * (calmo ? 0.15 : 0.42);
+      if (J.tronco && J.ossosBraco) {
+        J.raiz.updateMatrixWorld(true);
+        var eixoS = new T.Vector3(Math.cos(J.dir), 0, -Math.sin(J.dir)), golpe = ks < 0.45 ? -0.28 * (ks / 0.45) : -0.28 + 0.62 * Math.min(1, (ks - 0.45) / 0.25);
+        girarOssoAt(T, J.tronco, eixoS, golpe * (1 - Math.max(0, ks - 0.8) / 0.2));
+        if (J.cabeca) { J.raiz.updateMatrixWorld(true); girarOssoAt(T, J.cabeca, eixoS, ks > 0.45 && ks < 0.8 ? 0.35 : 0); }
+        var fS = new T.Vector3(Math.sin(J.dir), 0, Math.cos(J.dir)), ladoS = eixoS;
+        [['L', 1], ['R', -1]].forEach(function (pr) { var o = J.ossosBraco[pr[0]]; if (!o || !o.braco) return; var dS = ladoS.clone().multiplyScalar(pr[1] * 0.8).add(new T.Vector3(0, 0.35 * arcoS, 0)).add(fS.clone().multiplyScalar(0.2)).normalize(); apontarOssoAt(T, o.braco, o.antebraco, dS); });
+      }
+      if (sj.t >= sj.dur) J.salto = null;
     }
     // a cabeça acompanha a bola
     if (J.cabeca && this.bolaPos && !J.especial) {

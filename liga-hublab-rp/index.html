@@ -175,6 +175,10 @@
   /* o cartão de verdade (desenhado), não escrito: amarelo, vermelho ou os dois no segundo amarelo */
   .tv-cartao::before, .tv-cartao::after { content: ''; position: absolute; left: .9em; top: 50%; width: 1.7em; height: 2.4em; transform: translateY(-50%) rotate(-8deg); border-radius: .2em; background: linear-gradient(160deg, #fde047, #facc15 55%, #eab308); box-shadow: 0 .15em .35em rgba(0,0,0,.5); animation: cartao-sobe .35s ease-out; }
   .tv-cartao::after { display: none; }
+  .tv-tirateima { position: absolute; right: .6rem; bottom: .6rem; width: min(34%, 360px); z-index: 4; border: 2px solid rgba(255,255,255,.85); border-radius: .4rem; overflow: hidden; box-shadow: 0 .3em .9em rgba(0,0,0,.55); background: #0b1220; }
+  .tv-tirateima canvas { display: block; width: 100%; height: auto; }
+  .tv-tirateima button { position: absolute; top: .15rem; right: .15rem; min-height: 0; width: 1.7rem; height: 1.7rem; padding: 0; border-radius: 50%; background: rgba(0,0,0,.6); color: #fff; border: 1px solid rgba(255,255,255,.6); font-size: 1rem; line-height: 1; }
+  @media (max-width: 700px) { .tv-tirateima { width: 46%; } }
   .tv-cartao.verm::before { background: linear-gradient(160deg, #f87171, #dc2626 55%, #b91c1c); }
   .tv-cartao.dois::after { display: block; left: .5em; transform: translateY(-50%) rotate(-18deg); z-index: 0; }
   .tv-cartao.dois::before { left: 1.3em; z-index: 1; }
@@ -228,6 +232,7 @@
     <div class="palco" id="palco">
       <canvas id="tela3d" role="img" aria-label="Campo em 3D carregando."></canvas>
       <canvas id="tela2d" role="img" aria-label="Campo visto de cima, com bolinhas." hidden></canvas>
+      <div id="tv-tirateima" class="tv-tirateima" aria-hidden="true" hidden><canvas id="cv-tirateima" width="480" height="300"></canvas><button type="button" id="btn-fechar-tirateima" aria-label="Fechar o tira-teima">×</button></div>
       <div class="tv-avisos"><div id="aviso-palco" class="aviso-palco" aria-hidden="true"></div></div>
       <div class="tv-topo">
       <div id="tv-placar" class="tv-placar" aria-hidden="true">

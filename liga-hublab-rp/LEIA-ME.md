@@ -475,3 +475,15 @@ No servidor: `pm2 logs liga-hublab` mostra o que está acontecendo, `pm2 restart
 - **3D:** falta mostrada na hora (quem sofreu cai, quem fez reclama), trave tremendo quando a bola bate, chute pra fora voando até a torcida e o gandula jogando outra, entradas de movimento mais macias, cabeceio sem encolher as pernas de uma vez.
 - **Tabela:** resumo do líder, aproveitamento com barrinha e o próximo adversário de cada time.
 - **Lances (23/12, segunda parte):** no escanteio quem bate põe a bola, recua dois passos por fora do campo e vem correndo; na falta perigosa e no pênalti ele espera uns passos atrás e corre pra bola (regras 2, só jogos novos). No lateral os braços vão de trás da cabeça pra frente na hora de soltar. Quem marca o dono da bola abaixa o corpo e encara ele. Com o gol contra falso do goleiro fora, o chute certo entra um pouco mais e o placar médio continua o mesmo (uns 2 gols por jogo nos testes).
+
+## Terceira leva de 23/12 (refino de lances, uniformes, escudos e avatar)
+
+- **Lances (regras 2, só em jogo novo; jogo salvo continua igual):** cabeceio virou um salto com o tronco na bola; goleiro espalma de verdade (a bola bate na mão e sai por cima, vira escanteio) e no gol ele pula e a bola passa por ele; faltas com jeito (carrinho, puxão de camisa, empurrão, calço, trombada), um pouco mais de falta; jogador rápido mais rápido e lento mais lento; mais chute de fora. Placar médio mantido (243 gols em 120 jogos, eram 244).
+- **Impedimento:** só marca quem estava mesmo à frente; linha amarela no gramado e o tira-teima num quadradinho no canto da tela, sem parar o jogo.
+- **Estádio:** gandula com bola reserva do lado, placas de LED e do gol maiores, árvores com copa redonda e uma cidade de prédios em volta.
+- **Uniformes:** 32 uniformes prontos (um toque veste o time), 51 modelos de camisa. O uniforme enviado como imagem está desligado enquanto testa (pra ligar: `window.LIGA_UNIFORME_ENVIADO = true`).
+- **Escudos:** 28 formas, 32 fundos, 62 símbolos e 15 tipos de letra, tudo desenho próprio.
+- **Avatar:** o jogo lê o avatar do jogador igual à tela de montar; 11 barbas; o treinador tem avatar próprio (Dono e caixa > Treinador).
+- **Amistoso:** sem o Ranking HubLab; fica só a tabela da liga.
+- **Ponto de volta:** a versão de antes desta leva está no ramo `claude/volta-liga-2312` (neste repositório e no do site).
+- As barbas novas e o avatar do treinador só ficam salvos na liga oficial depois de rodar o ENVIAR-LIGA-PRO-SERVIDOR.

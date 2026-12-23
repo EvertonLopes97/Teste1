@@ -586,6 +586,7 @@
     if ((ev.tipo === 'espalmada' || ev.tipo === 'penalti') && app.v3d && app.v3d.reagir && !silencioso) app.v3d.reagir();
     if (ev.tipo === 'trave' && app.v3d && !silencioso) { if (app.v3d.bateuNaTrave) app.v3d.bateuNaTrave(); else if (app.v3d.reagir) app.v3d.reagir(); }
     if (ev.tipo === 'falta' && ev.outro && app.v3d && app.v3d.falta && !silencioso) app.v3d.falta(ev);
+    if (ev.tipo === 'impedimento' && !silencioso) { if (app.v3d && app.v3d.linhaImpedimento && ev.linhaX !== undefined) app.v3d.linhaImpedimento(ev.linhaX); if (app.modo === 'local') mostrarTiraTeima(ev); }
     if (ev.tipo === 'chute_fora' && !ev.desvio && app.v3d && app.v3d.bolaPraFora && !silencioso) app.v3d.bolaPraFora();
     if (ev.tipo === 'drible' && app.v3d && app.v3d.finta && !silencioso) app.v3d.finta(ev.idx, ev.alvo, ev.tipoDrible);
     if (ev.tipo === 'intervalo' && app.trava && app.modo === 'local') { // ao vivo: o intervalo acaba no relógio de parede
@@ -1015,6 +1016,7 @@
     if (app.entrevista) tickEntrevista();
     if (app.subAte && agora() > app.subAte) { app.subAte = 0; $('tv-sub').hidden = true; }
     if (app.cartaoAte && agora() > app.cartaoAte) { app.cartaoAte = 0; if ($('tv-cartao')) $('tv-cartao').hidden = true; }
+    if (app.tiraTeima) desenharTiraTeima();
     if (app.modo === 'local' && app.trava && app.partida) {
       if (!(app.pausaAte > 0)) passoTrava();
     } else if (app.modo === 'local' && app.rodando && app.partida && !(app.pausaAte > 0) && !app.entrevista) {
@@ -1156,6 +1158,7 @@
     $('sel-camera').addEventListener('change', function () { mudarPref('camera', this.value); });
     $('sel-ceu').addEventListener('change', function () { mudarPref('ceu', this.value, this.value === 'dia' ? 'Jogo de dia.' : 'Jogo à noite.'); });
     $('sel-efeitos').addEventListener('change', function () { mudarPref('efeitos', this.value); });
+    if ($('btn-fechar-tirateima')) $('btn-fechar-tirateima').addEventListener('click', fecharTiraTeima);
     $('btn-pular-intervalo').addEventListener('click', function () { if (app.pausaAte && !app.trava) app.pausaAte = agora(); });
     $('btn-tela-cheia').addEventListener('click', alternarTelaCheia);
     $('ent-enviar').addEventListener('click', function () { responderEntrevista($('ent-texto').value, false); });
@@ -1233,6 +1236,63 @@
     $('tv-cartao-tipo').textContent = (T.sigla || T.nome) + (ev.cor === 'vermelho' ? ' • EXPULSO' : '');
     $('tv-cartao-nome').textContent = (j && j.numero ? j.numero + ' ' : '') + ev.nome;
     box.hidden = false; app.cartaoAte = agora() + 5000;
+  }
+  // ===================== tira-teima do impedimento =====================
+  // quadradinho no canto da tela: o lance visto de cima, do passe até a bandeira, e depois parado no passe com a linha.
+  // O jogo não para: é só uma janelinha, com os quadros que já aconteceram (igual pra todo mundo).
+  function mostrarTiraTeima(ev) {
+    var box = $('tv-tirateima'), cv = $('cv-tirateima');
+    if (!box || !cv || !app.info || !app.partida || !app.partida.frames || ev.kPasse === undefined || ev.linhaX === undefined) return;
+    var fr = app.partida.frames, lista = [];
+    for (var i = 0; i < fr.length; i++) { var f = fr[i]; if (f[0] > ev.k) break; if (f[0] >= ev.kPasse - 12) lista.push(f); }
+    if (lista.length < 2) return;
+    var passe = lista[0]; lista.forEach(function (f) { if (f[0] <= ev.kPasse) passe = f; });
+    app.tiraTeima = { ev: ev, lista: lista, passe: passe, t0: agora(), ate: agora() + 9000 };
+    box.hidden = false;
+  }
+  function fecharTiraTeima() { app.tiraTeima = null; if ($('tv-tirateima')) $('tv-tirateima').hidden = true; }
+  function desenharTiraTeima() {
+    var tt = app.tiraTeima; if (!tt) return;
+    if (agora() > tt.ate || !app.info) return fecharTiraTeima();
+    var cv = $('cv-tirateima'), x = cv.getContext('2d'), W = cv.width, H = cv.height, info = app.info, n = info.n;
+    var C = info.campo, MW = C.w / 2, MH = C.h / 2, top = 30, mg = 10, sx = (W - 2 * mg) / C.w, sy = (H - top - mg) / C.h;
+    var X = function (v) { return mg + (v + MW) * sx; }, Y = function (v) { return top + (v + MH) * sy; };
+    var t = (agora() - tt.t0) / 1000, tocando = t < 5, f;
+    if (tocando) f = tt.lista[Math.min(tt.lista.length - 1, Math.floor(t / 5 * tt.lista.length))];
+    else f = tt.passe;
+    // gramado com faixas e as linhas
+    x.fillStyle = '#0b1220'; x.fillRect(0, 0, W, H);
+    for (var k = 0; k < 10; k++) { x.fillStyle = k % 2 ? '#2f8a3e' : '#2a7d38'; x.fillRect(X(-MW + k * C.w / 10), Y(-MH), C.w / 10 * sx + 1, C.h * sy); }
+    x.strokeStyle = 'rgba(255,255,255,.85)'; x.lineWidth = 1.5;
+    x.strokeRect(X(-MW), Y(-MH), C.w * sx, C.h * sy);
+    x.beginPath(); x.moveTo(X(0), Y(-MH)); x.lineTo(X(0), Y(MH)); x.stroke();
+    x.beginPath(); x.arc(X(0), Y(0), C.circulo * sx, 0, Math.PI * 2); x.stroke();
+    [-1, 1].forEach(function (lado) { var a = C.area, aw = Math.min(C.h - 4, 40.3 * C.w / 105); x.strokeRect(lado < 0 ? X(-MW) : X(MW - a), Y(-aw / 2), a * sx, aw * sy); });
+    // a linha do impedimento (do penúltimo defensor, na hora do passe)
+    var lx = X(tt.ev.linhaX);
+    x.save(); x.strokeStyle = '#facc15'; x.lineWidth = 3; x.setLineDash(tocando ? [6, 5] : []);
+    x.beginPath(); x.moveTo(lx, Y(-MH)); x.lineTo(lx, Y(MH)); x.stroke(); x.restore();
+    // jogadores e bola
+    for (var i = 0; i < n * 2; i++) {
+      var px = X(f[5 + i * 2]), py = Y(f[6 + i * 2]), T = info.times[i < n ? 0 : 1];
+      x.fillStyle = (T.cores && T.cores.primaria) || (i < n ? '#1d4ed8' : '#dc2626');
+      x.beginPath(); x.arc(px, py, 5.5, 0, Math.PI * 2); x.fill();
+      x.strokeStyle = '#fff'; x.lineWidth = 1.2; x.stroke();
+      if (i === tt.ev.idx || i === tt.ev.de) {
+        x.strokeStyle = i === tt.ev.idx ? '#ef4444' : '#ffffff'; x.lineWidth = 2.5;
+        x.beginPath(); x.arc(px, py, 10, 0, Math.PI * 2); x.stroke();
+      }
+    }
+    x.fillStyle = '#fff'; x.beginPath(); x.arc(X(f[1]), Y(f[2]), 3.5, 0, Math.PI * 2); x.fill();
+    // faixa de cima com o título e quanto ele estava à frente
+    x.fillStyle = 'rgba(11,18,32,.95)'; x.fillRect(0, 0, W, top - 4);
+    x.fillStyle = '#facc15'; x.font = '800 15px system-ui, Arial, sans-serif'; x.textBaseline = 'middle'; x.textAlign = 'left';
+    x.fillText(tocando ? 'REPLAY • IMPEDIMENTO' : 'TIRA-TEIMA • NA HORA DO PASSE', 8, (top - 4) / 2);
+    if (!tocando) {
+      var jx = tt.passe[5 + tt.ev.idx * 2], dir = tt.ev.linhaX >= 0 ? 1 : -1, frente = Math.max(0, (jx - tt.ev.linhaX) * dir);
+      x.textAlign = 'right'; x.fillStyle = '#fff'; x.font = '700 13px system-ui, Arial, sans-serif';
+      x.fillText(tt.ev.nome + (frente >= 0.1 ? ' • ' + frente.toFixed(1).replace('.', ',') + ' m à frente' : ''), W - 34, (top - 4) / 2);
+    }
   }
   function mostrarTroca(ev) {
     var T = app.info.times[ev.time]; if (!T) return;

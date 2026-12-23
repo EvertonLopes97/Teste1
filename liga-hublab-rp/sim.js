@@ -376,7 +376,13 @@
           if (d.cruzamento) return escolher([nome + ' cruza na área procurando ' + outro + '.', 'Cruzamento de ' + nome + ' pra ' + outro + '.']);
           if (d.longo) return escolher(['Lançamento de ' + nome + ' pra ' + outro + '.', nome + ' lança ' + outro + ' lá na frente.', nome + ' vira o jogo pra ' + outro + '.']);
           return escolher([nome + ' toca pra ' + outro + '.', nome + ' rola pra ' + outro + '.', nome + ' encontra ' + outro + '.', nome + ' com ' + outro + '.', nome + ' passa pra ' + outro + '.']);
-        case 'falta': return 'Falta de ' + nome + ' em ' + outro + '.';
+        case 'falta':
+          if (d.jeito === 'carrinho') return escolher(['Carrinho de ' + nome + ' em ' + outro + '. Falta.', nome + ' vai de carrinho e derruba ' + outro + '.']);
+          if (d.jeito === 'puxao') return escolher(['Puxão de camisa de ' + nome + ' em ' + outro + '. Falta.', nome + ' segura ' + outro + ' pela camisa. O juiz marca.']);
+          if (d.jeito === 'empurrao') return escolher(['Empurrão de ' + nome + ' nas costas de ' + outro + '. Falta.', nome + ' empurra ' + outro + ' por trás.']);
+          if (d.jeito === 'calco') return escolher(['Calço de ' + nome + ' em ' + outro + '.', nome + ' chega atrasado e acerta o pé de ' + outro + '.']);
+          if (d.jeito === 'trombada') return escolher(['Trombada de ' + nome + ' em ' + outro + '. Falta.', nome + ' entra com o corpo em ' + outro + '.']);
+          return 'Falta de ' + nome + ' em ' + outro + '.';
         case 'cartao':
           if (d.cor === 'amarelo') return escolher(['Cartão amarelo pra ' + nome + ', do ' + tm.nome + '.', 'O juiz mostra o amarelo pra ' + nome + '.', 'Amarelo pra ' + nome + '. Tem que tomar cuidado agora.']);
           if (d.segundo) return 'Segundo amarelo pra ' + nome + '! Tá expulso, o ' + tm.nome + ' fica com um a menos.';
@@ -420,6 +426,7 @@
       if (d.tipoDrible) ev.tipoDrible = d.tipoDrible;
       if (d.noCanto) ev.noCanto = true;
       if (d.outro) ev.outro = d.outro;
+      if (d.jeito) ev.jeito = d.jeito;
       if (tipo === 'passe') { ev.para = d.para; if (d.longo) ev.longo = true; if (d.cruzamento) ev.cruzamento = true; if (d.profundidade) ev.profundidade = true; }
       if (tipo === 'cartao') cartoesLista.push({ min: ev.min, minTexto: ev.minTexto, nome: ev.nome, time: ev.time, cor: d.cor, segundo: !!d.segundo, id: d.id || '' });
       ev.texto = texto(tipo, d);
@@ -476,7 +483,8 @@
     var VEL_CONDUZ = 3.5, VEL_PIQUE = 8.0, GIRO_PARADO = 9.0, GIRO_PIQUE = 2.6, FREIO = 9.0;
     function mover(p, tx, ty, corre, turbo) {
       var a = J(p).atr;
-      var maxV = (5.2 + a.vel * 0.035) * (corre ? 1 : 0.72) * (turbo || 1) * (0.82 + 0.18 * p.folego / 100);
+      var maxV = (R2 ? 4.6 + a.vel * 0.045 : 5.2 + a.vel * 0.035) * // regras 2: rápido é mais rápido e lento mais lento (média igual)
+                  (corre ? 1 : 0.72) * (turbo || 1) * (0.82 + 0.18 * p.folego / 100);
       if (st.dono === p.i) maxV *= 0.85;
       var dx = tx - p.x, dy = ty - p.y, dd = hyp(dx, dy), dvx = 0, dvy = 0;
       if (dd > 0.2) { var sp = Math.min(maxV, dd * 1.6); dvx = dx / dd * sp; dvy = dy / dd * sp; }
@@ -691,11 +699,12 @@
         var gapImp = m.x * dAt - linhaImpedimento(p.t);
         if (gapImp > 0.35) impedido = true;
         // atacante colado na linha que sai na hora errada (o passe demorou um tico): às vezes fica impedido
-        else if (gapImp > -3 && (J(m).pos === 'ATA' || alvo) && rng() < 0.5) impedido = true;
+        // (regras 2: só marca quem estava mesmo à frente, que o tira-teima mostra a linha)
+        else if (!R2 && gapImp > -3 && (J(m).pos === 'ATA' || alvo) && rng() < 0.5) impedido = true;
       }
       st.semImpedimento = false;
       st.dono = -1; p.cd = 0.45; st.ultimoToque = p.t;
-      st.passe = { de: p.i, para: k, t: p.t, cruz: cruz, impedido: impedido };
+      st.passe = { de: p.i, para: k, t: p.t, cruz: cruz, impedido: impedido, k: st.tick, linha: r2(linhaImpedimento(p.t) * dAt) };
       var dp = dadosJog(p.i); dp.outro = J(m).nome; dp.para = k; dp.longo = lancar && !cruz; dp.cruzamento = cruz; dp.cabeca = !!st.deCabeca; dp.profundidade = !!alvo; evento('passe', dp);
       stats[p.t].passes++;
       // cruzamento chega na altura da cabeça (1,7 m) pra cabeçada; o resto como antes
@@ -727,7 +736,7 @@
         stats[p.t].noAlvo++;
         var pDef = penalti ? clamp(0.12 + ag.goleiro / 500, 0.1, 0.35)
                            : clamp(0.54 + ag.goleiro / 160 + dg / 100 - a.chute / 220, 0.3, 0.93);
-        if (!penalti) pDef = 1 - (1 - pDef) * ritmoGol * (R2 ? 1.25 : 1); // regras 2: sem o gol contra falso do goleiro, o chute certo entra um pouco mais (placar continua de futebol)
+        if (!penalti) pDef = 1 - (1 - pDef) * ritmoGol * (R2 ? 1.12 : 1); // regras 2: sem o gol contra falso do goleiro, o chute certo entra um pouco mais (placar continua de futebol)
         if (cabeca) pDef = clamp(pDef + 0.04, 0, 0.95);
         res = rng() < pDef ? (rng() < 0.3 && !penalti ? 'espalmada' : 'defesa') : 'gol';
         y = (rng() * 2 - 1) * (GW / 2 - 0.35);
@@ -745,6 +754,12 @@
       var vChute = cabeca ? 13 + a.chute / 20 : (falta ? 22 + a.chute / 14 : 20 + a.chute / 10);
       chutarBola(gx + d * 0.4, y, vChute, false, z);
       // o goleiro lê o chute, espera um tico (reação) e mergulha pra chegar junto com a bola no ponto onde ela vai
+      // regras 2: no gol o goleiro também pula, mas chega atrasado (a bola passa por ele, não aparece dentro do gol)
+      if (R2 && res === 'gol' && !penalti) {
+        var tVg = dist(bola.x, bola.y, gx, y) / vChute, reG = Math.min(0.3, tVg * 0.45) + 0.12, sg = y - gk.y;
+        if (Math.abs(sg) > 0.6) gk.mergulho = { y: clamp(gk.y + sg * 0.75, -GW / 2, GW / 2), x: gx - d * 0.5, t: 0, reacao: reG, voo: Math.max(0.25, tVg - reG + 0.25), y0: gk.y, x0: gk.x,
+                                                lado: Math.abs(sg) > 0.9 ? sinal(sg) : 0, alto: z > 1.6 };
+      }
       if (res === 'defesa' || res === 'espalmada') {
         var tVoo = dist(bola.x, bola.y, gx, y) / vChute, reacao = Math.min(0.25, tVoo * 0.3);
         var salto = y - gk.y;
@@ -813,7 +828,7 @@
         var rolar = mp.idx >= 0 && mp.score > 4 && rng() < 0.6;
         if (!rolar && rng() < clamp((0.3 + xg * 1.6) * apetite, 0.3, 0.95) * ritmoChute + 0.05) { chutar(p, pressao, false); return; }
         if (rolar) { passar(p, mp.idx, false); return; }
-      } else if (fin !== 'trabalhada' && dg < C.area * 2.2 + alcance * escala && (a.chute > 70 || alcance >= 5) && pressao > 2.5 && rng() < 0.03 * ritmoChute * apetite * (1 + alcance / 6) * (fin === 'de_longe' ? 2.2 : 1)) { chutar(p, pressao, false); return; } // chute de fora, de vez em quando (mais pra quem tem carta de chute de longe)
+      } else if (fin !== 'trabalhada' && dg < C.area * 2.2 + alcance * escala && (a.chute > 70 || alcance >= 5) && pressao > (R2 ? 2.2 : 2.5) && rng() < (R2 ? 0.045 : 0.03) * ritmoChute * apetite * (1 + alcance / 6) * (fin === 'de_longe' ? 2.2 : 1)) { chutar(p, pressao, false); return; } // chute de fora, de vez em quando (mais pra quem tem carta de chute de longe)
       if (p.s !== 0 && p.x * dirTime(p.t) > -MW * 0.25 && rng() < 0.3 * (1 + (a.passe - 65) / 60) && passeEmProfundidade(p)) return;
       var estilo = times[p.t].estiloPasse;
       if ((estilo === 'longo' && rng() < 0.34 * Hab.gostoDePasse(jp, 'alto')) || (estilo !== 'longo' && Hab.tem(jp, 'lancador') && rng() < 0.12)) {
@@ -929,6 +944,8 @@
       stats[p.t].impedimentos++;
       var k = p.x >= 0 ? 0 : 1; st.bandeira[k] = 1; st.bandeiraT[k] = 3;
       evento('impedimento', dadosJog(i));
+      // pro tira-teima: onde estava a linha e em que quadro saiu o passe (só informação, não muda o jogo)
+      var evI = eventos[eventos.length - 1]; if (st.passe && st.passe.k !== undefined) { evI.linhaX = st.passe.linha; evI.kPasse = st.passe.k; evI.de = st.passe.de; }
       iniciarReinicio('falta', 1 - p.t, clamp(p.x, -MW + 1, MW - 1), clamp(p.y, -MH + 1, MH - 1), 2.2, -1);
       st.reinicio.indireta = true;
     }
@@ -1080,7 +1097,11 @@
         aplicarCartao(o, c, true);
         iniciarReinicio('penalti', c.t, d * (MW - C.marcaPenal), 0, 3, -1);
       } else {
-        var df = dadosJog(i); df.outro = J(c).nome; df.time = o.t; evento('falta', df);
+        var df = dadosJog(i); df.outro = J(c).nome; df.time = o.t;
+        // regras 2: o jeito da falta (só muda o texto e a animação, não sorteia nada): por trás é puxão ou empurrão,
+        // de frente ou de lado é carrinho, calço ou trombada
+        if (R2) { var atras = (o.x - c.x) * d < -0.2; df.jeito = atras ? (st.tick % 3 === 0 ? 'empurrao' : 'puxao') : ['carrinho', 'calco', 'trombada', 'carrinho'][st.tick % 4]; }
+        evento('falta', df);
         aplicarCartao(o, c, false);
         // perto do gol: falta perigosa. De frente pro gol é cobrança direta com barreira; aberta é cruzamento na área
         var dG = dist(c.x, c.y, d * MW, 0), perigosa = c.x * d > 0 && dG < 36 * escala;
@@ -1110,7 +1131,7 @@
         if (alvoDrible && c.drib.falhou) pDesarme *= 1.6; // se enrolou na finta: fica fácil tirar
         pDesarme *= (0.5 + 0.5 * Hab.forcaDoMarcador(J(c))) * (1 + Hab.bonusMarcacao(ao)); // Driblador/Zigue-zague escapam; Marcação individual pega mais
         // entrada atrasada ou puxão: falta mesmo sem tirar a bola (mais com pressão alta e contra quem dribla)
-        var agress = 0.024 * (times[o.t].pressao === 'alta' ? 1.4 : (times[o.t].pressao === 'baixa' ? 0.75 : 1)) * (c.drib ? 1.6 : 1) * (1.2 - ao.defesa / 250) * (naPropriaArea(o, c.x, c.y) ? 0.06 : 1) * (st.amarelos[J(o).id] ? 0.4 : 1); // pendurado chega mais leve
+        var agress = 0.024 * (times[o.t].pressao === 'alta' ? 1.4 : (times[o.t].pressao === 'baixa' ? 0.75 : 1)) * (c.drib ? 1.6 : 1) * (1.2 - ao.defesa / 250) * (naPropriaArea(o, c.x, c.y) ? 0.06 : 1) * (st.amarelos[J(o).id] ? 0.4 : 1) * (R2 ? 1.25 : 1); // pendurado chega mais leve; regras 2: um pouco mais de falta
         if (rng() < agress) return cometerFalta(o, i, c);
         if (rng() >= pDesarme) continue;
         if (c.drib) c.drib = null;
@@ -1221,6 +1242,12 @@
         }
         if (ch.res === 'espalmada') {
           evento('espalmada', dados);
+          if (R2) { // a bola bate na mão do goleiro e sobe por cima do travessão: sai pela linha de fundo e vira escanteio
+            var Ge = jog[gk]; if (Ge.mergulho) { Ge.caido = 0.9; Ge.ladoCaido = Ge.mergulho.lado; Ge.mergulho = null; }
+            bola.x = ch.d * (MW + 0.25); bola.z = C.alturaGol + 0.35; bola.vx = ch.d * 3.2; bola.vz = 4; bola.vy = sinal(ch.y || 1) * 1.5; // já por cima do travessão, passando a linha
+            st.dono = -1; st.passe = null; st.ultimoToque = 1 - atk.t;
+            return false;
+          }
           stats[atk.t].escanteios++;
           iniciarReinicio('escanteio', atk.t, ch.d * MW, sinal(ch.y || 1) * MH, 2.5, -1, true);
           return true;

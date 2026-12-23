@@ -29,7 +29,7 @@
     pele: ['1', '2', '3', '4', '5', '6', '7'],
     cabelo: ['careca', 'raspado', 'curto', 'degrade', 'social', 'franja', 'espetado', 'topete', 'undercut', 'black', 'cacheado', 'trancas', 'dreads', 'moicano', 'longo', 'rabo', 'coque'],
     corCabelo: Object.keys(COR_CABELO),
-    barba: ['nenhuma', 'rala', 'bigode', 'cavanhaque', 'cheia'],
+    barba: ['nenhuma', 'rala', 'bigode', 'cavanhaque', 'cheia', 'curta', 'contorno', 'costeleta', 'cavanhaqueLongo', 'bigodao', 'ancora'],
     corBarba: ['cabelo', 'preto', 'castanho', 'ruivo', 'loiro', 'grisalho'],
     manga: ['curta', 'longa'],
     chuteira: Object.keys(COR_CHUTEIRA),
@@ -84,7 +84,8 @@
   };
   var NOMES_DETALHE = { queixo: 'Queixo', macas: 'Maçãs do rosto', boca: 'Boca', orelhas: 'Orelhas', sobrancelha: 'Sobrancelha', marca: 'Marca no rosto' };
   var NOMES_COR_BARBA = { cabelo: 'Combina com o cabelo', preto: 'Preta', castanho: 'Castanha', ruivo: 'Ruiva', loiro: 'Loira', grisalho: 'Grisalha' };
-  var NOMES_BARBA = { nenhuma: 'Sem barba', rala: 'Rala', bigode: 'Bigode', cavanhaque: 'Cavanhaque', cheia: 'Cheia' };
+  var NOMES_BARBA = { nenhuma: 'Sem barba', rala: 'Rala', bigode: 'Bigode', cavanhaque: 'Cavanhaque', cheia: 'Cheia', curta: 'Curta (fechada)', contorno: 'Só no contorno',
+                     costeleta: 'Costeleta', cavanhaqueLongo: 'Cavanhaque comprido', bigodao: 'Bigodão', ancora: 'Bigode e queixo' };
   var NOMES_COR_CABELO = { preto: 'Preto', castanho: 'Castanho', loiro: 'Loiro', ruivo: 'Ruivo', grisalho: 'Grisalho', platinado: 'Platinado',
     azul: 'Azul', verde: 'Verde', rosa: 'Rosa', vermelho: 'Vermelho' };
 
@@ -272,7 +273,7 @@
     var p = [];
     p.push('pele tom ' + v.pele + ' de 7');
     if (v.cabelo === 'careca') p.push('careca'); else p.push('cabelo ' + v.cabelo + ' ' + v.corCabelo);
-    if (v.barba !== 'nenhuma') p.push(v.barba === 'cheia' ? 'barba cheia' : v.barba === 'rala' ? 'barba rala' : v.barba);
+    if (v.barba !== 'nenhuma') p.push(v.barba === 'cheia' ? 'barba cheia' : v.barba === 'rala' ? 'barba rala' : v.barba === 'curta' ? 'barba curta' : (NOMES_BARBA[v.barba] || v.barba).toLowerCase());
     p.push('camisa de manga ' + v.manga);
     p.push(v.estiloChuteira === 'time' ? 'chuteira nas cores do time' + (v.cano === 'alto' ? ' de cano alto' : '') :
       'chuteira ' + v.chuteira + (v.estiloChuteira && v.estiloChuteira !== 'lisa' ? ', desenho ' + (NOMES_EST_CHUT[v.estiloChuteira] || v.estiloChuteira).toLowerCase() + ' em ' + (v.corChuteira2 || 'branca') : '') + (v.cano === 'alto' ? ' de cano alto' : ''));
@@ -388,6 +389,13 @@
     if (v.barba === 'rala') { ctx.globalAlpha = 0.35; ctx.beginPath(); ctx.ellipse(128, 150, largC - 8, 24, 0, 0, Math.PI); ctx.fill(); ctx.globalAlpha = 1; }
     if (v.barba === 'cavanhaque') ctx.fillRect(116, 156, 24, 16);
     if (v.barba === 'bigode' || v.barba === 'cavanhaque' || v.barba === 'cheia') ctx.fillRect(110, 140, 36, 6);
+    // barbas novas (23/12)
+    if (v.barba === 'curta') { ctx.globalAlpha = 0.7; ctx.beginPath(); ctx.ellipse(128, 150, largC - 7, 24, 0, 0, Math.PI); ctx.fill(); ctx.fillRect(110, 140, 36, 5); ctx.globalAlpha = 1; }
+    if (v.barba === 'contorno') { ctx.save(); ctx.lineWidth = 7; ctx.strokeStyle = ctx.fillStyle; ctx.beginPath(); ctx.ellipse(128, 146, largC - 8, 28, 0, 0.1, Math.PI - 0.1); ctx.stroke(); ctx.restore(); }
+    if (v.barba === 'costeleta') { ctx.fillRect(128 - largC + 4, 116, 9, 26); ctx.fillRect(128 + largC - 13, 116, 9, 26); }
+    if (v.barba === 'cavanhaqueLongo') { ctx.fillRect(110, 140, 36, 6); ctx.fillRect(117, 154, 22, 26); }
+    if (v.barba === 'bigodao') { ctx.beginPath(); ctx.ellipse(128, 143, 24, 6, 0, 0, Math.PI * 2); ctx.fill(); }
+    if (v.barba === 'ancora') { ctx.fillRect(110, 140, 36, 6); ctx.fillRect(118, 156, 20, 14); }
     ctx.fillStyle = '#7a2e2e'; ctx.beginPath(); ctx.ellipse(128, 151, 14, 4.5, 0, 0, Math.PI); ctx.fill();
     ctx.restore();
   }

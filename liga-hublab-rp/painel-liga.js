@@ -1391,7 +1391,7 @@
     m.appendChild(cartaoAmistosoAgora(c.sigla || pref.sigla));
     m.appendChild(cartaoTabela(c.sigla));
     m.appendChild(cartaoAmistosos(c));
-    m.appendChild(cartaoRanking(c.sigla));
+    // 23/12: sem o Ranking HubLab dos amistosos (pedido do Everton): fica só a tabela da liga principal
     var prox = G.proximaRodada(liga);
     if (prox.length) {
       var lista = h('div', { class: 'jogos-lista' });
@@ -1622,7 +1622,7 @@
       var meu = podeMexer(a.fora) && (c.sigla === a.fora || (servidor && servidor.admin));
       corpo.appendChild(h('div', { class: 'linha-proposta' }, h('p', {}, casa.nome + ' chamou ' + fora.nome + ' pra um amistoso (' + quando + '). Esperando ' + fora.nome + ' responder.'),
         meu ? h('div', { class: 'botoes' },
-          botao('Aceitar', function () { acao(G.responderAmistoso(liga, a.id, a.fora, true), 'Amistoso marcado. Ele vale pro ranking.'); }, 'principal'),
+          botao('Aceitar', function () { acao(G.responderAmistoso(liga, a.id, a.fora, true), 'Amistoso marcado. Ele não vale ponto.'); }, 'principal'),
           botao('Recusar', function () { acao(G.responderAmistoso(liga, a.id, a.fora, false), 'Amistoso recusado.'); })) : null));
     });
     if (c.sigla && podeMexer(c.sigla)) {
@@ -1635,11 +1635,11 @@
           if (!quando2.value || isNaN(ms)) return aviso('Escolha o dia e a hora do amistoso.', true);
           if (ms < Date.now() + 10 * 60000) return aviso('Marque o amistoso pra daqui a pelo menos 10 minutos.', true);
           acao(G.proporAmistoso(liga, c.sigla, adv.value, new Date(ms).toISOString()), function (r) {
-            return r.amistoso && r.amistoso.status === 'aceito' ? 'Amistoso marcado. Ele vale pro ranking.' : r.amistoso && r.amistoso.status === 'recusado' ? 'O outro time recusou. Tente outro.' : 'Convite mandado. Falta o outro time aceitar.';
+            return r.amistoso && r.amistoso.status === 'aceito' ? 'Amistoso marcado. Ele não vale ponto.' : r.amistoso && r.amistoso.status === 'recusado' ? 'O outro time recusou. Tente outro.' : 'Convite mandado. Falta o outro time aceitar.';
           });
         }, 'principal')));
     }
-    return cartao('Amistosos', corpo, h('p', { class: 'ajuda' }, 'Os dois times precisam aceitar. O amistoso passa no horário, ao vivo, e conta pro Ranking HubLab (não entra na classificação do campeonato).'));
+    return cartao('Amistosos', corpo, h('p', { class: 'ajuda' }, 'Os dois times precisam aceitar. O amistoso passa no horário, ao vivo, e não vale ponto (a classificação é só com os jogos da liga).'));
   }
   // próximo adversário na tabela: escudo pequeno e a sigla, com o nome pra quem usa leitor de tela
   function proximoNaTabela(sigla) {
@@ -1869,6 +1869,18 @@
     [p1, p2].forEach(function (x) { x.addEventListener('change', function () { mod.redesenhar(); }); });
     [r1, r2].forEach(function (x) { x.addEventListener('change', function () { rmod.redesenhar(); }); });
     [mod, ca, me, gk, dt, pat, gol, mgt, cn, rmod, r1, r2, p1, p2].forEach(function (x) { x.addEventListener('input', previaU); x.addEventListener('change', previaU); });
+    // uniformes prontos: um toque preenche modelo e cores (dá pra mexer depois em cada parte, e só vale ao salvar)
+    var UNIF = window.LigaUniformes, prontos = h('div', { class: 'escolha-visual prontos-uni', role: 'group', 'aria-label': 'Uniformes prontos' });
+    ((UNIF && UNIF.PRONTOS) || []).forEach(function (k) {
+      var cvk = h('canvas', { width: 58, height: 58, 'aria-hidden': 'true' });
+      try { A.miniaturaCamisa(cvk.getContext('2d'), 58, 58, k.modelo, k.primaria, k.secundaria); } catch (e) { /* sem canvas */ }
+      prontos.appendChild(h('button', { type: 'button', class: 'opcao-img', title: k.nome, 'aria-label': 'Usar o uniforme pronto ' + k.nome, onclick: function () {
+        p1.value = k.primaria; p2.value = k.secundaria; dt.value = k.detalhe; ca.value = k.calcao; me.value = k.meiao; gol.value = k.gola;
+        cn.value = A.claro && A.claro(k.primaria) ? '#111111' : '#ffffff';
+        mod.value = k.modelo; mod.redesenhar(); previaU();
+        aviso('Uniforme pronto "' + k.nome + '" aplicado. Ajuste o que quiser e toque em Salvar uniforme.');
+      } }, cvk, h('span', {}, k.nome)));
+    });
     var sig = entrada('text', c.sigla, { maxlength: 3, autocapitalize: 'characters', 'aria-label': 'Sigla do time, 3 letras' });
     var trocarSig = botao('Trocar a sigla', function () {
       var nova = String(sig.value || '').trim().toUpperCase(), velha = c.sigla;
@@ -1892,6 +1904,7 @@
       h('div', { class: 'campos' }, campo('Cor principal', p1), campo('Segunda cor', p2)),
       h('div', { class: 'botoes' }, salvarCores, h('a', { class: 'botao', href: 'escudo.html?time=' + encodeURIComponent(c.sigla) }, 'Criar ou trocar o escudo'))), cartaoDados);
     m.appendChild(cartao('Uniforme', h('div', { class: 'dois' }, h('div', {},
+      h('details', { class: 'dobra-prontos', open: true }, h('summary', {}, 'Uniformes prontos (' + prontos.childNodes.length + ')'), prontos),
       h('h3', {}, 'Modelo da camisa'), mod,
       h('div', { class: 'campos' }, campo('Detalhe e gola', dt), campo('Calção', ca), campo('Meião', me), campo('Goleiro', gk), campo('Patrocínio', pat)),
       h('div', { class: 'campos' }, campo('Gola', gol), campo('Manga', mgt), campo('Cor do número', cn)),
@@ -1989,7 +2002,9 @@
       h('p', { class: 'ajuda' }, 'Aqui você sobe as artes prontas do time. A imagem que você subir aparece no lugar do desenho feito aqui no painel, e vale no painel, no estádio e no jogo 3D. Pra voltar pro desenho, é só remover.'));
     if (!servidor || !BASE_OFICIAL) { sec.appendChild(h('p', { class: 'ajuda' }, 'Subir imagem só funciona na liga oficial, entrando com a sua conta.')); return sec; }
     var lista = h('div', { class: 'artes' }); sec.appendChild(lista);
-    ARTES.forEach(function (cfg) {
+    var uniOn = ESC && ESC.uniformeEnviadoLigado && ESC.uniformeEnviadoLigado();
+    if (!uniOn) sec.insertBefore(h('p', { class: 'ajuda' }, 'O uniforme enviado como imagem está desligado enquanto a gente testa. Monte o uniforme no cartão Uniforme, com um dos modelos prontos.'), lista);
+    ARTES.filter(function (cfg) { return uniOn || !/^uniforme/.test(cfg.tipo); }).forEach(function (cfg) {
       var tem = ((c.identidade || {}).imagens || {})[cfg.tipo], end = ESC && ESC.enderecoDoTime ? ESC.enderecoDoTime(c.sigla, cfg.tipo) : '';
       var previa = h('img', { class: 'arte-previa', alt: tem ? cfg.nome + ' que você subiu' : 'Sem imagem ainda', src: end || 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', crossorigin: 'anonymous' });
       var arq = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', 'aria-label': 'Escolher imagem: ' + cfg.nome });
@@ -2482,11 +2497,26 @@
     var cv = h('canvas', { width: 96, height: 96, class: 'rosto', role: 'img', 'aria-label': tr.img ? 'Foto do treinador' : 'Sem foto do treinador' });
     if (tr.img) desenharRostoEm(cv, { img: tr.img }); else desenharRostoEm(cv, { nome: tr.nome || 'Treinador', pos: 'MEI', id: 'treinador-' + c.sigla }, '#111827');
     var nome = entrada('text', tr.nome || '', { maxlength: 30 }), foto = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp' });
+    // avatar do treinador (23/12): monta igual ao do jogador; começa no avatar salvo, ou no do jogador do dono
+    var base = rostoTreinador(c), visIni = tr.visual || base.visual || (V ? V.gerarVisual('treinador-' + c.sigla, 'MEI') : {});
+    var cvAv = h('canvas', { width: 96, height: 96, class: 'rosto', role: 'img', 'aria-label': 'Avatar do treinador' });
+    var visT = camposVisual(visIni, function () { desenharRostoEm(cvAv, { id: 'treinador-' + c.sigla, nome: tr.nome || 'Treinador', pos: 'MEI', visual: visT.valor() }, c.cores.primaria); }, c.cores);
+    var usarAv = h('input', { type: 'checkbox' }); usarAv.checked = !!tr.usarAvatar || (!tr.img && !!tr.visual);
+    desenharRostoEm(cvAv, { id: 'treinador-' + c.sigla, nome: tr.nome || 'Treinador', pos: 'MEI', visual: visT.valor() }, c.cores.primaria);
     m.appendChild(cartao('Treinador', h('div', { class: 'ficha' }, cv, h('div', {},
       h('div', { class: 'campos' }, campo('Nome do treinador', nome), campo('Foto', foto)),
       botao('Salvar treinador', function () {
         lerFoto(foto.files[0], function (img) { if (img === null) return; var d = { nome: nome.value }; if (img) d.img = img; acao(G.editarTreinador(liga, c.sigla, d), 'Treinador salvo.'); });
-      }, 'principal')))));
+      }, 'principal'))),
+      h('details', { class: 'grupo-visual', open: !tr.img }, h('summary', {}, 'Avatar do treinador (montar o rosto)'),
+        h('p', { class: 'ajuda' }, 'Monte o treinador do seu jeito. Ele aparece na coletiva, nas artes e na beira do campo. Se marcar a opção abaixo, ele vale mesmo tendo foto.'),
+        h('div', { class: 'ficha' }, cvAv, h('label', { class: 'linha' }, usarAv, ' Usar este avatar no lugar da foto')),
+        visT.el,
+        h('div', { class: 'botoes' }, botao('Salvar avatar do treinador', function () {
+          acao(G.editarTreinador(liga, c.sigla, { visual: visT.valor(), usarAvatar: usarAv.checked }), 'Avatar do treinador salvo. Ele fica igual a esse em todo lugar.');
+        }, 'principal'), botao('Voltar pro rosto do meu jogador', function () {
+          acao(G.editarTreinador(liga, c.sigla, { visual: null, usarAvatar: false }), 'Pronto: o treinador volta a usar o rosto do seu jogador.');
+        })))));
     // dono
     var novo = entrada('text', c.dono || '', { maxlength: 40 });
     m.appendChild(cartao('Dono do time',
@@ -2872,6 +2902,7 @@
   // rosto do treinador: a foto dele; sem foto, a foto ou o rosto do jogador do dono do time
   function rostoTreinador(c) {
     var t = c.treinador || {}, m = c.dono ? G0.meuJogador(liga, c.dono) : null, j = m && m.j;
+    if (t.visual && (t.usarAvatar || !t.img)) return { img: '', visual: t.visual }; // avatar montado do treinador
     return { img: t.img || (j && j.img) || '', visual: (j && j.visual) || null };
   }
   // ---- gravar a resposta (até 1 minuto) ----

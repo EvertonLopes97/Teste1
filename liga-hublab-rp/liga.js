@@ -398,7 +398,7 @@
       var irmaos = tor.jogos.filter(function (x) { return x.confronto === jogo.confronto; });
       if (irmaos[irmaos.length - 1] === jogo) vencedorConfronto(tor, jogo.confronto); // empate no fim vai pros pênaltis
     }
-    noticia(liga, casa.nome + ' ' + jogo.placar[0] + ' x ' + jogo.placar[1] + ' ' + fora.nome + (jogo.penaltis ? ' (pênaltis ' + jogo.penaltis[0] + ' x ' + jogo.penaltis[1] + ')' : '') + (tor ? ' (' + tor.nome + ')' : oficial ? '' : ' (amistoso, vale pro ranking)'));
+    noticia(liga, casa.nome + ' ' + jogo.placar[0] + ' x ' + jogo.placar[1] + ' ' + fora.nome + (jogo.penaltis ? ' (pênaltis ' + jogo.penaltis[0] + ' x ' + jogo.penaltis[1] + ')' : '') + (tor ? ' (' + tor.nome + ')' : oficial ? '' : ' (amistoso)'));
     if (tor) { avancarTorneio(liga, tor); return rel; }
     if (oficial && liga.jogos.filter(function (j) { return j.rodada === jogo.rodada && !j.placar; }).length === 0) fecharRodada(liga);
     return rel;
@@ -1062,6 +1062,9 @@
       if (img.length > 400000) return erro('Foto grande demais. Use uma menor (até uns 300 KB).');
       c.treinador.img = img;
     }
+    // 23/12: avatar próprio do treinador (montado como o do jogador). Sem ele, usa o do jogador do dono.
+    if (p.visual !== undefined) c.treinador.visual = p.visual && V ? V.normalizarVisual(p.visual, 'treinador-' + sigla, 'MEI') : null;
+    if (p.usarAvatar !== undefined) c.treinador.usarAvatar = !!p.usarAvatar;
     return { ok: true, treinador: clone(c.treinador) };
   }
   var LIMITE_ELENCO = 30;
@@ -1295,7 +1298,9 @@
   var MODELOS_CAMISA = ['lisa', 'listras', 'listrasFinas', 'listrasLargas', 'aros', 'arosFinos', 'faixa', 'faixaPeito', 'faixaCentral', 'metade',
                         'quartos', 'xadrez', 'degrade', 'vPeito', 'ombros', 'laterais', 'pinceladas', 'gola', 'cruz', 'diagonalDupla',
                         'losangos', 'bolinhas', 'zigueZague', 'chevrons', 'faixaDupla', 'duasVerticais', 'faixaInvertida', 'ondas', 'camuflado',
-                        'pixel', 'barra', 'metadeCima', 'listrasSomem', 'xadrezGrande', 'raios', 'tresListras', 'lateralLarga'];
+                        'pixel', 'barra', 'metadeCima', 'listrasSomem', 'xadrezGrande', 'raios', 'tresListras', 'lateralLarga',
+                        'golaLarga', 'metadeDiagonal', 'listrasDiagonais', 'arosLargos', 'peitoral', 'tresFaixasLado', 'gradeFina', 'listraUnica',
+                        'listrasOnduladas', 'pontas', 'faixaBaixa', 'ombroUnico', 'mosaico', 'faixaCurva'];
   var DESENHOS_BANDEIRA = ['listras', 'verticais', 'diagonal', 'cruz', 'escudo', 'estrela', 'metade', 'xadrez', 'triangulo', 'faixaLateral',
                            'arosFinos', 'quartos', 'moldura', 'sol', 'verticaisFinas', 'tricolor', 'tricolorDeitada', 'circulo', 'losango',
                            'diagonalDupla', 'chevron', 'ondas', 'estrelas', 'bordaDupla', 'cantoSuperior'];

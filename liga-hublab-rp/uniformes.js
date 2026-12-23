@@ -96,8 +96,66 @@
       'if (fract(atan(p.y - 1.38, p.x) * 12.0 / 6.2832 + 2.0) < 0.5) c = uC2;'),
     regra('tresListras', 'Três listras no peito', function (x, y) { return Math.abs(x) < 0.18 && y > 1.15 && fr(x * 10 + 2) < 0.5; },
       'if (abs(p.x) < 0.18 && p.y > 1.15 && fract(p.x * 10.0 + 2.0) < 0.5) c = uC2;'),
-    regra('lateralLarga', 'Lados de outra cor', function (x) { return Math.abs(x) > 0.15; }, 'if (abs(p.x) > 0.15) c = uC2;')
+    regra('lateralLarga', 'Lados de outra cor', function (x) { return Math.abs(x) > 0.15; }, 'if (abs(p.x) > 0.15) c = uC2;'),
+    // 23/12: mais modelos
+    regra('golaLarga', 'Gola larga', function (x, y) { return y > 1.42; }, 'if (p.y > 1.42) c = uC2;'),
+    regra('metadeDiagonal', 'Metade na diagonal', function (x, y) { return x > (y - 1.25) * 0.9; }, 'if (p.x > (p.y - 1.25) * 0.9) c = uC2;'),
+    regra('listrasDiagonais', 'Listras na diagonal', function (x, y) { return fr((x + y * 0.8 + 2) * 8) < 0.4; },
+      'if (fract((p.x + p.y * 0.8 + 2.0) * 8.0) < 0.4) c = uC2;'),
+    regra('arosLargos', 'Aros largos', function (x, y) { return fr(y * 3.5) < 0.5; }, 'if (fract(p.y * 3.5) < 0.5) c = uC2;'),
+    regra('peitoral', 'Peito de outra cor', function (x, y) { return y > 1.28 && Math.abs(x) < 0.2; }, 'if (p.y > 1.28 && abs(p.x) < 0.2) c = uC2;'),
+    regra('tresFaixasLado', 'Três faixas do lado', function (x, y) { return Math.abs(x) > 0.2 && fr(Math.abs(x) * 40) < 0.45; },
+      'if (abs(p.x) > 0.2 && fract(abs(p.x) * 40.0) < 0.45) c = uC2;'),
+    regra('gradeFina', 'Grade fina', function (x, y) { return fr((x + 2) * 12) < 0.12 || fr(y * 12) < 0.12; },
+      'if (fract((p.x + 2.0) * 12.0) < 0.12 || fract(p.y * 12.0) < 0.12) c = uC2;'),
+    regra('listraUnica', 'Uma listra do lado', function (x) { return Math.abs(x - 0.12) < 0.04; }, 'if (abs(p.x - 0.12) < 0.04) c = uC2;'),
+    regra('listrasOnduladas', 'Listras onduladas', function (x, y) { return fr((x + Math.sin(y * 14) * 0.03 + 2) * 8) < 0.4; },
+      'if (fract((p.x + sin(p.y * 14.0) * 0.03 + 2.0) * 8.0) < 0.4) c = uC2;'),
+    regra('pontas', 'Pontas', function (x, y) { return fr(y * 6 - Math.abs(fr((x + 2) * 6) - 0.5)) < 0.35; },
+      'if (fract(p.y * 6.0 - abs(fract((p.x + 2.0) * 6.0) - 0.5)) < 0.35) c = uC2;'),
+    regra('faixaBaixa', 'Faixa na barriga', function (x, y) { return y > 1.1 && y < 1.18; }, 'if (p.y > 1.1 && p.y < 1.18) c = uC2;'),
+    regra('ombroUnico', 'Um ombro de outra cor', function (x, y) { return y > 1.36 && x < -0.05; }, 'if (p.y > 1.36 && p.x < -0.05) c = uC2;'),
+    regra('mosaico', 'Mosaico', function (x, y) { return fr(Math.sin(Math.floor((x + 2) * 9) * 12.9 + Math.floor(y * 9) * 78.2) * 437.5) < 0.35; },
+      'if (fract(sin(floor((p.x + 2.0) * 9.0) * 12.9 + floor(p.y * 9.0) * 78.2) * 437.5) < 0.35) c = uC2;'),
+    regra('faixaCurva', 'Faixa curva', function (x, y) { return Math.abs(y - 1.3 + x * x * 2) < 0.04; }, 'if (abs(p.y - 1.3 + p.x * p.x * 2.0) < 0.04) c = uC2;')
   ];
+
+  // uniformes prontos (modelo + cores): um toque e o time já sai vestido, depois dá pra mexer em cada parte.
+  // Combinações de cor genéricas, sem nome nem marca de clube nenhum.
+  var PRONTOS = [
+    ['Clássico preto e branco', 'listras', '#111111', '#ffffff', '#ffffff', '#111111', '#111111', 'redonda'],
+    ['Alvinegro liso', 'lisa', '#ffffff', '#111111', '#111111', '#111111', '#ffffff', 'v'],
+    ['Tricolor de faixa', 'faixa', '#ffffff', '#d11a2a', '#111111', '#111111', '#ffffff', 'redonda'],
+    ['Rubro-negro aros', 'aros', '#d11a2a', '#111111', '#ffffff', '#111111', '#d11a2a', 'redonda'],
+    ['Celeste e branco', 'listrasLargas', '#5ab4f0', '#ffffff', '#111111', '#111111', '#ffffff', 'v'],
+    ['Verde e branco', 'arosFinos', '#119c45', '#ffffff', '#ffffff', '#ffffff', '#119c45', 'redonda'],
+    ['Azul royal', 'ombros', '#1d4ed8', '#ffffff', '#ffffff', '#ffffff', '#1d4ed8', 'v'],
+    ['Grená com faixa', 'faixaPeito', '#8b1e2d', '#c9a227', '#c9a227', '#ffffff', '#8b1e2d', 'redonda'],
+    ['Laranja moderno', 'degrade', '#f57c00', '#ffd400', '#111111', '#111111', '#f57c00', 'v'],
+    ['Amarelo e azul', 'laterais', '#ffd400', '#1d4ed8', '#1d4ed8', '#1d4ed8', '#ffffff', 'redonda'],
+    ['Vinho e azul', 'metade', '#7a1630', '#0b1f4d', '#ffffff', '#ffffff', '#7a1630', 'redonda'],
+    ['Branco com V', 'vPeito', '#ffffff', '#1d4ed8', '#1d4ed8', '#1d4ed8', '#ffffff', 'v'],
+    ['Xadrez vermelho', 'xadrez', '#ffffff', '#d11a2a', '#d11a2a', '#ffffff', '#ffffff', 'redonda'],
+    ['Marinho e dourado', 'faixaCentral', '#0b1f4d', '#c9a227', '#c9a227', '#0b1f4d', '#0b1f4d', 'v'],
+    ['Roxo de raios', 'raios', '#6d28d9', '#b794f4', '#ffffff', '#111111', '#6d28d9', 'redonda'],
+    ['Grafite e limão', 'pontas', '#3f4650', '#9be22d', '#9be22d', '#3f4650', '#3f4650', 'v'],
+    ['Turquesa ondas', 'ondas', '#14b8a6', '#ffffff', '#ffffff', '#0b1f4d', '#14b8a6', 'redonda'],
+    ['Preto camuflado', 'camuflado', '#111111', '#3f4650', '#9be22d', '#111111', '#111111', 'redonda'],
+    ['Branco e verde diagonal', 'metadeDiagonal', '#ffffff', '#119c45', '#119c45', '#119c45', '#ffffff', 'v'],
+    ['Vermelho peito branco', 'peitoral', '#d11a2a', '#ffffff', '#ffffff', '#ffffff', '#d11a2a', 'redonda'],
+    ['Azul celeste retrô', 'golaLarga', '#5ab4f0', '#ffffff', '#ffffff', '#0b1f4d', '#5ab4f0', 'redonda'],
+    ['Listras diagonais', 'listrasDiagonais', '#1d4ed8', '#ffd400', '#ffd400', '#1d4ed8', '#1d4ed8', 'v'],
+    ['Rosa e preto', 'tresFaixasLado', '#ec4899', '#111111', '#111111', '#111111', '#ec4899', 'v'],
+    ['Coral moderno', 'faixaCurva', '#ff6f61', '#ffffff', '#ffffff', '#0b1f4d', '#ff6f61', 'redonda'],
+    ['Prata e marinho', 'gradeFina', '#c7ccd4', '#0b1f4d', '#0b1f4d', '#0b1f4d', '#c7ccd4', 'redonda'],
+    ['Verde-escuro e dourado', 'quartos', '#0f5132', '#c9a227', '#c9a227', '#0f5132', '#0f5132', 'v'],
+    ['Preto e laranja', 'listraUnica', '#111111', '#f57c00', '#f57c00', '#111111', '#111111', 'v'],
+    ['Branco mosaico', 'mosaico', '#ffffff', '#5ab4f0', '#5ab4f0', '#ffffff', '#ffffff', 'redonda'],
+    ['Amarelo de faixa baixa', 'faixaBaixa', '#ffd400', '#119c45', '#119c45', '#119c45', '#ffd400', 'redonda'],
+    ['Bege retrô', 'arosLargos', '#e8d8b5', '#6b3e1e', '#6b3e1e', '#6b3e1e', '#e8d8b5', 'redonda'],
+    ['Azul e vermelho listrado', 'listrasOnduladas', '#1d4ed8', '#d11a2a', '#ffffff', '#1d4ed8', '#1d4ed8', 'v'],
+    ['Lilás de ombro', 'ombroUnico', '#b794f4', '#6d28d9', '#6d28d9', '#ffffff', '#b794f4', 'v']
+  ].map(function (k, i) { return { id: 'pronto' + (i + 1), nome: k[0], modelo: k[1], primaria: k[2], secundaria: k[3], detalhe: k[4], calcao: k[5], meiao: k[6], gola: k[7] }; });
   var POR_ID = {}; PADROES.forEach(function (p) { POR_ID[p.id] = p; });
 
   // paleta pronta (dá também pra escolher qualquer cor no seletor)
@@ -133,5 +191,5 @@
   }
 
   return { PADROES: PADROES.map(function (p) { return p.id; }), NOMES: PADROES.reduce(function (o, p) { o[p.id] = p.nome; return o; }, {}),
-           PALETA: PALETA, existe: existe, pintar2D: pintar2D, glsl: glsl, miniatura: miniatura, contorno: contorno };
+           PRONTOS: PRONTOS, PALETA: PALETA, existe: existe, pintar2D: pintar2D, glsl: glsl, miniatura: miniatura, contorno: contorno };
 });

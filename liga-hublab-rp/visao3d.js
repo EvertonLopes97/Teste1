@@ -157,7 +157,7 @@
     var texRede = this.texturaCanvas(nc); texRede.wrapS = texRede.wrapT = T.RepeatWrapping; texRede.repeat.set(larg * 2.5, alt * 2.5);
     var matRede = new T.MeshStandardMaterial({ map: texRede, transparent: true, alphaTest: 0.2, side: T.DoubleSide, depthWrite: false, roughness: 1 });
     var self = this;
-    this.postes = []; this.vibraTrave = null; this.voo = null; this.bolaFora = null; this.semBolaAte = 0;
+    this.postes = []; this.vibraTrave = null; this.voo = null; this.bolaFora = null; this.semBolaAte = 0; this.faixaImp = null;
     [-1, 1].forEach(function (s) {
       [-1, 1].forEach(function (lado) {
         var poste = new T.Mesh(new T.CylinderGeometry(0.06, 0.06, alt, 12), matTrave);
@@ -253,10 +253,11 @@
     this.texLed = tex;
     var self = this;
     [-1, 1].forEach(function (s) {
-      var p = new T.Mesh(new T.BoxGeometry(C.w + 6, 0.9, 0.12), mats(s > 0 ? 5 : 4)); p.position.set(0, 0.45, s * (MH + 2.6)); g.add(p);
+      // placas de LED um pouco mais altas (1,15 m) pra ler melhor na TV
+      var p = new T.Mesh(new T.BoxGeometry(C.w + 6, 1.15, 0.12), mats(s > 0 ? 5 : 4)); p.position.set(0, 0.575, s * (MH + 2.6)); g.add(p);
       [-1, 1].forEach(function (u) {
-        var q = new T.Mesh(new T.BoxGeometry(0.12, 0.9, MH - C.gol / 2 - 1), mats(s > 0 ? 1 : 0));
-        q.position.set(s * (MW + self.fundoGol + 1.6), 0.45, u * (C.gol / 2 + 1 + (MH - C.gol / 2 - 1) / 2)); g.add(q);
+        var q = new T.Mesh(new T.BoxGeometry(0.12, 1.15, MH - C.gol / 2 - 1), mats(s > 0 ? 1 : 0));
+        q.position.set(s * (MW + self.fundoGol + 1.6), 0.575, u * (C.gol / 2 + 1 + (MH - C.gol / 2 - 1) / 2)); g.add(q);
       });
     });
     // placas de patrocínio do time da casa do lado do gol, no gramado (o "tapete" inclinado que a TV mostra em pé).
@@ -286,9 +287,9 @@
     var texPG = this.texturaCanvas(cvPG), matPG = new T.MeshStandardMaterial({ map: texPG, roughness: 0.8, side: T.DoubleSide });
     if (ESC && ESC.aoCarregar && pg.arte !== false) ESC.aoCarregar(function (sg, tipo) { if (String(sg).toUpperCase() === String(casa.sigla || '').toUpperCase() && tipo === 'patrocinio' && pintarPG()) texPG.needsUpdate = true; });
     [-1, 1].forEach(function (s) { [-1, 1].forEach(function (u) {
-      var tap = new T.Mesh(new T.PlaneGeometry(5, 0.9), matPG);
-      // deitado atrás da linha de fundo, ao lado da trave, levantado uns 35 graus olhando pro meio do campo
-      tap.position.set(s * (MW + 1.1), 0.3, u * (C.gol / 2 + 1.6 + 2.5));
+      var tap = new T.Mesh(new T.PlaneGeometry(6.2, 1.15), matPG);
+      // deitado atrás da linha de fundo, ao lado da trave, levantado uns 35 graus olhando pro meio do campo (maior pra ler na TV)
+      tap.position.set(s * (MW + 1.2), 0.38, u * (C.gol / 2 + 1.5 + 3.1));
       tap.rotation.set(0, -s * Math.PI / 2, 0); tap.rotateX(-0.95);
       tap.receiveShadow = true; g.add(tap);
     }); });
@@ -482,6 +483,16 @@
     });
     if (melhor) { if (this.vibraTrave) this.vibraTrave.p.m.position.copy(this.vibraTrave.p.base); this.vibraTrave = { p: melhor, t: 0 }; }
   };
+  // impedimento: a linha do penúltimo defensor (na hora do passe) aparece no gramado por uns segundos
+  Visao3D.prototype.linhaImpedimento = function (x) {
+    var T = this.T, C = this.C; if (!T || !this.grupo || !isFinite(x)) return;
+    if (!this.faixaImp) {
+      this.faixaImp = new T.Mesh(new T.PlaneGeometry(0.22, C.h), new T.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0, depthWrite: false }));
+      this.faixaImp.rotation.x = -Math.PI / 2; this.faixaImp.renderOrder = 2;
+    }
+    if (!this.faixaImp.parent) this.grupo.add(this.faixaImp);
+    this.faixaImp.position.set(x, 0.035, 0); this.faixaImp.visible = true; this.impAte = this.tempo + 4.5;
+  };
   // falta: quem sofreu cai e levanta, quem fez reclama com o juiz (antes do cartão, quando tem cartão)
   Visao3D.prototype.falta = function (ev) {
     if (!this.info || !ev || !this.jog.length) return;
@@ -489,7 +500,12 @@
     if (T) T.escalacao.forEach(function (j, k) { if (s < 0 && j.nome === ev.outro) s = k; });
     var vit = s >= 0 ? this.jog[vt * n + s] : null, aut = ev.idx >= 0 ? this.jog[ev.idx] : null;
     if (vit && (vit.atleta || vit.animado) && !vit.goleiro) this.tocarUmaVez(vit, 'derrubado', 'levantar', 0);
-    if (aut && aut !== vit && (aut.atleta || aut.animado) && !aut.goleiro) this.tocarUmaVez(aut, 'reclamar');
+    if (aut && aut !== vit && (aut.atleta || aut.animado) && !aut.goleiro) {
+      // carrinho e trombada aparecem em quem fez a falta; puxão e empurrão: ele estica o braço e depois reclama
+      if (ev.jeito === 'carrinho') this.tocarUmaVez(aut, 'carrinho', 'levantar', 0);
+      else if (ev.jeito === 'trombada' || ev.jeito === 'empurrao' || ev.jeito === 'puxao') { this.tocarUmaVez(aut, 'trombada', null, 0.3); var self = this; setTimeout(function () { self.tocarUmaVez(aut, 'reclamar'); }, 700); }
+      else this.tocarUmaVez(aut, 'reclamar');
+    }
     this.faltaVista = this.tempo;
   };
   // chute pra fora: a bola do chute segue o voo até a torcida, e o gandula já joga outra (a do simulador)
@@ -707,7 +723,8 @@
     if (BG && BG.tipo === 'atleta' && this.montarAtleta) { try { return this.montarAtleta(g, Tm, t, j, goleiro, V, hc, BG); } catch (e) { if (raiz.console) console.warn('atleta 3D falhou, usando o simples', e); } }
     else if (BG) { try { return this.montarBonecoModelo(g, Tm, t, j, goleiro, V, hc, BG); } catch (e) { if (raiz.console) console.warn('boneco animado falhou, usando o simples', e); } }
     var T = this.T, G = this.geo;
-    var v = j.visual || (V ? V.gerarVisual(j.nome, j.pos) : {});
+    // o mesmo avatar da tela de montar (normalizado igual à vitrine): o que falta vem do mesmo sorteio, não muda no jogo
+    var v = j.visual ? (V && V.normalizarVisual ? V.normalizarVisual(j.visual, j.id || j.nome, j.pos) : j.visual) : (V ? V.gerarVisual(j.nome, j.pos) : {});
     var cor = V ? V.cores(v) : { pele: '#c18a5e', cabelo: '#141110', chuteira: '#121212' };
     var u = Tm.uniforme || {};
     var corCamisa = hc ? (t === 0 ? '#ffd60a' : '#00e5ff') : (goleiro ? hexOk(u.goleiro, '#f97316') : Tm.cores.primaria);
@@ -830,7 +847,8 @@
 
   Visao3D.prototype.montarBonecoModelo = function (g, Tm, t, j, goleiro, V, hc, B) {
     var T = this.T, G = this.geo;
-    var v = j.visual || (V ? V.gerarVisual(j.nome, j.pos) : {});
+    // o mesmo avatar da tela de montar (normalizado igual à vitrine): o que falta vem do mesmo sorteio, não muda no jogo
+    var v = j.visual ? (V && V.normalizarVisual ? V.normalizarVisual(j.visual, j.id || j.nome, j.pos) : j.visual) : (V ? V.gerarVisual(j.nome, j.pos) : {});
     var cor = V ? V.cores(v) : { pele: '#c18a5e', cabelo: '#141110', chuteira: '#121212' };
     var u = Tm.uniforme || {};
     var corCamisa = hc ? (t === 0 ? '#ffd60a' : '#00e5ff') : (goleiro ? hexOk(u.goleiro, '#f97316') : Tm.cores.primaria);
@@ -924,6 +942,9 @@
   }
   // toca uma animação de uma vez só (pulo, cabeceio) por cima da corrida
   Visao3D.prototype.tocarUmaVez = function (J, nome, depois, peso) {
+    // boneco novo: o cabeceio é um salto de verdade (sobe com o corpo, joga o tronco e a cabeça na bola), sem a animação
+    // de impulso que encolhia as duas pernas juntas pra cima
+    if (J.atleta && nome === 'cabeceio') { if (!J.salto && !J.especial && !J.mergulho) J.salto = { t: 0, dur: 0.62 }; return; }
     var a = J.A && J.A[nome]; if (!a || J.especial) return;
     // entrada mais macia; a cabeçada mistura com a corrida (não encolhe as pernas de uma vez) e sai um pouco mais lenta
     var cab = nome === 'cabeceio' || nome === 'pulo';
@@ -1511,6 +1532,9 @@
       var G = this.listaGandulas[q], alvoB = gd === q ? -2.6 : 0;
       G.joga = lerp(G.joga, alvoB, 1 - Math.exp(-dt * 9));
       G.bracos[0].rotation.x = G.joga; G.bracos[1].rotation.x = G.joga;
+      // bola reserva no chão, do lado do gandula: é ela que ele pega e joga (a bola não surge do nada); depois aparece outra
+      if (!G.reserva && this.bola) { G.reserva = new T.Mesh(this.bola.geometry, this.bola.material); G.reserva.position.set(0.5, this.raioBola, 0.15); G.g.add(G.reserva); }
+      if (G.reserva) { if (gd === q) G.reservaVolta = this.tempo + 2.5; G.reserva.visible = gd !== q && !(this.tempo < (G.reservaVolta || 0)); }
     }
     // bola (na mão do cobrador quando ele busca e traz)
     var raio = this.raioBola;
@@ -1525,6 +1549,11 @@
       var amp = calmo ? 0 : 0.045 * Math.exp(-vt.t * 5) * Math.sin(vt.t * 55);
       vt.p.m.position.copy(vt.p.base); if (vt.p.trav) vt.p.m.position.y += amp; else vt.p.m.position.x += amp;
       if (vt.t > 0.9) { vt.p.m.position.copy(vt.p.base); this.vibraTrave = null; }
+    }
+    if (this.faixaImp && this.faixaImp.visible) {
+      var resta = this.impAte - this.tempo;
+      this.faixaImp.material.opacity = resta <= 0 ? 0 : Math.min(0.85, resta / 0.6, (4.5 - resta) / 0.3 + 0.1);
+      if (resta <= 0) this.faixaImp.visible = false;
     }
     if (this.voo && this.bolaFora) {
       var vo = this.voo, bf = this.bolaFora; vo.t += dt;
