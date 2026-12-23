@@ -1421,17 +1421,19 @@
     osso.quaternion.copy(Pinv.multiply(R).multiply(P).multiply(osso.quaternion));
   }
   // lateral: quem cobra segura a bola com as duas mãos acima da cabeça
-  Visao3D.prototype.poseLateral = function (J) {
-    var T = this.T;
+  Visao3D.prototype.poseLateral = function (J, k) {
+    var T = this.T; k = Math.max(0, Math.min(1, k || 0));
+    var e = k * k * (3 - 2 * k); // começa devagar, solta rápido e termina macio
     if (!J.animado) {
-      J.bracos.forEach(function (b) { b.ombro.rotation.x = -2.75; b.ombro.rotation.z = -b.lado * 0.12; b.cotovelo.rotation.x = -0.9; });
+      J.bracos.forEach(function (b) { b.ombro.rotation.x = -2.75 + e * 1.4; b.ombro.rotation.z = -b.lado * 0.12; b.cotovelo.rotation.x = -0.9 * (1 - e); });
       J.cabeca.rotation.x = -0.15; return;
     }
     if (!J.ossosBraco) return;
     J.raiz.updateMatrixWorld(true);
     var frente = new T.Vector3(Math.sin(J.dir), 0, Math.cos(J.dir));
-    var cima = new T.Vector3(0, 1, 0).addScaledVector(frente, -0.25).normalize();   // braço pra cima, um pouco pra trás
-    var ante = new T.Vector3(0, 0.55, 0).addScaledVector(frente, -0.85).normalize(); // antebraço dobrado atrás da cabeça
+    // de braço pra cima com a bola atrás da cabeça até os braços esticados pra frente, um pouco acima do ombro
+    var cima = new T.Vector3(0, 1, 0).addScaledVector(frente, -0.25 + e * 1.15).normalize();
+    var ante = new T.Vector3(0, 0.55 - e * 0.35, 0).addScaledVector(frente, -0.85 + e * 1.85).normalize();
     ['L', 'R'].forEach(function (l) {
       var o = J.ossosBraco[l]; if (!o) return;
       apontarOsso(T, o.braco, o.antebraco, cima);
@@ -1477,9 +1479,17 @@
       J.dir += dd * (1 - Math.exp(-dt * 6));
       J.raiz.rotation.y = J.dir;
       var lateral = ext && ext.lateral === i && carregador !== i;
+      if (!lateral && J.lateralAnt && !calmo) J.arremesso = 0.32; // soltou a bola do lateral: os braços vão pra frente
+      J.lateralAnt = lateral;
+      // marcação: quem está colado no dono da bola, do outro time, abaixa o corpo e encara (sem correr de costas)
+      var marcando = donoB >= 0 && donoB !== i && (donoB < n) !== (i < n) && i !== 0 && i !== n && v < 4.5 &&
+        Math.sqrt(Math.pow(fB[5 + donoB * 2] - fB[k], 2) + Math.pow(fB[6 + donoB * 2] - fB[k + 1], 2)) < 2.4;
+      J.marcaPeso = lerp(J.marcaPeso || 0, marcando ? 1 : 0, 1 - Math.exp(-dt * 6));
+      if (marcando) { var adir = Math.atan2(fB[5 + donoB * 2] - x, fB[6 + donoB * 2] - y), ddm = adir - J.dir; while (ddm > Math.PI) ddm -= Math.PI * 2; while (ddm < -Math.PI) ddm += Math.PI * 2; J.dir += ddm * (1 - Math.exp(-dt * 5)); J.raiz.rotation.y = J.dir; }
       this.animar(J, dt, calmo, i === carregador && !lateral, i === donoB);
       if (J.placa && J.placaDestaque) J.placa.visible = J.placaFixa || i === donoB || i === carregador;
-      if (lateral) this.poseLateral(J);
+      if (lateral) this.poseLateral(J, 0);
+      else if (J.arremesso > 0) { J.arremesso = Math.max(0, J.arremesso - dt); this.poseLateral(J, 1 - J.arremesso / 0.32); }
       if (!J.animado && J.pulo > 0) { J.pulo = Math.max(0, J.pulo - dt); J.corpo.position.y += Math.sin((1 - J.pulo / 0.45) * Math.PI) * 0.45; J.cabeca.rotation.x = -0.35; }
       if (J.finta && i !== 0 && i !== n) this.animarFinta(J, dt, calmo);
       if (i === 0 || i === n) { // goleiro: mergulha pro lado da bola e fica caído no canto um instante

@@ -727,7 +727,7 @@
         stats[p.t].noAlvo++;
         var pDef = penalti ? clamp(0.12 + ag.goleiro / 500, 0.1, 0.35)
                            : clamp(0.54 + ag.goleiro / 160 + dg / 100 - a.chute / 220, 0.3, 0.93);
-        if (!penalti) pDef = 1 - (1 - pDef) * ritmoGol;
+        if (!penalti) pDef = 1 - (1 - pDef) * ritmoGol * (R2 ? 1.25 : 1); // regras 2: sem o gol contra falso do goleiro, o chute certo entra um pouco mais (placar continua de futebol)
         if (cabeca) pDef = clamp(pDef + 0.04, 0, 0.95);
         res = rng() < pDef ? (rng() < 0.3 && !penalti ? 'espalmada' : 'defesa') : 'gol';
         y = (rng() * 2 - 1) * (GW / 2 - 0.35);
@@ -1326,7 +1326,15 @@
       var r = st.reinicio, d = dirTime(p.t);
       if (p.expulso) { var tu = pontoTunel(p); return [tu[0], tu[1], 0]; }
       if (r.tipo === 'saida') { var s = posicaoSaida(p, r.time, r.cob); return [s[0], s[1], 1]; }
-      if (p.i === r.cob) return [r.x - dirTime(p.t) * 0.8, r.y, 1];
+      if (p.i === r.cob) {
+        // regras 2: na falta perigosa e no pênalti quem bate espera uns passos atrás, na linha do gol, e corre pra bola no fim
+        if (R2 && (r.tipo === 'penalti' || (r.tipo === 'falta' && (r.perigosa || r.direta)))) {
+          var ux = r.x - d * MW, uy = r.y, ul = hyp(ux, uy) || 1;
+          if (st.timer > 0.75) return [r.x + ux / ul * 2.6, r.y + uy / ul * 2.6, 1];
+          return [r.x - d * 0.6, r.y, 1];
+        }
+        return [r.x - dirTime(p.t) * 0.8, r.y, 1];
+      }
       if (p.s === 0) { var g = alvoGoleiro(p); return [g[0], g[1], 1]; }
       if (r.barreira && r.barreira.indexOf(p.i) >= 0) {
         var kb = r.barreira.indexOf(p.i) - (r.barreira.length - 1) / 2;
@@ -1385,6 +1393,15 @@
         return;
       }
       var alvo = pontoCobranca(r, c), dd = dist(c.x, c.y, alvo[0], alvo[1]);
+      // regras 2, escanteio: põe a bola no canto, recua dois passos por fora do campo e vem correndo pra cruzar
+      if (R2 && r.tipo === 'escanteio' && r.pronto > 0) {
+        var dEsc = dirTime(c.t), atras = [r.x + dEsc * 1.3, r.y + sinal(r.y) * 1.3];
+        if (r.pronto < 0.55) mover(c, atras[0], atras[1], 0, 1); else mover(c, alvo[0], alvo[1], 1, 0.9);
+        r.pronto += DT; c.fx = 0; c.fy = -sinal(r.y);
+        bola.x = r.x; bola.y = r.y; bola.z = 0; bola.vx = bola.vy = bola.vz = 0;
+        if (r.pronto >= 1.15) retomar();
+        return;
+      }
       if (dd > 0.45 && r.tBusca < 16) mover(c, alvo[0], alvo[1], 1, 0.8);
       else { c.vx *= 0.5; c.vy *= 0.5; r.pronto += DT; var d = dirTime(c.t); c.fx = r.tipo === 'tiro_de_meta' ? d : 0; c.fy = r.tipo === 'tiro_de_meta' ? 0 : -sinal(r.y); }
       bola.x = c.x + c.fx * 0.3; bola.y = c.y + c.fy * 0.3; bola.z = r.tipo === 'escanteio' && r.pronto > 0 ? 0 : 1.0;

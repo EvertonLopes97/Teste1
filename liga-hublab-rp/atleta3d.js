@@ -880,7 +880,7 @@
     J.mixer.update(dt);
     // inclina pra frente quando acelera e pro lado nas curvas
     var acel = (v - J.velAnt) / Math.max(dt, 1e-3); J.velAnt = v;
-    J.inclina += (clamp(acel * 0.025, -0.12, 0.18) - J.inclina) * (1 - Math.exp(-dt * 6));
+    J.inclina += (clamp(acel * 0.025 + (J.marcaPeso || 0) * 0.16, -0.12, 0.3) - J.inclina) * (1 - Math.exp(-dt * 6)); // marcando: corpo abaixado
     if (J.tronco && !J.especial && !J.mergulho) {
       J.raiz.updateMatrixWorld(true);
       var lado = new T.Vector3(Math.cos(J.dir), 0, -Math.sin(J.dir));
