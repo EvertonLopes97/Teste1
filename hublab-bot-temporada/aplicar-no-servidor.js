@@ -10,6 +10,8 @@ const path = require('path');
 const { execSync } = require('child_process');
 
 const desfazer = process.argv.includes('--desfazer');
+const iModo = process.argv.indexOf('--modo');
+const modoPedido = iModo > -1 ? String(process.argv[iModo + 1] || '').toLowerCase() : '';
 const AQUI = __dirname;
 
 function acharBot() {
@@ -55,7 +57,9 @@ if (!jaS && !/module\.exports\s*=\s*\{[^}]*buscarRankingSite/.test(s)) sai('o su
 
 // cópias antes de mexer (só na primeira vez, pra não sobrescrever a original)
 for (const f of [W, S]) if (!fs.existsSync(f + '.antes-temporada')) fs.copyFileSync(f, f + '.antes-temporada');
-fs.copyFileSync(path.join(AQUI, 'temporada-bot.js'), T);
+const novoT = fs.readFileSync(path.join(AQUI, 'temporada-bot.js'), 'utf8');
+const mudouCodigo = !jaW || !jaS || !fs.existsSync(T) || fs.readFileSync(T, 'utf8') !== novoT;
+fs.writeFileSync(T, novoT);
 if (!jaW) w = w.replace(ABRE, (m) => m + GANCHO_W + '\n');
 if (!jaS) s = s.replace(/\s*$/, '\n') + GANCHO_S;
 fs.writeFileSync(W, w);
@@ -70,7 +74,17 @@ try {
   sai('o teste do código falhou, voltei os arquivos: ' + String(e.stderr || e.message).slice(0, 300));
 }
 
-execSync(`pm2 restart ${bot.nome} --update-env`, { stdio: 'inherit' });
+if (['auto', 'pausado', 'ligado', 'mudo'].includes(modoPedido)) fs.writeFileSync(path.join(bot.pasta, 'anuncios-modo.txt'), modoPedido + '\n');
+if (mudouCodigo) execSync(`pm2 restart ${bot.nome} --update-env`, { stdio: 'inherit' });
+if (modoPedido === 'mudo') {
+  console.log('\n  ✔ Pronto: o bot do bolão PAROU de mandar mensagem no WhatsApp.');
+  console.log('    Ele continua atualizando o site sozinho. A Liga não muda. Pra religar: LIGAR-ANUNCIOS-DO-BOT.bat\n');
+  process.exit(0);
+}
+if (modoPedido === 'auto') {
+  console.log('\n  ✔ Pronto: anúncios RELIGADOS. O bot anuncia jogo e ranking sempre que tiver jogo.\n');
+  process.exit(0);
+}
 console.log('\n  ✔ Pronto. O bot só anuncia jogo e ranking no WhatsApp quando tiver jogo (ontem, hoje ou amanhã).');
 console.log('    Aviso de live e avisos manuais continuam normais. O recap usa o ranking 2027.');
 console.log('    Desfazer: node ~/hublab-bot-temporada/aplicar-no-servidor.js --desfazer\n');

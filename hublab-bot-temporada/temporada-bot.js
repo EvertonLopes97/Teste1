@@ -5,8 +5,8 @@
 //    site usa). Sem jogo (férias do futebol), ficam quietos. Quando o calendário
 //    voltar (Estaduais em janeiro), voltam sozinhos. Aviso de live e avisos
 //    manuais continuam saindo normal.
-//    Pra forçar: no .env do bot, ANUNCIOS_JOGOS=pausado (nunca) ou
-//    ANUNCIOS_JOGOS=ligado (sempre). Sem essa linha = automático.
+//    Pra forçar: DESLIGAR-ANUNCIOS-DO-BOT.bat (pausado = nunca) e
+//    LIGAR-ANUNCIOS-DO-BOT.bat (volta pro automático), que escrevem anuncios-modo.txt.
 //
 // 2) RANKING DA TEMPORADA no recap: o ranking_site guarda os pontos de sempre;
 //    o site agora mostra a temporada 2027 (do zero), descontando o retrato de
@@ -56,11 +56,30 @@ async function temJogoPerto() {
   }
 }
 
+// O modo fica no arquivo anuncios-modo.txt (pasta do bot), que os .bat
+// DESLIGAR-ANUNCIOS e LIGAR-ANUNCIOS escrevem. Vale sem reiniciar o bot.
+// Sem o arquivo, vale ANUNCIOS_JOGOS do .env; sem nada, automático.
+const ARQ_MODO = require('path').join(__dirname, 'anuncios-modo.txt');
+let cacheModo = { em: 0, modo: 'auto' };
+function modoAtual() {
+  if (Date.now() - cacheModo.em < 30 * 1000) return cacheModo.modo;
+  let m = '';
+  try { m = require('fs').readFileSync(ARQ_MODO, 'utf8').trim().toLowerCase(); } catch (e) { /* sem arquivo */ }
+  if (!['auto', 'pausado', 'ligado', 'mudo'].includes(m)) m = String(process.env.ANUNCIOS_JOGOS || 'auto').toLowerCase();
+  cacheModo = { em: Date.now(), modo: m };
+  return m;
+}
+
 let ultimoAvisoPausa = '';
 async function podeEnviar(texto) {
   const t = String(texto || '').trim();
+  const modo = modoAtual();
+  if (modo === 'mudo') { // DESLIGAR-ANUNCIOS-DO-BOT.bat: nada vai pro WhatsApp (o site segue atualizando)
+    const dia = diaSP(new Date());
+    if (ultimoAvisoPausa !== dia) { ultimoAvisoPausa = dia; console.log('[TEMPORADA] WhatsApp mudo (anuncios-modo.txt = mudo)'); }
+    return false;
+  }
   if (!ANUNCIOS_DE_JOGO.some((re) => re.test(t))) return true;
-  const modo = String(process.env.ANUNCIOS_JOGOS || 'auto').toLowerCase();
   if (modo === 'ligado') return true;
   const pode = modo === 'pausado' ? false : await temJogoPerto();
   if (!pode) {

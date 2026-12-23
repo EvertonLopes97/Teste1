@@ -15,3 +15,10 @@ depois `pm2 restart hublab-bot --update-env`.
 
 Desfazer: no servidor, `node ~/hublab-bot-temporada/aplicar-no-servidor.js --desfazer`
 (volta whatsapp.js e supabase-sync.js das cópias *.antes-temporada).
+
+## Liga/desliga rápido (23/12/2026)
+- DESLIGAR-ANUNCIOS-DO-BOT.bat: o bot do bolão para de mandar qualquer mensagem no WhatsApp
+  (anuncios-modo.txt = mudo). Ele continua atualizando o site. Não mexe na Liga.
+- LIGAR-ANUNCIOS-DO-BOT.bat: volta pro automático (jogo e ranking saem quando tem jogo).
+- Os dois acham sozinhos o hublabsever.pem na pasta Downloads. Na primeira vez instalam e
+  reiniciam o bot; depois só trocam o arquivo de modo (vale em até 30 segundos, sem reiniciar).
