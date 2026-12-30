@@ -517,3 +517,5 @@ No servidor: `pm2 logs liga-hublab` mostra o que está acontecendo, `pm2 restart
 - Jogo ao vivo: mudar a tática não remonta mais o 3D de quem assiste.
 - Goleiro: mergulho pro lado com o movimento do Gameplay Football; passe no sufoco, arrancada e freada usam os movimentos que nunca apareciam.
 - Pro servidor usar tudo isso (regras 4, energia que volta sozinha, folga, centros e o rosto salvo), rode ATUALIZAR e depois ENVIAR-LIGA-PRO-SERVIDOR.
+- Artes minimalistas (30/12, segunda leva): o bloco do meio fica centrado em feed, story e quadrado; a convocação em lista voltou, com o jogador escolhido de fundo e a lista do lado; foto sem fundo entra inteira (não corta a testa) e o recorte ficou mais folgado; reforço, renovação e saída com foto mostram o jogador.
+- Uniforme enviado como imagem voltou ligado: a manga veste o desenho da manga da foto. Pra desligar: `?uniformeEnviado=0` no endereço.

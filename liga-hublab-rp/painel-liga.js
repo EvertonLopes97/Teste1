@@ -2215,7 +2215,7 @@
       frase.parentNode.hidden = ['contratacao', 'convocacao', 'lista', 'noticia', 'craque', 'renovacao', 'saida'].indexOf(tipo.value) < 0;
       adv.parentNode.hidden = semJogo; data.parentNode.hidden = hora.parentNode.hidden = semJogo || fim || tipo.value === 'craque';
       golsNos.parentNode.hidden = golsEles.parentNode.hidden = quemGol.parentNode.hidden = quemAss.parentNode.hidden = !fim;
-      if (selJ) selJ.parentNode.hidden = esc || tipo.value === 'lista' || tipo.value === 'numeracoes';
+      if (selJ) selJ.parentNode.hidden = esc || (tipo.value === 'lista' && !(AT.ehMinimal && AT.ehMinimal(estilo.value))) || tipo.value === 'numeracoes'; // no minimalista a lista pode ter um jogador de fundo
       // artes do estilo minimalista que vêm prontas da liga: só aparece o que dá pra trocar
       var t2 = tipo.value, soLiga = t2 === 'classificacao' || t2 === 'notaOficial' || t2 === 'capa' || t2 === 'proximoJogo';
       if (soLiga) { if (selJ) selJ.parentNode.hidden = true; botaoRec.hidden = true; arqFoto.parentNode.hidden = true; }

@@ -360,9 +360,13 @@
       });
     });
   }
-  // 23/12: o uniforme enviado como imagem fica desligado enquanto testa (a camisa vestida no boneco não ficou boa).
-  // Pra ligar de novo: window.LIGA_UNIFORME_ENVIADO = true antes de carregar a página.
-  function uniformeEnviadoLigado() { return !!(raiz && raiz.LIGA_UNIFORME_ENVIADO); }
+  // 30/12: o uniforme enviado como imagem volta ligado: a manga veste o desenho da manga da foto e a listra clara que encosta
+  // no fundo branco não some mais. Pra desligar: window.LIGA_UNIFORME_ENVIADO = false, ou ?uniformeEnviado=0 no endereço.
+  function uniformeEnviadoLigado() {
+    if (raiz && raiz.LIGA_UNIFORME_ENVIADO === false) return false;
+    try { if (/[?&]uniformeEnviado=0\b/.test(raiz.location.search)) return false; } catch (e) { /* sem endereço */ }
+    return true;
+  }
   function imagemDoTime(sigla, tipo) {
     if (/^uniforme/.test(String(tipo)) && !uniformeEnviadoLigado()) return null;
     var o = oficiais[String(sigla || '').toUpperCase()], u = o && o[tipo], im = u && cacheOf[u];

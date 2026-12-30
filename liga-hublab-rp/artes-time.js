@@ -405,7 +405,12 @@
       var r = seg.segment(cv), m = r.confidenceMasks && r.confidenceMasks[0];
       if (!m) throw new Error('sem máscara');
       var alfa = m.getAsFloat32Array(), ctx = cv.getContext('2d'), d = ctx.getImageData(0, 0, cv.width, cv.height);
-      for (var i = 0; i < alfa.length; i++) { var a = Math.max(0, Math.min(1, (alfa[i] - 0.25) / 0.5)); d.data[i * 4 + 3] = Math.round(d.data[i * 4 + 3] * a); }
+      // 30/12: borda mais generosa (o modelo às vezes apaga o alto da testa e o cabelo): engorda a máscara uns pixels
+      // e só depois suaviza, pra não cortar a cabeça nem deixar serrilhado
+      var W0 = cv.width, H0 = cv.height, raio = Math.max(2, Math.round(Math.max(W0, H0) / 220)), tmp = new Float32Array(alfa.length), mx = new Float32Array(alfa.length), x, y, k, v;
+      for (y = 0; y < H0; y++) for (x = 0; x < W0; x++) { v = 0; for (k = -raio; k <= raio; k++) { var xx = x + k; if (xx >= 0 && xx < W0) { var q = alfa[y * W0 + xx]; if (q > v) v = q; } } tmp[y * W0 + x] = v; }
+      for (x = 0; x < W0; x++) for (y = 0; y < H0; y++) { v = 0; for (k = -raio; k <= raio; k++) { var yy = y + k; if (yy >= 0 && yy < H0) { var q2 = tmp[yy * W0 + x]; if (q2 > v) v = q2; } } mx[y * W0 + x] = v; }
+      for (var i = 0; i < alfa.length; i++) { var a = Math.max(0, Math.min(1, (Math.max(alfa[i], mx[i] * 0.85) - 0.15) / 0.45)); d.data[i * 4 + 3] = Math.round(d.data[i * 4 + 3] * a); }
       ctx.putImageData(d, 0, 0); if (r.close) r.close();
       return { canvas: cortarSobra(cv), modo: 'ia' };
     }).catch(function () {

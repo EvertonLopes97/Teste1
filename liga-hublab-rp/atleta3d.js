@@ -118,7 +118,14 @@
       var tronco = { x: e0, y: c.y, w: Math.max(1, d0 - e0 + 1), h: c.h };
       var mangas = tronco.w < c.w * 0.82;
       var corTronco = media(px, w, tronco), corManga = mangas ? media(px, w, { x: c.x, y: c.y, w: c.w, h: Math.round(c.h * 0.45), fora: [e0 - 2, d0 + 2] }) : null;
-      return { tronco: tronco, cor: corTronco, corManga: corManga || corTronco };
+      // 30/12: a caixa da manga (a da direita de quem olha), pra manga do boneco vestir o desenho da manga da foto
+      var mangaCaixa = null;
+      if (mangas) {
+        var mx0 = 1e9, mx1 = -1, my0 = 1e9, my1 = -1, ate = c.y + Math.round(c.h * 0.6);
+        for (var yy = c.y; yy < ate; yy++) for (var xx = d0 + 3; xx < c.x + c.w; xx++) if (px[(yy * w + xx) * 4 + 3] > 60) { if (xx < mx0) mx0 = xx; if (xx > mx1) mx1 = xx; if (yy < my0) my0 = yy; if (yy > my1) my1 = yy; }
+        if (mx1 - mx0 > c.w * 0.06 && my1 - my0 > c.h * 0.06) mangaCaixa = { x: Math.max(d0 - 4, 0), y: my0, w: mx1 - Math.max(d0 - 4, 0) + 1, h: my1 - my0 + 1 };
+      }
+      return { tronco: tronco, cor: corTronco, corManga: corManga || corTronco, mangaCaixa: mangaCaixa };
     }
     // a imagem do uniforme inteiro: acha a camisa (e as costas, se vier do lado), o calção, o meião e a chuteira
     function analisar(px, w, h) {
@@ -127,6 +134,13 @@
     function devolver(px, orig, w, r) {
       if (!r) return r;
       [r.camisa, r.costas].forEach(function (c) { if (c) restaurar(px, orig, w, c.tronco); });
+      // a manga: em cada linha, o que fica entre a primeira e a última parte da peça volta (listra clara que o recorte comeu)
+      [r.camisa, r.costas].forEach(function (c) {
+        var m = c && c.mangaCaixa; if (!m) return;
+        for (var y = m.y; y < m.y + m.h; y++) { var e = -1, d = -1;
+          for (var x = m.x; x < m.x + m.w; x++) if (px[(y * w + x) * 4 + 3] >= 60) { if (e < 0) e = x; d = x; }
+          for (x = e + 1; e >= 0 && x < d; x++) { var k = (y * w + x) * 4 + 3; px[k] = orig[k]; } }
+      });
       [r.calcao, r.calcaoCostas].forEach(function (c) { if (c) restaurar(px, orig, w, c.caixa); });
       return r;
     }
@@ -393,8 +407,11 @@
     // uniforme que o dono subiu: a camisa abraça o tronco inteiro (frente e costas), a manga leva a imagem do lado
     // (ou a cor da manga), o calção leva a imagem do calção. A textura tem 6 casas: frente, costas, lado / calção, calção de costas.
     'vec4 celulaUni(vec2 uv, float cx, float cy) { uv = clamp(uv, vec2(0.004), vec2(0.996)); return texture2D(uUni, vec2((cx + uv.x) / 3.0, 1.0 - (cy + uv.y) / 2.0)); }',
+    // 30/12: a manga da foto: do ombro até o punho, e de cima (perto do ombro) pra baixo (sovaco)
+    'vec4 mangaUni(vec3 p) { float ax2 = abs(p.x), sM = (ax2 - 0.205) / max(0.06, uFimManga - 0.205), tM = (1.515 - p.y - (ax2 - 0.2) * 0.32) / 0.2; return celulaUni(vec2(clamp(sM, 0.0, 1.0), clamp(tM, 0.0, 1.0)), 2.0, 1.0); }',
     'vec4 uniformeImg(vec3 p, float zona) {',
     '  if (uUniTem.x < 0.5) return vec4(0.0);',
+    '  if (zona < 1.5 && uUniMangaImg > 0.5 && abs(p.x) > 0.215 && p.y > 1.28) return mangaUni(p);',
     '  if (zona < 1.5) {',
     '    float a = atan(p.x / 0.17, (p.z + 0.01) / 0.12), v = (1.535 - p.y) / 0.605;',
     '    if (abs(a) <= 1.5708) return celulaUni(vec2(0.5 + a / 3.14159, v), 0.0, 0.0);',
@@ -403,6 +420,8 @@
     '  }',
     '  if (zona < 2.5) {',
     '    if (uUniTem.w > 0.5) { float sx = p.x < 0.0 ? -1.0 : 1.0; return celulaUni(vec2(0.5 + sx * (p.z + 0.01) / 0.32, (1.535 - p.y) / 0.605), 2.0, 0.0); }',
+    // a manga da foto: do ombro até o punho, e de cima (perto do ombro) pra baixo (sovaco)
+    '    if (uUniMangaImg > 0.5) return mangaUni(p);',
     '    return vec4(uUniManga, 1.0);',
     '  }',
     '  if (zona < 3.5 && uUniTem.z > 0.5) {',
@@ -466,7 +485,7 @@
       uEstMeiao: { value: cfg.estMeiao || 0 }, uMeiao2: { value: cfg.meiao2 || cfg.meiao },
       uRosto: { value: new T.Vector4(cfg.rosto ? cfg.rosto[0] : 0, cfg.rosto ? cfg.rosto[1] : 0, cfg.rosto ? cfg.rosto[2] : 0, cfg.rosto ? cfg.rosto[3] : 0) }, uMarca: { value: cfg.marca || 0 },
       uUni: { value: cfg.uni ? cfg.uni.tex : null }, uUniTem: { value: new T.Vector4(cfg.uni ? 1 : 0, cfg.uni && cfg.uni.costas ? 1 : 0, cfg.uni && cfg.uni.calcao ? 1 : 0, cfg.uni && cfg.uni.lado ? 1 : 0) },
-      uUniManga: { value: cfg.uni && cfg.uni.manga ? cfg.uni.manga : new T.Color('#888888') }, uUniCalCostas: { value: cfg.uni && cfg.uni.calcaoCostas ? 1 : 0 }
+      uUniManga: { value: cfg.uni && cfg.uni.manga ? cfg.uni.manga : new T.Color('#888888') }, uUniCalCostas: { value: cfg.uni && cfg.uni.calcaoCostas ? 1 : 0 }, uUniMangaImg: { value: cfg.uni && cfg.uni.mangaImg ? 1 : 0 }
     };
     var padrao = cfg.padrao || 'if (p.y > 1.49) c = uC2;';
     m.onBeforeCompile = function (sh) {
@@ -485,7 +504,7 @@
             '\ttransformed += nLiso * volumeDe(position) + normal * barbaMasc(position) * espBarba() + rostoDe(position);');
       sh.fragmentShader = decl + 'varying vec3 vBind; varying vec3 vNBind;\nuniform sampler2D uArte; uniform float uTemArte;\n' +
         'uniform sampler2D uFoto; uniform float uTemFoto; uniform vec2 uFotoO; uniform vec2 uFotoAx; uniform vec2 uFotoAy;\n' +
-        'uniform sampler2D uUni; uniform vec4 uUniTem; uniform vec3 uUniManga; uniform float uUniCalCostas;\n' +
+        'uniform sampler2D uUni; uniform vec4 uUniTem; uniform vec3 uUniManga; uniform float uUniCalCostas; uniform float uUniMangaImg;\n' +
         ZONAS_GLSL + '\n' + barbaGlsl() + '\n' + rostoGlsl() + '\n' + KIT_GLSL + '\n' +
         'float gPano = 0.0; float gZona = 0.0; float gBarba = 0.0;\n' +
         // pregas e bordas do pano: sombra leve que faz a camisa parecer peça, não pintura
@@ -689,6 +708,7 @@
       casa(F, 0, 0, A.camisa.tronco, A.camisa.cor);
       if (A.costas) { casa(F, 1, 0, A.costas.tronco, A.costas.cor); res.costas = true; }
       res.manga = A.camisa.corManga;
+      if (A.camisa.mangaCaixa) { casa(F, 2, 1, A.camisa.mangaCaixa, A.camisa.corManga); res.mangaImg = true; }
       if (A.calcao) { var cc = UF.duasCores(F.d.data, F.cv.width, A.calcao.caixa); casa(F, 0, 1, A.calcao.caixa, cc && cc[0]); res.calcao = true;
         if (A.calcaoCostas) { casa(F, 1, 1, A.calcaoCostas.caixa, cc && cc[0]); res.calcaoCostas = true; } }
       if (A.meiao) res.meiao = A.meiao;
@@ -707,7 +727,7 @@
       o.drawImage(F.cv, tr.x, tr.y + fy, tr.w, Math.max(1, Math.round(tr.h * 0.96) - fy), 512, 0, 512, 512); res.costas = true; }
     var tx = new T.CanvasTexture(out); tx.colorSpace = T.SRGBColorSpace; tx.anisotropy = 4; tx.needsUpdate = true;
     var cor = function (q) { return q ? new T.Color(rgb(q)) : null; };
-    return (CACHE_UNI[chave] = { tex: temCamisa ? tx : null, temCamisa: temCamisa, costas: res.costas, lado: res.lado, calcao: res.calcao, calcaoCostas: res.calcaoCostas,
+    return (CACHE_UNI[chave] = { tex: temCamisa ? tx : null, temCamisa: temCamisa, mangaImg: !!res.mangaImg, costas: res.costas, lado: res.lado, calcao: res.calcao, calcaoCostas: res.calcaoCostas,
       manga: cor(res.manga), meiao: res.meiao ? [cor(res.meiao[0]), cor(res.meiao[1])] : null, chuteira: res.chuteira ? [cor(res.chuteira[0]), cor(res.chuteira[1])] : null });
   };
 
