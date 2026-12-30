@@ -499,10 +499,11 @@
     var n = this.info.n, vt = ev.time === 0 ? 1 : 0, T = this.info.times[vt], s = -1;
     if (T) T.escalacao.forEach(function (j, k) { if (s < 0 && j.nome === ev.outro) s = k; });
     var vit = s >= 0 ? this.jog[vt * n + s] : null, aut = ev.idx >= 0 ? this.jog[ev.idx] : null;
-    if (vit && (vit.atleta || vit.animado) && !vit.goleiro) this.tocarUmaVez(vit, 'derrubado', 'levantar', 0);
+    var gfF = this.temGF(), semF = (ev.k || 0) + '|f';
+    if (vit && (vit.atleta || vit.animado) && !vit.goleiro && !(gfF && this.gfLance(vit, 'falta', { vel: vit.vel, comBola: true, semente: semF }, { peso: 1, sai: 0.25, depois: 'movement_special/idle/special/000_stand_up_from_front' }))) this.tocarUmaVez(vit, 'derrubado', 'levantar', 0);
     if (aut && aut !== vit && (aut.atleta || aut.animado) && !aut.goleiro) {
       // carrinho e trombada aparecem em quem fez a falta; puxão e empurrão: ele estica o braço e depois reclama
-      if (ev.jeito === 'carrinho') this.tocarUmaVez(aut, 'carrinho', 'levantar', 0);
+      if (ev.jeito === 'carrinho') { if (!(gfF && this.gfLance(aut, 'carrinho', { vel: Math.max(3, aut.vel), semente: semF }, { peso: 1, depois: 'levantar' }))) this.tocarUmaVez(aut, 'carrinho', 'levantar', 0); }
       else if (ev.jeito === 'trombada' || ev.jeito === 'empurrao' || ev.jeito === 'puxao') { this.tocarUmaVez(aut, 'trombada', null, 0.3); var self = this; setTimeout(function () { self.tocarUmaVez(aut, 'reclamar'); }, 700); }
       else this.tocarUmaVez(aut, 'reclamar');
     }
@@ -944,7 +945,7 @@
   Visao3D.prototype.tocarUmaVez = function (J, nome, depois, peso) {
     // boneco novo: o cabeceio é um salto de verdade (sobe com o corpo, joga o tronco e a cabeça na bola), sem a animação
     // de impulso que encolhia as duas pernas juntas pra cima
-    if (J.atleta && nome === 'cabeceio') { if (!J.salto && !J.especial && !J.mergulho) J.salto = { t: 0, dur: 0.62 }; return; }
+    if (J.atleta && nome === 'cabeceio') { if (!J.salto && !J.especial && !J.mergulho && !J.gf) J.salto = { t: 0, dur: 0.62 }; return; }
     var a = J.A && J.A[nome]; if (!a || J.especial) return;
     // entrada mais macia; a cabeçada mistura com a corrida (não encolhe as pernas de uma vez) e sai um pouco mais lenta
     var cab = nome === 'cabeceio' || nome === 'pulo';
@@ -975,19 +976,52 @@
   Visao3D.prototype.lances = function (fA, fB, MW) {
     var n = this.info.n, donoA = fA[4], donoB = fB[4];
     var bvx = (fB[1] - fA[1]) * 10, bvy = (fB[2] - fA[2]) * 10, vb = Math.sqrt(bvx * bvx + bvy * bvy), bz = fB[3];
-    if (donoA >= 0 && donoA !== donoB && vb > 5) { var Jc = this.jog[donoA]; if (Jc && Jc.animado && !Jc.mergulho) Jc.chute = Jc.atleta ? 0.42 : 0.38; }
+    var gf = this.temGF(), tick = fB[0] | 0;
+    if (donoA >= 0 && donoA !== donoB && vb > 5) {
+      var Jc = this.jog[donoA];
+      if (Jc && Jc.animado && !Jc.mergulho) {
+        // movimento do Gameplay Football pro toque: cabeça, chute, lançamento ou passe, pelo jeito que a bola saiu
+        var subiu = fB[3] - (fA[3] || 0), lado0 = donoA < n ? 0 : 1, gol0 = (this.ctx.direcaoAtaque ? this.ctx.direcaoAtaque(lado0) : 1) * MW;
+        var praGol0 = (gol0 - fB[1]) * bvx > 0 && Math.abs(fB[1]) > MW - 36, tipoT = (fA[3] || 0) > 1.15 ? 'cabeceio' : vb > 17 && praGol0 ? 'chute' : (subiu > 0.25 || vb > 15) ? 'passeAlto' : 'passe';
+        if (!(gf && Jc.atleta && this.gfLance(Jc, tipoT, { vel: Jc.vel, comBola: true, altura: fA[3] || 0, angulo: this.anguloGF(Jc, bvx, bvy), semente: tick + '|' + donoA }, { peso: 0.9 })))
+          Jc.chute = Jc.atleta ? 0.42 : 0.38;
+      }
+    }
+    // quem recebe a bola: domina no chão ou mata no peito ou na coxa (goleiro: o evento da defesa cuida)
+    if (gf && donoB >= 0 && donoA < 0 && donoB !== 0 && donoB !== n) {
+      var Jr = this.jog[donoB], bzA = fA[3] || 0;
+      if (Jr && Jr.atleta && !Jr.gf && !Jr.especial && (bzA > 0.55 || Math.random() < 0.55))
+        this.gfLance(Jr, bzA > 0.55 ? 'matarAlta' : 'dominio', { vel: Jr.vel, altura: bzA, angulo: this.anguloGF(Jr, -bvx, -bvy), semente: tick + '|r' + donoB }, { peso: 0.75 });
+    }
     // roubada de bola na dividida: quem tomou às vezes vai de carrinho, quem perdeu leva a trombada
     if (donoA >= 0 && donoB >= 0 && donoA !== donoB && (donoA < n) !== (donoB < n) && vb < 9) {
       var Jt = this.jog[donoB], Jp = this.jog[donoA], ka = 5 + donoA * 2, kb = 5 + donoB * 2;
       var dd2 = Math.sqrt(Math.pow(fB[ka] - fB[kb], 2) + Math.pow(fB[ka + 1] - fB[kb + 1], 2));
-      if (Jt && Jt.atleta && dd2 < 1.8 && !Jt.especial && !Jt.goleiro && Math.random() < 0.3) this.tocarUmaVez(Jt, 'carrinho', null, 0);
-      if (Jp && Jp.atleta && dd2 < 1.3 && !Jp.especial && Math.random() < 0.5) this.tocarUmaVez(Jp, 'trombada', null, 0.3);
+      if (Jt && Jt.atleta && dd2 < 1.8 && !Jt.especial && !Jt.goleiro && Math.random() < 0.3) { if (!(gf && this.gfLance(Jt, 'carrinho', { vel: Jt.vel, semente: tick + '|c' }, { peso: 1 }))) this.tocarUmaVez(Jt, 'carrinho', null, 0); }
+      else if (Jt && Jt.atleta && dd2 < 1.6 && !Jt.especial && !Jt.goleiro && gf && Math.random() < 0.4) this.gfLance(Jt, 'corte', { vel: Jt.vel, altura: bz, semente: tick + '|k' }, { peso: 0.8 });
+      if (Jp && Jp.atleta && dd2 < 1.3 && !Jp.especial && Math.random() < 0.5) { if (!(gf && this.gfLance(Jp, 'esbarrao', { vel: Jp.vel, semente: tick + '|e' }, { peso: 0.8 }))) this.tocarUmaVez(Jp, 'trombada', null, 0.3); }
     }
     for (var i = 0; i < n * 2; i++) {
       var J = this.jog[i]; if (!J || !J.animado) continue;
       J.esperaPulo = Math.max(0, J.esperaPulo - 0.1);
       var k = 5 + i * 2, dx = fB[1] - fB[k], dy = fB[2] - fB[k + 1], d = Math.sqrt(dx * dx + dy * dy);
-      if (bz > 1.25 && bz < 2.6 && d < 1.1 && !J.esperaPulo && !J.mergulho) { this.tocarUmaVez(J, J.vel > 2 ? 'cabeceio' : 'pulo'); J.esperaPulo = 1.5; }
+      if (bz > 1.25 && bz < 2.6 && d < 1.1 && !J.esperaPulo && !J.mergulho) {
+        if (!(gf && J.atleta && !J.gf && !J.goleiro && this.gfLance(J, 'corte', { vel: J.vel, altura: bz + 0.4, semente: tick + '|h' + i }, { peso: 0.85 }))) this.tocarUmaVez(J, J.vel > 2 ? 'cabeceio' : 'pulo');
+        J.esperaPulo = 1.5;
+      }
+      // virada no pique, proteger a bola com marcador colado e goleiro andando com a bola na mão
+      if (gf && J.atleta && !J.gf && !J.especial && !J.mergulho) {
+        var hx = fB[k] - fA[k], hy = fB[k + 1] - fA[k + 1], vj = Math.sqrt(hx * hx + hy * hy) * 10, hd = Math.atan2(hx, hy);
+        if (J.hdAnt !== undefined && vj > 2.6) {
+          var dh = hd - J.hdAnt; while (dh > Math.PI) dh -= Math.PI * 2; while (dh < -Math.PI) dh += Math.PI * 2;
+          if (Math.abs(dh) > 1.2 && Math.random() < 0.5) this.gfLance(J, 'virada', { vel: vj, comBola: donoB === i, angulo: Math.abs(dh) * 180 / Math.PI, semente: tick + '|v' + i }, { peso: 0.6, espelho: dh > 0 });
+        }
+        if (vj > 0.3) J.hdAnt = hd;
+        if (donoB === i && J.goleiro && vj > 0.8 && Math.random() < 0.08) this.gfLance(J, 'goleiroComBola', { semente: tick + '|g' }, { peso: 0.7 });
+        else if (donoB === i && !J.goleiro && vj < 3.2 && Math.random() < 0.06) {
+          for (var q = 0; q < n * 2; q++) { if ((q < n) === (i < n)) continue; var kq = 5 + q * 2; if (Math.pow(fB[kq] - fB[k], 2) + Math.pow(fB[kq + 1] - fB[k + 1], 2) < 1.7) { this.gfLance(J, 'protege', { semente: tick + '|p' + i }, { peso: 0.7 }); break; } }
+        }
+      }
       if (J.goleiro && !J.mergulho && vb > 9 && d < 4 && Math.abs(fB[1]) > MW - 20) {
         // só cai se a bola estiver indo mesmo pro gol (cruza a linha entre as traves logo), nunca em passe do próprio time
         var ladoGol = fB[k] < 0 ? -1 : 1, tCruza = bvx * ladoGol > 0.5 ? (ladoGol * MW - fB[1]) / bvx : -1;
@@ -996,6 +1030,43 @@
         var vindo = -(dx * bvx + dy * bvy) > 0, lado = dx * Math.cos(J.dir) - dy * Math.sin(J.dir);
         if (vindo && praGol && !doTime && Math.abs(lado) > 0.7) { J.mergulho = { t: 0, lado: lado > 0 ? 1 : -1 }; this.tocarUmaVez(J, 'pulo'); }
       }
+    }
+  };
+  // ===== movimentos do Gameplay Football (atleta3d.js toca, movimentos.js escolhe) =====
+  Visao3D.prototype.temGF = function () {
+    if (this._gfLista === undefined) this._gfLista = raiz.LigaMovimentos && this.movimentosGF ? this.movimentosGF() : [];
+    return this._gfLista.length > 0;
+  };
+  // ângulo (0 a 180 graus) entre pra onde o jogador olha e a direção (vx, vy) do campo
+  Visao3D.prototype.anguloGF = function (J, vx, vy) {
+    var a = Math.atan2(vx, vy) - J.dir; while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2;
+    return Math.abs(a) * 180 / Math.PI;
+  };
+  Visao3D.prototype.gfLance = function (J, lance, ctx, op) {
+    if (!J || !J.atleta || !this.temGF() || (this.ctx && this.ctx.pref && this.ctx.pref().menosMov)) return false;
+    var nome = raiz.LigaMovimentos.paraLance(this._gfLista, lance, ctx || {});
+    if (!nome) return false;
+    op = op || {};
+    if (op.espelho === undefined) op.espelho = J.coxa && J.ossos && J.coxa === J.ossos.thigh_l; // canhoto: o movimento sai espelhado
+    return this.tocarGF(J, nome, op);
+  };
+  // eventos do jogo que pedem movimento (o app chama pra cada lance)
+  Visao3D.prototype.lanceGF = function (ev) {
+    if (!ev || !this.info || !this.jog || !this.temGF()) return;
+    var n = this.info.n, by = this.bolaPos ? this.bolaPos.y : 0, self = this;
+    var goleiroDe = function (t) { return self.jog[t === 0 ? 0 : n]; };
+    if (ev.tipo === 'defesa' || ev.tipo === 'espalmada') {
+      var G = goleiroDe(ev.time === 0 ? 1 : 0); // o goleiro do outro time
+      if (G && !G.mergulho) this.gfLance(G, ev.tipo === 'espalmada' || ev.rebote ? 'defesaEspalma' : 'defesaSegura', { altura: by, semente: ev.k + '|d' }, { peso: 0.9 });
+    } else if (ev.tipo === 'drible' && ev.idx >= 0) { // finta: o movimento engatilhado mais parecido (rabona, elástico, caneta, chapéu...)
+      var Jd = this.jog[ev.idx], ex = raiz.LigaMovimentos.extra && raiz.LigaMovimentos.extra(ev.tipoDrible);
+      if (Jd && Jd.atleta && !Jd.gf && ex && ex.usaHoje && this._gfLista.indexOf(ex.usaHoje) >= 0)
+        this.tocarGF(Jd, ex.usaHoje, { peso: 0.6, espelho: Jd.coxa && Jd.ossos && Jd.coxa === Jd.ossos.thigh_l });
+    } else if (ev.tipo === 'gol' && ev.idx >= 0) {
+      var A = this.jog[ev.idx]; if (A) this.gfLance(A, 'comemora', { forte: true }, { peso: 1, sai: 0.4 });
+      var t0 = ev.time === 0 ? 0 : n, t1 = ev.time === 0 ? n : 0;
+      for (var q = 1; q < n; q++) { var J = this.jog[t0 + q]; if (J && J !== A && Math.random() < 0.35) this.gfLance(J, 'comemora', {}, { peso: 0.9 }); }
+      var Gc = this.jog[t1]; if (Gc) this.gfLance(Gc, 'triste', {}, { peso: 0.9 });
     }
   };
   Visao3D.prototype.animarModelo = function (J, dt, calmo, carregando, comBola) {
@@ -1500,7 +1571,7 @@
       J.dir += dd * (1 - Math.exp(-dt * 6));
       J.raiz.rotation.y = J.dir;
       var lateral = ext && ext.lateral === i && carregador !== i;
-      if (!lateral && J.lateralAnt && !calmo) J.arremesso = 0.32; // soltou a bola do lateral: os braços vão pra frente
+      if (!lateral && J.lateralAnt && !calmo) { J.arremesso = 0.32; if (J.atleta && this.gfLance(J, 'lateral', { semente: i }, { peso: 0.85 })) J.arremesso = 0; } // soltou a bola do lateral: os braços vão pra frente
       J.lateralAnt = lateral;
       // marcação: quem está colado no dono da bola, do outro time, abaixa o corpo e encara (sem correr de costas)
       var marcando = donoB >= 0 && donoB !== i && (donoB < n) !== (i < n) && i !== 0 && i !== n && v < 4.5 &&

@@ -487,3 +487,13 @@ No servidor: `pm2 logs liga-hublab` mostra o que está acontecendo, `pm2 restart
 - **Amistoso:** sem o Ranking HubLab; fica só a tabela da liga.
 - **Ponto de volta:** a versão de antes desta leva está no ramo `claude/volta-liga-2312` (neste repositório e no do site).
 - As barbas novas e o avatar do treinador só ficam salvos na liga oficial depois de rodar o ENVIAR-LIGA-PRO-SERVIDOR.
+
+## 293 movimentos novos (30/12)
+
+- Os jogadores ganharam os 293 movimentos do Gameplay Football / League-Soccer (Apache-2.0, crédito em TERCEIROS.md): domínio, matar no peito e na coxa, passe e chute por ângulo, cabeçada pulando, bicicleta, peixinho, defesas do goleiro (segura no chão, no joelho, no peito e no alto; espalma), carrinho, proteger a bola, tropeção e queda, levantar do chão, arremesso lateral, comemoração (feliz, muito feliz, triste) e o juiz mostrando o cartão.
+- Entram sozinhos no lance certo do jogo 3D (`visao3d.js`, `lances` e `lanceGF`); a escolha fica em `movimentos.js`. Canhoto faz o movimento espelhado. Com "menos movimento" ligado nas opções, eles não entram.
+- Só mudam o desenho: o simulador e os jogos salvos continuam iguais.
+- `movimentos.html` mostra todos, um por um, por grupo. `?gravar=1` é o modo de gravar vídeo.
+- `chamada.html` é a chamada do campeonato em pé (9:16), com os 8 times e os jogadores, sem narração.
+- Engatilhados em `movimentos.js` (EXTRAS): rabona, letra, elástico, pedalada, chapéu, caneta, reposição com a mão, tiro de meta, duas comemorações, reclamar com o juiz e aquecimento. As fintas do jogo (elástico, caneta, chapéu, pedalada, giro, roleta...) já tocam o movimento mais parecido dos 293; os outros esperam. Quando chegar um movimento próprio no mesmo formato, é só trocar o nome em `usaHoje`.
+- Pra reconverter: `node ferramentas/converter-movimentos-gf.mjs <pasta data/media/animations do League-Soccer> modelos/movimentos-gf.js`.

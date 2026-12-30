@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chamada do campeonato · Liga HubLab RP</title>
+<style>
+  :root { --roxo: #7c3aed; --azul: #2563eb; --amarelo: #fbbf24; --texto: #f8fafc; --suave: #cbd5e1; }
+  html, body { margin: 0; height: 100%; background: #050914; color: var(--texto); font: 16px/1.3 system-ui, "Segoe UI", sans-serif; overflow: hidden; }
+  .palco { position: relative; height: 100vh; aspect-ratio: 9 / 16; max-width: 100vw; margin: 0 auto; overflow: hidden; background: #0b1224; }
+  canvas#tela { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .camada { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; text-align: center; pointer-events: none; opacity: 0; }
+  .topo { margin-top: 7%; display: flex; flex-direction: column; align-items: center; gap: .5rem; width: 90%; }
+  .titulo { font-size: 3.1rem; font-weight: 900; line-height: 1; letter-spacing: .01em; text-shadow: 0 4px 18px rgba(0,0,0,.6); }
+  .sub { font-size: 1.35rem; font-weight: 800; color: var(--amarelo); text-transform: uppercase; letter-spacing: .08em; text-shadow: 0 2px 10px rgba(0,0,0,.7); }
+  .info { font-size: 1.15rem; color: var(--suave); font-weight: 600; text-shadow: 0 2px 8px rgba(0,0,0,.8); }
+  .faixa { position: absolute; left: 0; right: 0; bottom: 6%; display: flex; flex-direction: column; align-items: center; gap: .3rem; }
+  .faixa .nome { background: rgba(6, 10, 20, .82); border-left: 8px solid var(--amarelo); padding: .55rem 1.1rem; border-radius: .45rem; font-size: 1.8rem; font-weight: 900; }
+  .faixa .pos { background: var(--amarelo); color: #000; font-weight: 900; padding: .25rem .8rem; border-radius: .35rem; font-size: 1.05rem; text-transform: uppercase; letter-spacing: .06em; }
+  .selo { width: 46%; aspect-ratio: 1; }
+  .escudo { width: 34%; aspect-ratio: 1; filter: drop-shadow(0 8px 20px rgba(0,0,0,.6)); }
+  .marca { position: absolute; top: 2.2%; left: 4%; background: linear-gradient(90deg, var(--roxo), var(--azul)); padding: .3rem .75rem; border-radius: .4rem; font-weight: 900; font-size: .95rem; letter-spacing: .05em; }
+  .numero { font-size: 1.1rem; color: var(--suave); font-weight: 700; }
+  .craques { position: absolute; bottom: 5%; left: 3%; right: 3%; display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
+  .craques div { background: rgba(6,10,20,.82); border-top: 5px solid var(--amarelo); border-radius: .4rem; padding: .45rem .3rem; font-weight: 800; font-size: .95rem; }
+  .craques small { display: block; color: var(--suave); font-weight: 600; font-size: .8rem; margin-top: .15rem; }
+  .grande-final { font-size: 2.6rem; font-weight: 900; line-height: 1.05; margin-top: 4%; }
+  .final-linha { font-size: 1.45rem; font-weight: 800; margin-top: .9rem; }
+  .final-linha b { color: var(--amarelo); }
+</style>
+<script type="importmap">
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+               "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div class="palco" id="palco" role="img" aria-label="Chamada animada da Liga HubLab RP com os 8 times e os jogadores">
+  <canvas id="tela"></canvas>
+  <div class="marca" aria-hidden="true">LIGA HUBLAB RP</div>
+  <!-- abertura -->
+  <div class="camada" id="c-abertura"><div class="topo" style="margin-top: 18%">
+    <canvas class="selo" id="selo" width="512" height="512"></canvas>
+    <div class="titulo">LIGA HUBLAB RP</div><div class="sub">Temporada 1</div>
+    <div class="info">8 times · jogos ao vivo em 3D · você monta o seu jogador</div>
+  </div></div>
+  <!-- time -->
+  <div class="camada" id="c-time"><div class="topo">
+    <canvas class="escudo" id="escudo" width="384" height="384"></canvas>
+    <div class="titulo" id="t-nome"></div><div class="sub" id="t-cidade"></div><div class="info" id="t-estadio"></div>
+  </div>
+    <div class="faixa"><div class="pos" id="t-pos"></div><div class="nome" id="t-jog"></div><div class="numero" id="t-num"></div></div>
+  </div>
+  <!-- craques -->
+  <div class="camada" id="c-craques"><div class="topo"><div class="titulo">Os camisas 10</div><div class="sub">quem vai decidir</div></div>
+    <div class="craques" id="craques"></div></div>
+  <!-- movimentos -->
+  <div class="camada" id="c-mov"><div class="topo"><div class="titulo">Lance de game</div><div class="sub" id="m-nome"></div><div class="info">293 movimentos novos nos jogadores</div></div></div>
+  <!-- final -->
+  <div class="camada" id="c-final"><div class="topo" style="margin-top: 22%">
+    <canvas class="selo" id="selo2" width="512" height="512"></canvas>
+    <div class="grande-final">Vem aí a<br>Liga HubLab RP</div>
+    <div class="final-linha">Terças e quintas, <b>20h</b></div>
+    <div class="final-linha">Ao vivo em <b>hublab.agency</b></div>
+  </div></div>
+</div>
+<script src="dados/visual.js"></script>
+<script src="uniformes.js"></script>
+<script src="escudos.js"></script>
+<script src="habilidades.js"></script>
+<script src="sim.js"></script>
+<script src="dados/times.js"></script>
+<script src="simbolo-liga.js"></script>
+<script src="modelos/atleta.js"></script>
+<script src="modelos/movimentos-gf.js"></script>
+<script src="movimentos.js"></script>
+<script src="entorno3d.js"></script>
+<script src="visao3d.js"></script>
+<script src="atleta3d.js"></script>
+<script type="module">
+  import * as THREE from 'three';
+  import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+  import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+  window.THREE = THREE;
+  const $ = (id) => document.getElementById(id), P = new URLSearchParams(location.search), gravando = P.get('gravar') === '1';
+  const bin = Uint8Array.from(atob(window.LIGA_ATLETA_GLB), (c) => c.charCodeAt(0));
+  const gltf = await new Promise((ok, erro) => new GLTFLoader().parse(bin.buffer, '', ok, erro));
+  window.LIGA_BONECO = { cena: gltf.scene, clipes: gltf.animations, clonar: SkeletonUtils.clone, tipo: 'atleta' };
+  const LT = window.LigaTimes, Sim = window.LigaSim, VV = window.LigaVisual, ESC = window.LigaEscudo;
+  const TIMES = LT.TIMES.slice(0, 8);
+  // selo da liga
+  [$('selo'), $('selo2')].forEach((c) => { const x = c.getContext('2d'); window.LigaSimbolo.selo(x, 256, 256, 250, false); });
+  // cena 3D: gramado à noite, refletor de cima, e o estádio de fundo borrado pela neblina
+  const cv = $('tela'), render = new THREE.WebGLRenderer({ canvas: cv, antialias: true, preserveDrawingBuffer: true });
+  render.setPixelRatio(1); render.outputColorSpace = THREE.SRGBColorSpace; render.shadowMap.enabled = true; render.toneMapping = THREE.ACESFilmicToneMapping;
+  const cena = new THREE.Scene(); cena.background = new THREE.Color(0x0b1224); cena.fog = new THREE.Fog(0x0b1224, 14, 46);
+  cena.add(new THREE.HemisphereLight(0xdbeafe, 0x14301b, 1.25));
+  const luz = new THREE.SpotLight(0xffffff, 120, 30, 0.6, 0.5); luz.position.set(2, 9, 6); luz.castShadow = true; luz.shadow.mapSize.set(1024, 1024); cena.add(luz); cena.add(luz.target);
+  const contra = new THREE.DirectionalLight(0xa78bfa, 1.4); contra.position.set(-5, 4, -5); cena.add(contra);
+  const gc = document.createElement('canvas'); gc.width = gc.height = 512; const gx = gc.getContext('2d');
+  for (let i = 0; i < 8; i++) { gx.fillStyle = i % 2 ? '#1d7f39' : '#239147'; gx.fillRect(i * 64, 0, 64, 512); }
+  const tg = new THREE.CanvasTexture(gc); tg.colorSpace = THREE.SRGBColorSpace; tg.wrapS = tg.wrapT = THREE.RepeatWrapping; tg.repeat.set(5, 5);
+  const chao = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ map: tg, roughness: 0.95 }));
+  chao.rotation.x = -Math.PI / 2; chao.receiveShadow = true; cena.add(chao);
+  // arquibancada de fundo: blocos com luzinhas (torcida) em arco
+  const arq = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }), 260);
+  const d = new THREE.Object3D(), cor = new THREE.Color();
+  for (let k = 0; k < 260; k++) { const a = -1.2 + (k % 52) / 51 * 2.4, f = Math.floor(k / 52); d.position.set(Math.sin(a) * (20 + f * 1.6), 0.8 + f * 1.4, -Math.cos(a) * (20 + f * 1.6)); d.rotation.set(0, -a, 0); d.scale.set(0.95, 1.2, 1.2); d.updateMatrix(); arq.setMatrixAt(k, d.matrix); cor.setHSL(Math.random(), 0.5, 0.35 + Math.random() * 0.25); arq.setColorAt(k, cor); }
+  cena.add(arq);
+  const camera = new THREE.PerspectiveCamera(30, 9 / 16, 0.1, 120);
+  // jogadores: o camisa 10 (ou o meia) de cada time, vestido com o uniforme do time
+  const v = Object.create(window.LigaVisao3D.prototype);
+  v.T = THREE; v.hc = false; v.vitrine = true; v.tempo = 0; v.festa = 0; v.festaTime = -1;
+  v.texturaCanvas = (c) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
+  function destaque(T) { const l = T.jogadores || []; return l.find((j) => j.numero === 10) || l.find((j) => j.pos === 'MEI') || l.find((j) => j.pos !== 'GOL') || l[0]; }
+  const atletas = TIMES.map((T) => {
+    const j = Object.assign({}, destaque(T)); j.visual = VV.normalizarVisual(j.visual || {}, j.id || j.nome, j.pos);
+    const time = { nome: T.nome, sigla: T.sigla, cores: T.cores, uniforme: T.uniforme || {}, escalacao: [j] }, outro = { cores: { primaria: '#111827', secundaria: '#fff' }, uniforme: {}, escalacao: [{ id: 'x', nome: 'x', pos: 'ATA', numero: 1 }] };
+    v.info = { n: 1, times: [time, outro] };
+    if (!v.geo) v.jogadores(new THREE.Group(), { n: 0, times: [time, outro] });
+    const J = v.montarBoneco(new THREE.Group(), time, 0, j, false, VV, false);
+    J.marcador.visible = false; J.cartao.visible = false; J.dir = 0; J.raiz.rotation.y = 0; J.g.visible = false;
+    J.g.traverse((o) => { if (o.isMesh) o.castShadow = true; }); cena.add(J.g); if (J.definirFoto) J.definirFoto(null);
+    return { T, j, J };
+  });
+  v.jog = atletas.map((a) => a.J);
+  v.bolaPos = new THREE.Vector3(0, 0.1, 2);
+  const nomePos = (p) => (Sim.NOME_POSICAO && Sim.NOME_POSICAO[p]) || p;
+  // roteiro (segundos)
+  const ABRE = 4.5, POR_TIME = 4.6, T0 = ABRE, T1 = T0 + POR_TIME * TIMES.length, CRAQ = 8, T2 = T1 + CRAQ, MOV = 9, T3 = T2 + MOV, FINAL = 5, TOTAL = T3 + FINAL;
+  const MOVS = ['shot/sprint/030', 'sliding/sprint/000', 'interfere/idle/000_header_jump', 'celebration/happy_extreme/000_decel_decel'];
+  const NOMES_MOV = ['Chute de primeira', 'Carrinho', 'Cabeçada', 'Comemoração'];
+  let t = 0, cenaAtual = '', timeAtual = -1, movAtual = -1;
+  function camada(id, a) { $(id).style.opacity = String(Math.max(0, Math.min(1, a))); }
+  function suave(x) { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); }
+  function pintarEscudo(T) {
+    const x = $('escudo').getContext('2d'); x.clearRect(0, 0, 384, 384);
+    if (!(ESC && ESC.desenharDoTime && ESC.desenharDoTime(x, 384, T.sigla))) VV.desenharEscudo(x, 384, T.cores, T.sigla, (T.uniforme || {}).modelo);
+  }
+  $('craques').innerHTML = '';
+  const tres = [0, 3, 5].map((k) => atletas[k]);
+  tres.forEach((a) => { const dv = document.createElement('div'); dv.innerHTML = '<span></span><small></small>'; dv.firstChild.textContent = a.j.nome; dv.lastChild.textContent = a.T.nome; $('craques').appendChild(dv); });
+  function passo(dt) {
+    t += dt; v.tempo += dt;
+    atletas.forEach((a) => { a.J.g.visible = false; });
+    ['c-abertura', 'c-time', 'c-craques', 'c-mov', 'c-final'].forEach((id) => camada(id, 0));
+    let alvoCam = new THREE.Vector3(0, 1.0, 0), posCam = new THREE.Vector3(0, 1.4, 6.5);
+    if (t < T0) { // abertura: câmera passeando pelo gramado vazio
+      camada('c-abertura', Math.min(t / 0.6, (T0 - t) / 0.5)); const k = t / T0;
+      posCam.set(Math.sin(k * 0.8 - 0.4) * 9, 2.6 - k, Math.cos(k * 0.8 - 0.4) * 9); alvoCam.set(0, 1.4, 0);
+    } else if (t < T1) { // um time de cada vez
+      const i = Math.floor((t - T0) / POR_TIME), tl = (t - T0) - i * POR_TIME, a = atletas[i];
+      if (i !== timeAtual) { timeAtual = i; pintarEscudo(a.T); $('t-nome').textContent = a.T.nome; $('t-cidade').textContent = a.T.cidade + (a.T.estado ? ' · ' + a.T.estado : '');
+        $('t-estadio').textContent = (a.T.estadio && a.T.estadio.nome) || ''; $('t-pos').textContent = nomePos(a.j.pos); $('t-jog').textContent = a.j.nome; $('t-num').textContent = 'camisa ' + a.j.numero;
+        v.tocarGF(a.J, i % 2 ? 'celebration/happy_normal/000' : 'movement/idle/000_idlelevel1', { peso: 0.7 }); }
+      camada('c-time', Math.min(tl / 0.35, (POR_TIME - tl) / 0.35));
+      a.J.g.visible = true; a.J.g.position.set(0, 0, 0); a.J.raiz.rotation.y = -0.7 + suave(tl / POR_TIME) * 1.4; a.J.dir = a.J.raiz.rotation.y;
+      const z = 5.6 - suave(tl / POR_TIME) * 1.2; posCam.set(0.4, 1.25, z); alvoCam.set(0, 1.05, 0);
+      luz.color.set(a.T.cores.primaria).lerp(new THREE.Color(0xffffff), 0.7);
+    } else if (t < T2) { // três craques lado a lado
+      const tl = t - T1; camada('c-craques', Math.min(tl / 0.4, (CRAQ - tl) / 0.4)); luz.color.set(0xffffff);
+      tres.forEach((a, k) => { a.J.g.visible = true; a.J.g.position.set((k - 1) * 0.72, 0, k === 1 ? 0.45 : -0.2); a.J.raiz.rotation.y = (1 - k) * 0.35; a.J.dir = a.J.raiz.rotation.y; });
+      if (cenaAtual !== 'craques') { cenaAtual = 'craques'; tres.forEach((a, k) => v.tocarGF(a.J, k === 1 ? 'celebration/happy_extreme/000_decel_decel' : 'movement/idle/000_idlelevel1', { peso: 0.8 })); }
+      posCam.set(Math.sin(tl * 0.08) * 0.8, 1.35, 8.6 - tl * 0.12); alvoCam.set(0, 1.0, 0);
+    } else if (t < T3) { // movimentos novos: um jogador fazendo lances
+      const tl = t - T2, k = Math.min(MOVS.length - 1, Math.floor(tl / (MOV / MOVS.length))), a = atletas[1];
+      camada('c-mov', Math.min(tl / 0.4, (MOV - tl) / 0.4)); a.J.g.visible = true; a.J.g.position.set(0, 0, 0);
+      if (k !== movAtual) { movAtual = k; v.tocarGF(a.J, MOVS[k], { peso: 1 }); $('m-nome').textContent = NOMES_MOV[k]; }
+      a.J.raiz.rotation.y = 0.9; a.J.dir = 0.9; posCam.set(Math.sin(tl * 0.3) * 1.5 + 0.5, 1.2, 5.4); alvoCam.set(0, 0.9, 0);
+    } else { // final
+      const tl = t - T3; camada('c-final', Math.min(tl / 0.5, 1)); posCam.set(0, 6 + tl, 12); alvoCam.set(0, 0, 0);
+    }
+    atletas.forEach((a) => { if (a.J.g.visible) { a.J.vel = 0; v.animarAtleta(a.J, dt, false, false, false); } });
+    const r = cv.getBoundingClientRect(), w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
+    if (cv.width !== w || cv.height !== h) { render.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+    camera.position.copy(posCam); camera.lookAt(alvoCam); luz.target.position.set(0, 0.8, 0);
+    render.render(cena, camera);
+  }
+  window.chamada = { passo, acabou: () => t >= TOTAL, total: TOTAL };
+  if (!gravando) { let rel = performance.now(); (function q() { const n = performance.now(), dt = Math.min(0.05, (n - rel) / 1000); rel = n; if (t >= TOTAL) t = 0; passo(dt); requestAnimationFrame(q); })(); }
+</script>
+</body>
+</html>

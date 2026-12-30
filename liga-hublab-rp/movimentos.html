@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Movimentos dos jogadores · Liga HubLab RP</title>
+<style>
+  :root { --fundo: #0b1224; --texto: #f8fafc; --suave: #cbd5e1; --destaque: #facc15; --borda: #334155; }
+  html, body { margin: 0; background: var(--fundo); color: var(--texto); font: 16px/1.4 system-ui, "Segoe UI", sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: center; padding: .7rem 1rem; border-bottom: 1px solid var(--borda); }
+  header h1 { font-size: 1.15rem; margin: 0; }
+  header a { color: var(--destaque); }
+  .palco { position: relative; width: 100%; aspect-ratio: 16 / 9; max-height: calc(100vh - 9rem); background: #0f1d33; }
+  .palco canvas { width: 100%; height: 100%; display: block; }
+  .legenda { position: absolute; left: 3%; bottom: 5%; max-width: 70%; background: rgba(6, 10, 20, .78); border-left: 6px solid var(--destaque); padding: .6rem 1rem; border-radius: .4rem; }
+  .legenda .grupo { font-size: clamp(.8rem, 1.6vw, 1.1rem); color: var(--destaque); font-weight: 800; text-transform: uppercase; letter-spacing: .04em; }
+  .legenda .nome { font-size: clamp(1rem, 2.6vw, 1.9rem); font-weight: 800; }
+  .contador { position: absolute; right: 3%; top: 5%; background: rgba(6, 10, 20, .72); padding: .3rem .7rem; border-radius: .4rem; font-weight: 700; }
+  .marca { position: absolute; left: 3%; top: 5%; font-weight: 900; letter-spacing: .05em; background: linear-gradient(90deg, #7c3aed, #2563eb); padding: .3rem .8rem; border-radius: .4rem; }
+  .controles { display: flex; flex-wrap: wrap; gap: .5rem; padding: .7rem 1rem; align-items: center; }
+  button, select { font: inherit; padding: .45rem .8rem; border-radius: .4rem; border: 1px solid var(--borda); background: #1e293b; color: var(--texto); cursor: pointer; }
+  button.principal { background: var(--destaque); color: #000; border-color: var(--destaque); font-weight: 700; }
+  :focus-visible { outline: 3px solid var(--destaque); outline-offset: 2px; }
+  .creditos { padding: 0 1rem 1rem; color: var(--suave); font-size: .85rem; }
+  body.gravando header, body.gravando .controles, body.gravando .creditos { display: none; }
+  body.gravando .palco { max-height: none; height: 100vh; aspect-ratio: auto; }
+  .cartaz { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+            background: radial-gradient(circle at 50% 40%, rgba(37, 99, 235, .55), rgba(6, 10, 20, .92)); opacity: 0; pointer-events: none; }
+  .cartaz .grande { font-size: clamp(2rem, 7vw, 5.5rem); font-weight: 900; letter-spacing: .02em; line-height: 1.05; }
+  .cartaz .pequeno { font-size: clamp(1rem, 2.6vw, 2rem); color: var(--destaque); font-weight: 800; margin-top: .6rem; text-transform: uppercase; letter-spacing: .06em; }
+</style>
+<script type="importmap">
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+               "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<header>
+  <h1>Movimentos dos jogadores</h1>
+  <a href="index.html">Voltar pro jogo</a>
+</header>
+<div class="palco" id="palco">
+  <canvas id="tela" role="img" aria-label="Jogador 3D fazendo o movimento escolhido"></canvas>
+  <div class="marca" aria-hidden="true">LIGA HUBLAB RP</div>
+  <div class="contador" id="contador" aria-live="polite"></div>
+  <div class="cartaz" id="cartaz" aria-live="polite"><div class="grande" id="cartaz-g"></div><div class="pequeno" id="cartaz-p"></div></div>
+  <div class="legenda" aria-live="polite"><div class="grupo" id="grupo"></div><div class="nome" id="nome">Carregando o 3D…</div></div>
+</div>
+<div class="controles">
+  <label>Grupo <select id="sel-grupo"></select></label>
+  <button id="btn-ant" type="button">Anterior</button>
+  <button id="btn-tocar" type="button" class="principal">Pausar</button>
+  <button id="btn-prox" type="button">Próximo</button>
+  <label><input type="checkbox" id="chk-girar" checked> Câmera girando</label>
+</div>
+<p class="creditos">Movimentos convertidos do Gameplay Football / League-Soccer (Apache License 2.0). Boneco Quaternius (CC0). Detalhes em TERCEIROS.md.</p>
+<script src="dados/visual.js"></script>
+<script src="uniformes.js"></script>
+<script src="escudos.js"></script>
+<script src="dados/times.js"></script>
+<script src="modelos/atleta.js"></script>
+<script src="modelos/movimentos-gf.js"></script>
+<script src="movimentos.js"></script>
+<script src="visao3d.js"></script>
+<script src="atleta3d.js"></script>
+<script type="module">
+  import * as THREE from 'three';
+  import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+  import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+  window.THREE = THREE;
+  const $ = (id) => document.getElementById(id), M = window.LigaMovimentos, P = new URLSearchParams(location.search);
+  const bin = Uint8Array.from(atob(window.LIGA_ATLETA_GLB), (c) => c.charCodeAt(0));
+  const gltf = await new Promise((ok, erro) => new GLTFLoader().parse(bin.buffer, '', ok, erro));
+  window.LIGA_BONECO = { cena: gltf.scene, clipes: gltf.animations, clonar: SkeletonUtils.clone, tipo: 'atleta' };
+  const cv = $('tela'), render = new THREE.WebGLRenderer({ canvas: cv, antialias: true, preserveDrawingBuffer: true });
+  render.setPixelRatio(Math.min(2, devicePixelRatio || 1)); render.outputColorSpace = THREE.SRGBColorSpace; render.shadowMap.enabled = true;
+  const cena = new THREE.Scene(); cena.background = new THREE.Color(0x0f1d33); cena.fog = new THREE.Fog(0x0f1d33, 18, 40);
+  cena.add(new THREE.HemisphereLight(0xffffff, 0x1e3a1e, 1.5));
+  const sol = new THREE.DirectionalLight(0xffffff, 2.4); sol.position.set(4, 8, 5); sol.castShadow = true; sol.shadow.mapSize.set(1024, 1024);
+  Object.assign(sol.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4 }); cena.add(sol);
+  const contra = new THREE.DirectionalLight(0x93c5fd, 0.9); contra.position.set(-4, 3, -4); cena.add(contra);
+  // gramado listrado com a linha da área
+  const gc = document.createElement('canvas'); gc.width = gc.height = 512; const gx = gc.getContext('2d');
+  for (let i = 0; i < 8; i++) { gx.fillStyle = i % 2 ? '#1f8a3e' : '#24994a'; gx.fillRect(i * 64, 0, 64, 512); }
+  gx.fillStyle = 'rgba(255,255,255,.9)'; gx.fillRect(0, 250, 512, 6);
+  const texG = new THREE.CanvasTexture(gc); texG.colorSpace = THREE.SRGBColorSpace; texG.wrapS = texG.wrapT = THREE.RepeatWrapping; texG.repeat.set(4, 4);
+  const chao = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshStandardMaterial({ map: texG, roughness: 0.95 }));
+  chao.rotation.x = -Math.PI / 2; chao.receiveShadow = true; cena.add(chao);
+  // o jogador: o primeiro time da lista, camisa 10
+  const LT = window.LigaTimes, TM = LT && LT.TIMES && LT.TIMES[0];
+  const time = Object.assign({ cores: { primaria: '#1d4ed8', secundaria: '#ffffff' }, uniforme: {}, sigla: 'HUB' }, TM ? { cores: TM.cores, uniforme: TM.uniforme || {}, sigla: TM.sigla } : {});
+  const jog = { id: 'vitrine-mov', nome: P.get('nome') || 'Detto', pos: 'MEI', numero: 10 };
+  jog.visual = window.LigaVisual.normalizarVisual({}, jog.id, jog.pos); time.escalacao = [jog];
+  const outro = { cores: { primaria: '#111827', secundaria: '#ffffff' }, uniforme: {}, escalacao: [{ id: 'x', nome: 'x', pos: 'ATA', numero: 1 }] };
+  const v = Object.create(window.LigaVisao3D.prototype);
+  v.T = THREE; v.hc = false; v.vitrine = true; v.info = { n: 1, times: [time, outro] }; v.tempo = 0; v.festa = 0; v.festaTime = -1;
+  v.texturaCanvas = (c) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
+  v.jogadores(new THREE.Group(), { n: 0, times: [time, outro] });
+  const g = new THREE.Group(); const J = v.montarBoneco(g, time, 0, jog, false, window.LigaVisual, false);
+  v.jog = [J]; J.marcador.visible = false; J.cartao.visible = false; J.dir = 0; J.raiz.rotation.y = 0;
+  J.g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  cena.add(J.g); J.definirFoto && J.definirFoto(null);
+  // bola parada na frente do pé
+  const bola = new THREE.Mesh(new THREE.SphereGeometry(0.11, 24, 16), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 }));
+  bola.castShadow = true; bola.position.set(0.15, 0.11, 0.55); cena.add(bola); v.bolaPos = bola.position.clone();
+  bola.visible = P.get('bola') === '1';
+  const camera = new THREE.PerspectiveCamera(32, 16 / 9, 0.1, 80);
+  // lista e grupos
+  const todos = v.movimentosGF(), grupos = {}; todos.forEach((n) => { const k = M.grupo(n); (grupos[k] = grupos[k] || []).push(n); });
+  const ordem = ['movement', 'templates', 'ballcontrol', 'trap', 'pass', 'highpass', 'shot', 'deflect', 'movement_special', 'interfere', 'sliding', 'trip', 'celebration', 'special'];
+  const sel = $('sel-grupo'); sel.add(new Option('Todos (' + todos.length + ')', ''));
+  ordem.forEach((k) => grupos[k] && sel.add(new Option(M.GRUPOS[k] + ' (' + grupos[k].length + ')', k)));
+  let lista = todos.slice().sort((a, b) => ordem.indexOf(M.grupo(a)) - ordem.indexOf(M.grupo(b))), i = 0, pausado = false, espera = 0;
+  if (P.get('grupo') && grupos[P.get('grupo')]) { sel.value = P.get('grupo'); lista = grupos[P.get('grupo')]; }
+  function tocar() {
+    const n = lista[i]; if (!n) return;
+    v.tocarGF(J, n, { peso: 1, entra: 0.08, sai: 0.15 });
+    $('grupo').textContent = M.GRUPOS[M.grupo(n)] || ''; $('nome').textContent = M.detalhePT(n) || M.GRUPOS[M.grupo(n)];
+    $('contador').textContent = (i + 1) + ' de ' + lista.length;
+    espera = v.duracaoGF(n) + 0.55;
+  }
+  sel.addEventListener('change', () => { lista = sel.value ? grupos[sel.value] : todos; i = 0; tocar(); });
+  $('btn-prox').addEventListener('click', () => { i = (i + 1) % lista.length; tocar(); });
+  $('btn-ant').addEventListener('click', () => { i = (i - 1 + lista.length) % lista.length; tocar(); });
+  $('btn-tocar').addEventListener('click', () => { pausado = !pausado; $('btn-tocar').textContent = pausado ? 'Continuar' : 'Pausar'; });
+  // gravação quadro a quadro (pra fazer o vídeo): ?gravar=1 deixa só o palco e expõe passo(dt)
+  if (P.get('gravar') === '1') document.body.classList.add('gravando');
+  let giro = 0.6, relogio = performance.now(), cartaz = 0, fim = false;
+  const gravando = P.get('gravar') === '1';
+  function mostrarCartaz(g, p, seg) { $('cartaz-g').textContent = g; $('cartaz-p').textContent = p; cartaz = seg; }
+  function proximo() {
+    if (gravando && i === lista.length - 1) { fim = true; mostrarCartaz('Liga HubLab RP', 'hublab.agency · terças e quintas, 20h', 3.5); espera = 99; return; }
+    const ant = lista[i]; i = (i + 1) % lista.length;
+    if (gravando && M.grupo(lista[i]) !== M.grupo(ant)) { const k = M.grupo(lista[i]); mostrarCartaz(M.GRUPOS[k], (grupos[k] || []).length + ' movimentos', 1.6); espera = 1.6; pendente = true; return; }
+    tocar();
+  }
+  let pendente = false;
+  function passo(dt) {
+    if (!pausado) { espera -= dt; if (espera <= 0) { if (pendente) { pendente = false; tocar(); } else proximo(); } }
+    if (cartaz > 0) cartaz -= dt;
+    $('cartaz').style.opacity = String(Math.max(0, Math.min(1, cartaz / 0.25, (cartaz > 0 ? 1 : 0))));
+    document.querySelector('.legenda').style.opacity = cartaz > 0 ? '0' : '1';
+    if ($('chk-girar').checked) giro += dt * 0.25;
+    v.tempo += dt; J.vel = 0; v.animarAtleta(J, dt, false, false, false);
+    const r = cv.getBoundingClientRect(), w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
+    if (cv.width !== Math.round(w * render.getPixelRatio())) { render.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+    camera.position.set(Math.sin(giro) * 4.3, 1.45, Math.cos(giro) * 4.3); camera.lookAt(0, 0.9, 0);
+    render.render(cena, camera);
+  }
+  window.vitrineMov = { passo, lista: () => lista, ir: (k) => { i = k; tocar(); }, total: todos.length, acabou: () => fim && cartaz <= 0 };
+  if (P.get('gravar') !== '1') (function quadro() { const t = performance.now(), dt = Math.min(0.05, (t - relogio) / 1000); relogio = t; passo(dt); requestAnimationFrame(quadro); })();
+  if (gravando) { mostrarCartaz(todos.length + ' movimentos novos', 'Liga HubLab RP', 3); espera = 3; pendente = true; const k = M.grupo(lista[0]); setTimeout(() => {}, 0); }
+  else tocar();
+</script>
+</body>
+</html>

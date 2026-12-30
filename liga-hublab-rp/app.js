@@ -589,6 +589,7 @@
     if (ev.tipo === 'impedimento' && !silencioso) { if (app.v3d && app.v3d.linhaImpedimento && ev.linhaX !== undefined) app.v3d.linhaImpedimento(ev.linhaX); if (app.modo === 'local') mostrarTiraTeima(ev); }
     if (ev.tipo === 'chute_fora' && !ev.desvio && app.v3d && app.v3d.bolaPraFora && !silencioso) app.v3d.bolaPraFora();
     if (ev.tipo === 'drible' && app.v3d && app.v3d.finta && !silencioso) app.v3d.finta(ev.idx, ev.alvo, ev.tipoDrible);
+    if (app.v3d && app.v3d.lanceGF && !silencioso) app.v3d.lanceGF(ev); // movimentos do jogo base: defesa, espalmada, comemoração
     if (ev.tipo === 'intervalo' && app.trava && app.modo === 'local') { // ao vivo: o intervalo acaba no relógio de parede
       app.trava.t1 = ev.k;
       var resta = app.trava.ini + (ev.k / 10 + app.trava.intervaloSeg) * 1000 - Date.now();

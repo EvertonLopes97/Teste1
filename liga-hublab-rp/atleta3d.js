@@ -775,7 +775,7 @@
     var pe = hashTxt(j.nome) % 5 === 0 ? 'l' : 'r';
     var J = { g: pos, raiz: raizB, corpo: corpo, modelo: modeloG, mixer: mixer, A: A, animado: true, atleta: true,
               rosto: { visible: false }, mRosto: { map: null, needsUpdate: false }, U: U, mCorpo: mCorpo, fotoAtual: null,
-              cabeca: cabeca, pescoco: ossos.neck_01, tronco: ossos.spine_03,
+              cabeca: cabeca, pescoco: ossos.neck_01, tronco: ossos.spine_03, ossos: ossos, restGF: restGF(T, B, modeloG, ossos),
               coxa: ossos['thigh_' + pe], canela: ossos['calf_' + pe],
               ossosBraco: { L: { braco: ossos.upperarm_l, antebraco: ossos.lowerarm_l, mao: ossos.hand_l },
                             R: { braco: ossos.upperarm_r, antebraco: ossos.lowerarm_r, mao: ossos.hand_r } },
@@ -885,6 +885,7 @@
     if (A.trote) { A.trote.setEffectiveWeight(wT * outra); A.trote.timeScale = clamp(v / 3.4, 0.75, 1.4); }
     if (A.corre) { A.corre.setEffectiveWeight(wC * outra); A.corre.timeScale = clamp(v / 6.5, 0.8, 1.35); }
     J.mixer.update(dt);
+    if (J.gf) aplicarGF.call(this, T, J, dt, calmo);
     // inclina pra frente quando acelera e pro lado nas curvas
     var acel = (v - J.velAnt) / Math.max(dt, 1e-3); J.velAnt = v;
     J.inclina += (clamp(acel * 0.025 + (J.marcaPeso || 0) * 0.16, -0.12, 0.3) - J.inclina) * (1 - Math.exp(-dt * 6)); // marcando: corpo abaixado
@@ -958,6 +959,89 @@
     J.corpo.rotation.x = carregando ? -0.04 : 0;
     void comBola;
   };
+  // ===================== movimentos do Gameplay Football (League-Soccer, Apache-2.0) =====================
+  // modelos/movimentos-gf.js traz a rotação no mundo de 17 juntas do esqueleto deles (em pé, em T, olhando pra frente,
+  // como o nosso). Aqui cada osso do nosso atleta recebe essa rotação, corrigida pela diferença entre os dois esqueletos
+  // em repouso, e o movimento entra por cima do que o boneco já faz, com entrada e saída suaves.
+  var GF = null;
+  var OSSOS_GF = [['pelvis', 0], ['spine_01', 1], ['spine_02', -1], ['spine_03', 2], ['neck_01', 3], ['head', 4],
+                  ['upperarm_l', 5], ['lowerarm_l', 6], ['hand_l', 7], ['upperarm_r', 8], ['lowerarm_r', 9], ['hand_r', 10],
+                  ['thigh_l', 11], ['calf_l', 12], ['foot_l', 13], ['thigh_r', 14], ['calf_r', 15], ['foot_r', 16]];
+  // direção de cada osso no esqueleto deles em repouso (já em x esquerda, y cima, z frente)
+  var DIR_GF = { spine_01: [0, 0.1667, 0.0138], spine_02: [0, 0.1667, 0.0138], spine_03: [0, 0.269, 0.0197], neck_01: [0, 0.108, 0.0209],
+                 upperarm_l: [0.2887, 0, -0.0278], lowerarm_l: [0.286, 0, 0.0479], upperarm_r: [-0.2887, 0, -0.0278], lowerarm_r: [-0.286, 0, 0.0479],
+                 thigh_l: [-0.0001, -0.4198, 0.0351], calf_l: [-0.0001, -0.4393, -0.0467], thigh_r: [0.0001, -0.4198, 0.0351], calf_r: [0.0001, -0.4393, -0.0467] };
+  var FILHO = { spine_01: 'spine_02', spine_02: 'spine_03', spine_03: 'neck_01', neck_01: 'head', upperarm_l: 'lowerarm_l', lowerarm_l: 'hand_l', upperarm_r: 'lowerarm_r', lowerarm_r: 'hand_r',
+                thigh_l: 'calf_l', calf_l: 'foot_l', thigh_r: 'calf_r', calf_r: 'foot_r' };
+  function gfDados() {
+    if (GF) return GF;
+    var D = raiz.LigaMovimentosGF; if (!D || !D.dados) return null;
+    var bin = raiz.atob ? raiz.atob(D.dados) : Buffer.from(D.dados, 'base64').toString('binary'), u = new Int8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) u[i] = (bin.charCodeAt(i) << 24) >> 24;
+    GF = { fps: D.fps, nj: D.juntas.length, u: u, por: {}, lista: [] };
+    D.indice.forEach(function (e) { var c = { nome: e[0], dur: e[1], nq: e[2], off: e[3], bola: e[4] }; GF.por[c.nome] = c; GF.lista.push(c); });
+    return GF;
+  }
+  // repouso do nosso esqueleto (uma vez por modelo): rotação de cada osso no espaço do boneco e a correção pro deles
+  function restGF(T, B, modeloG, ossos) {
+    if (B.restGF) return B.restGF;
+    modeloG.updateMatrixWorld(true);
+    var qm = modeloG.getWorldQuaternion(new T.Quaternion()).invert(), r = {};
+    OSSOS_GF.forEach(function (par) {
+      var o = ossos[par[0]]; if (!o) return;
+      var q0 = qm.clone().multiply(o.getWorldQuaternion(new T.Quaternion())), C = new T.Quaternion();
+      var f = ossos[FILHO[par[0]]], dg = DIR_GF[par[0]];
+      if (f && dg) {
+        var a = o.getWorldPosition(new T.Vector3()), b = f.getWorldPosition(new T.Vector3()), d = b.sub(a).applyQuaternion(qm).normalize();
+        C.setFromUnitVectors(d, new T.Vector3(dg[0], dg[1], dg[2]).normalize());
+      }
+      r[par[0]] = C.multiply(q0); // C * R0
+    });
+    B.restGF = r;
+    return r;
+  }
+  P.movimentosGF = function () { var g = gfDados(); return g ? g.lista.map(function (c) { return c.nome; }) : []; };
+  P.duracaoGF = function (nome) { var g = gfDados(), c = g && g.por[nome]; return c ? c.dur : 0; };
+  // toca um movimento: opcoes { espelho: canhoto, peso: 0 a 1 (quanto manda no corpo), vel: velocidade, entra, sai }
+  P.tocarGF = function (J, nome, op) {
+    var g = gfDados(), c = g && g.por[nome]; op = op || {};
+    if (!c || !J || !J.atleta || !J.ossos || !J.restGF) return false;
+    J.gf = { c: c, t: 0, vel: op.vel || 1, peso: op.peso === undefined ? 1 : op.peso, esp: !!op.espelho, entra: op.entra || 0.12, sai: op.sai || 0.2, depois: op.depois || null };
+    J.chute = 0; J.salto = null;
+    return true;
+  };
+  var _gq = null, _gq2 = null, _gq3 = null, _gqm = null;
+  function quadroGF(g, c, k, j, esp, out) { // junta j do quadro k (espelho: troca os lados e reflete em x)
+    if (esp) j = j >= 5 && j <= 10 ? (j <= 7 ? j + 3 : j - 3) : (j >= 11 ? (j <= 13 ? j + 3 : j - 3) : j);
+    var o = c.off + k * (g.nj * 4 + 1) + j * 4, u = g.u;
+    out.set(u[o] / 127, u[o + 1] / 127, u[o + 2] / 127, u[o + 3] / 127);
+    if (esp) { out.y = -out.y; out.z = -out.z; }
+    return out.normalize();
+  }
+  function aplicarGF(T, J, dt, calmo) {
+    var a = J.gf, g = gfDados(); if (!g || !a) { J.gf = null; return; }
+    a.t += dt * a.vel;
+    if (a.t >= a.c.dur + a.sai) { J.gf = null; J.raiz.position.y = 0; if (a.depois) { if (a.depois.indexOf('/') > 0) P.tocarGF(J, a.depois, { peso: a.peso, entra: 0.05 }); else if (this.tocarUmaVez) this.tocarUmaVez(J, a.depois); } return; }
+    if (!_gq) { _gq = new T.Quaternion(); _gq2 = new T.Quaternion(); _gq3 = new T.Quaternion(); _gqm = new T.Quaternion(); }
+    var peso = a.peso * Math.min(1, a.t / a.entra) * (a.t > a.c.dur ? Math.max(0, 1 - (a.t - a.c.dur) / a.sai) : 1);
+    if (calmo) peso *= 0.6;
+    var fq = Math.min(a.c.nq - 1, Math.min(a.t, a.c.dur) * g.fps), k0 = Math.floor(fq), k1 = Math.min(a.c.nq - 1, k0 + 1), tt = fq - k0;
+    J.modelo.updateMatrixWorld(true);
+    J.modelo.getWorldQuaternion(_gqm);
+    for (var i = 0; i < OSSOS_GF.length; i++) {
+      var nome = OSSOS_GF[i][0], j = OSSOS_GF[i][1], o = J.ossos[nome], r0 = J.restGF[nome]; if (!o || !r0) continue;
+      if (j < 0) { quadroGF(g, a.c, k0, 1, a.esp, _gq); _gq.slerp(quadroGF(g, a.c, k0, 2, a.esp, _gq2), 0.5); } // spine_02: entre o meio e o peito
+      else { quadroGF(g, a.c, k0, j, a.esp, _gq); if (tt > 0.001) _gq.slerp(quadroGF(g, a.c, k1, j, a.esp, _gq2), tt); }
+      _gq.premultiply(_gqm).multiply(r0); // mundo = boneco * deles * correção * repouso
+      o.parent.getWorldQuaternion(_gq3).invert();
+      _gq.premultiply(_gq3);
+      o.quaternion.slerp(_gq, peso);
+      o.updateWorldMatrix(false, true);
+    }
+    // altura do quadril (agachar, cair, pular)
+    var b0 = a.c.off + k0 * (g.nj * 4 + 1) + g.nj * 4, dz = g.u[b0] / 100;
+    J.raiz.position.y = dz * peso * (J.escala || 1);
+  }
   var _tmp1 = null, _cima = null, _qa = null, _qb = null, _va = null, _vb = null, _vc = null, _q = null, _q2 = null, _v = null;
   function girarOssoAt(T, osso, eixoMundo, ang) {
     if (!osso || !ang) return;
@@ -1016,6 +1100,8 @@
     var v = Math.sqrt(Math.pow(E(fB, 'arbX') - E(fA, 'arbX'), 2) + Math.pow(E(fB, 'arbY') - E(fA, 'arbY'), 2)) * 10;
     J.vel = lerp(J.vel, v, 1 - Math.exp(-dt * 8)); J.g.visible = true; J.g.position.set(x, 0, z);
     var cartao = E(fB, 'cartao');
+    if (cartao > 0 && !(O.cartaoGF > 0) && this.tocarGF) this.tocarGF(J, 'special/000_showcard', { peso: 0.7 }); // juiz mostra o cartão com o corpo todo
+    O.cartaoGF = cartao;
     virar(J, v > 0.8 ? Math.atan2(E(fB, 'arbX') - E(fA, 'arbX'), E(fB, 'arbY') - E(fA, 'arbY')) : Math.atan2(bx - x, by - z), dt, 6);
     this.animarAtleta(J, dt, calmo, false, false);
     J.cartaoMao.visible = cartao > 0;
