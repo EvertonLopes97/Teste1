@@ -497,3 +497,10 @@ No servidor: `pm2 logs liga-hublab` mostra o que está acontecendo, `pm2 restart
 - `chamada.html` é a chamada do campeonato em pé (9:16), com os 8 times e os jogadores, sem narração.
 - Engatilhados em `movimentos.js` (EXTRAS): rabona, letra, elástico, pedalada, chapéu, caneta, reposição com a mão, tiro de meta, duas comemorações, reclamar com o juiz e aquecimento. As fintas do jogo (elástico, caneta, chapéu, pedalada, giro, roleta...) já tocam o movimento mais parecido dos 293; os outros esperam. Quando chegar um movimento próprio no mesmo formato, é só trocar o nome em `usaHoje`.
 - Pra reconverter: `node ferramentas/converter-movimentos-gf.mjs <pasta data/media/animations do League-Soccer> modelos/movimentos-gf.js`.
+
+## Artes no estilo Minimalista preto (30/12)
+
+- `artes-minimal.js`: fundo preto, escudo grande e apagado na esquerda, título em letra estreita (Anton) e traço fino na cor do time (o Detto FC usa o verde #1DB954).
+- Sete artes: próximo jogo, fim de jogo com quem fez os gols, escalação no campo, classificação, destaque da partida, nota oficial e capa (título livre, ex.: BASTIDORES).
+- Próximo jogo, último resultado, tabela e escalação vêm da liga, pra qualquer time. Os campos de adversário, data e placar continuam valendo por cima, se a pessoa digitar.
+- Destaque: sai com a foto que o dono subir (em preto e branco); sem foto, mostra o número da camisa gigante. O site não gera rosto de gente.

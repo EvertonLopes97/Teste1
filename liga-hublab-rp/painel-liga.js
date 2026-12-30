@@ -2123,7 +2123,7 @@
     var AT = window.LigaArtes; if (!AT || !c) return null;
     var tipos = jFixo ? ['contratacao', 'convocacao', 'craque', 'renovacao', 'saida'] : AT.TIPOS;
     var tipo = selecao(tipos.map(function (t) { return [t, AT.NOMES_TIPO[t]]; }), tipos[0]);
-    var estilo = selecao(AT.ESTILOS.map(function (e) { return [e, AT.NOMES_ESTILO[e]]; }), AT.ESTILOS.indexOf('selecao') >= 0 ? 'selecao' : 'luta');
+    var estilo = selecao(AT.ESTILOS.map(function (e) { return [e, AT.NOMES_ESTILO[e]]; }), AT.ESTILOS.indexOf('minimal') >= 0 ? 'minimal' : AT.ESTILOS.indexOf('selecao') >= 0 ? 'selecao' : 'luta');
     var formato = selecao(Object.keys(AT.FORMATOS).map(function (f) { return [f, AT.NOMES_FORMATO[f]]; }), 'feed');
     var elenco = (c.elenco || []).slice().sort(function (a, b) { return (a.numero || 99) - (b.numero || 99); });
     var selJ = jFixo ? null : selecao(elenco.map(function (j) { return [j.id, (j.numero != null ? j.numero + ' - ' : '') + j.nome]; }), elenco[0] && elenco[0].id);
@@ -2134,6 +2134,9 @@
     // fim de jogo: placar, gols e assistências (lista separada por vírgula)
     var golsNos = entrada('number', '', { min: 0, max: 30, placeholder: '0' }), golsEles = entrada('number', '', { min: 0, max: 30, placeholder: '0' });
     var quemGol = entrada('text', '', { maxlength: 120, placeholder: 'Ex.: Biel 2, Zé Silva' }), quemAss = entrada('text', '', { maxlength: 120, placeholder: 'Ex.: Zé Silva, Lucas' });
+    var nota = entrada('text', '', { maxlength: 4, inputmode: 'decimal', placeholder: 'Ex.: 9,2' });
+    // escudo de qualquer time da liga (o que o dono mandou ou o gerado), pras artes com adversário e tabela
+    var escudoDe = function (s) { var cl = liga.clubes[s]; if (!cl) return null; return function (ctx, t) { if (!(ESC && ESC.desenharDoTime(ctx, t, s)) && V) V.desenharEscudo(ctx, t, cl.cores, s); }; };
     var cv = h('canvas', { width: 432, height: 540, class: 'post-rp', role: 'img', 'aria-label': 'Prévia da arte' });
     var desc = h('p', { class: 'ajuda', 'aria-live': 'polite' }), estado = h('p', { class: 'dica', 'aria-live': 'polite' });
     var fotos = {}; // id do jogador -> { img, recortada }
@@ -2144,7 +2147,7 @@
       var r = { img: null, recortada: false }; fotos[k] = r;
       if (j.img) { var im = new Image(); im.onload = function () { r.img = im; previa(); }; im.src = j.img; }
       else if (V) { var rc = document.createElement('canvas'); rc.width = rc.height = 512; var x = rc.getContext && rc.getContext('2d');
-        if (x) { V.desenharRosto(x, 512, V.normalizarVisual(j.visual || V.gerarVisual(j.id || j.nome, j.pos), j.nome, j.pos), c.cores.primaria, c.cores.secundaria); r.img = rc; } }
+        if (x) { V.desenharRosto(x, 512, V.normalizarVisual(j.visual || V.gerarVisual(j.id || j.nome, j.pos), j.nome, j.pos), c.cores.primaria, c.cores.secundaria); r.img = rc; r.desenho = true; } }
       return r;
     }
     function escalacao() {
@@ -2152,16 +2155,18 @@
       var tit = AT.titularesDaEscalacao(esc, Sim.FORMACOES, c.formacao, c.elenco);
       var res = c.elenco.filter(function (j) { return ids.indexOf(j.id) < 0; }).sort(function (a, b) { return (b.ovr || 0) - (a.ovr || 0); }).slice(0, 9)
         .map(function (j) { return { nome: j.nome, numero: j.numero }; });
+      tit.forEach(function (p, i) { var e = esc[i], j = e && c.elenco.filter(function (x) { return x.id === e.id; })[0]; if (j) p.rosto = rostoDe(j).img; });
       return { titulares: tit, reservas: res, formacao: c.formacao };
     }
     function op() {
       var j = jogadorAtual(), f = rostoDe(j), o = {
         estilo: estilo.value, clube: { nome: c.nome, sigla: c.sigla, cores: c.cores, insta: c.insta, uniforme: c.uniforme }, escudo: escudo,
         titulo: titulo.value.trim(), texto: frase.value.trim(), insta: c.insta || '',
-        jogador: { nome: j.nome, numero: j.numero, pos: Sim.normalizarPos(j.pos), img: f.img, recortada: f.recortada },
+        jogador: { nome: j.nome, numero: j.numero, pos: Sim.normalizarPos(j.pos), img: f.img, recortada: f.recortada, desenho: !!f.desenho, nota: nota.value.trim() },
         jogo: { adversario: adv.value.trim(), data: data.value.trim(), hora: hora.value.trim() },
         treinador: (c.treinador && c.treinador.nome) || c.dono || '' };
       if (tipo.value === 'escalacao') Object.assign(o, escalacao());
+      if (AT.dadosDaLiga) Object.assign(o, AT.dadosDaLiga(liga, c.sigla, G, escudoDe)); // próximo jogo, último resultado e tabela, de verdade
       o.elenco = elenco.map(function (x) { return { nome: x.nome, numero: x.numero, pos: Sim.normalizarPos(x.pos) }; });
       var band = (c.identidade || {}).bandeira;
       if (A && A.desenharBandeira) o.bandeira = function (bx, w, hh) { A.desenharBandeira(bx, w, hh, band || {}, c.sigla, c.cores, null); };
@@ -2179,6 +2184,15 @@
       adv.parentNode.hidden = semJogo; data.parentNode.hidden = hora.parentNode.hidden = semJogo || fim || tipo.value === 'craque';
       golsNos.parentNode.hidden = golsEles.parentNode.hidden = quemGol.parentNode.hidden = quemAss.parentNode.hidden = !fim;
       if (selJ) selJ.parentNode.hidden = esc || tipo.value === 'lista' || tipo.value === 'numeracoes';
+      // artes do estilo minimalista que vêm prontas da liga: só aparece o que dá pra trocar
+      var t2 = tipo.value, soLiga = t2 === 'classificacao' || t2 === 'notaOficial' || t2 === 'capa' || t2 === 'proximoJogo';
+      if (soLiga) { if (selJ) selJ.parentNode.hidden = true; botaoRec.hidden = true; arqFoto.parentNode.hidden = true; }
+      if (t2 === 'proximoJogo') { adv.parentNode.hidden = data.parentNode.hidden = hora.parentNode.hidden = false; }
+      if (t2 === 'classificacao') { frase.parentNode.hidden = true; adv.parentNode.hidden = data.parentNode.hidden = hora.parentNode.hidden = true; }
+      if (t2 === 'notaOficial' || t2 === 'capa') { frase.parentNode.hidden = false; adv.parentNode.hidden = data.parentNode.hidden = hora.parentNode.hidden = true; }
+      nota.parentNode.hidden = t2 !== 'craque';
+      var auto = AT.dadosDaLiga ? AT.dadosDaLiga(liga, c.sigla, G, escudoDe) : {}, px = auto.proximo || {};
+      adv.placeholder = px.adversario || 'Adversário'; data.placeholder = px.dia || '12/12'; hora.placeholder = px.hora || '20h';
     }
     function tamanho() { return AT.FORMATOS[formato.value] || AT.FORMATOS.feed; }
     function previa() {
@@ -2208,12 +2222,13 @@
       fr.readAsDataURL(a);
     });
     [tipo, estilo, formato, selJ].forEach(function (x) { if (x) x.addEventListener('change', function () { if (x === selJ) botaoRec.textContent = rostoDe(jogadorAtual()).recortada ? 'Voltar a foto com fundo' : 'Tirar o fundo da foto'; mostrarCampos(); previa(); }); });
-    [titulo, frase, adv, data, hora, golsNos, golsEles, quemGol, quemAss].forEach(function (x) { x.addEventListener('input', previa); });
+    [titulo, frase, adv, data, hora, golsNos, golsEles, quemGol, quemAss, nota].forEach(function (x) { x.addEventListener('input', previa); });
     var sec = cartao('Artes pra postar',
-      h('p', { class: 'ajuda' }, 'Contratação, convocação, craque do jogo, renovação, despedida' + (jFixo ? '' : ', notícia, escalação, numerações e fim de jogo') + ' nas cores do ' + c.nome + ', com escudo, nome e número certos. A arte é feita aqui no seu aparelho; postar é com você.'),
+      h('p', { class: 'ajuda' }, 'Contratação, convocação, craque do jogo, renovação, despedida' + (jFixo ? '' : ', notícia, escalação, numerações, fim de jogo, próximo jogo, classificação, nota oficial e capa') + ' nas cores do ' + c.nome + ', com escudo, nome e número certos. No estilo Minimalista preto, próximo jogo, resultado, escalação e tabela já vêm da liga. A arte é feita aqui no seu aparelho; postar é com você.'),
       h('div', { class: 'campos' }, campo('Arte', tipo), campo('Estilo', estilo), campo('Tamanho', formato), selJ ? campo('Jogador', selJ) : null),
       h('div', { class: 'campos' }, campo('Título ou manchete (opcional)', titulo), campo('Frase (opcional)', frase), campo('Adversário', adv), campo('Data', data), campo('Hora', hora)),
       h('div', { class: 'campos' }, campo('Gols do ' + c.sigla, golsNos), campo('Gols do adversário', golsEles), campo('Quem fez os gols', quemGol), campo('Assistências', quemAss)),
+      h('div', { class: 'campos' }, campo('Nota do jogador (opcional)', nota)),
       h('div', { class: 'campos' }, campo('Outra foto só pra arte', arqFoto)),
       h('div', { class: 'botoes' }, botaoRec), estado,
       h('div', { class: 'previa-fixa' }, cv), desc,
