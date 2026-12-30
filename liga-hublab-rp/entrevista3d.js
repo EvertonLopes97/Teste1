@@ -107,6 +107,33 @@
     E.jog = J; E.rep = R;
   }
 
+  // boca falando: cada letra da legenda vira uma forma de boca (A, E, I, O, U, M, F, L, S, CH, R, N), na velocidade da fala
+  var VISEMA = { a: 'v_A', 'á': 'v_AA', 'à': 'v_A', 'â': 'v_A', 'ã': 'v_A', e: 'v_E', 'é': 'v_E', 'ê': 'v_E', i: 'v_I', 'í': 'v_I', y: 'v_I',
+    o: 'v_O', 'ó': 'v_O', 'ô': 'v_O', 'õ': 'v_O', u: 'v_U', 'ú': 'v_U', w: 'v_U', m: 'v_M', b: 'v_M', p: 'v_M', f: 'v_F', v: 'v_F',
+    l: 'v_L', t: 'v_L', d: 'v_L', n: 'v_N', s: 'v_S', z: 'v_S', c: 'v_S', 'ç': 'v_S', x: 'v_CH', j: 'v_CH', g: 'v_CH', h: 'v_CH', r: 'v_R', k: 'v_R', q: 'v_R' };
+  function boca(P, J, texto, t, fala, dt, sorri) {
+    if (!J || !J.expressao) return;
+    P.pesos = P.pesos || {}; P.pisca = P.pisca || 0; P.proxPisca = P.proxPisca || (2 + Math.random() * 3);
+    var alvo = {}, txt = String(texto || '').toLowerCase().replace(/["“”]/g, '');
+    if (fala > 0.05 && txt) {
+      var dur = Math.min(8, 2.5 + txt.length * 0.05) - 0.6, pos = t / Math.max(0.5, dur) * txt.length;
+      if (pos < txt.length) {
+        var i = Math.floor(pos), ch = txt.charAt(i), prox = txt.charAt(i + 1), f = pos - i;
+        var a = VISEMA[ch], b = VISEMA[prox];
+        if (a) alvo[a] = (alvo[a] || 0) + (1 - f) * 0.9; if (b) alvo[b] = (alvo[b] || 0) + f * 0.9;
+        if (/[\s,.!?]/.test(ch)) alvo.v_M = 0.15; // respiro entre palavras
+      }
+    }
+    if (sorri) alvo.e_sorriso = sorri;
+    // piscada natural (os dois olhos), a cada 2 a 5 segundos
+    P.proxPisca -= dt; if (P.proxPisca <= 0) { P.pisca = 0.16; P.proxPisca = 2 + Math.random() * 3; }
+    if (P.pisca > 0) { P.pisca -= dt; var pk = 1 - Math.abs(P.pisca - 0.08) / 0.08; alvo.e_piscaE = alvo.e_piscaD = Math.max(0, pk); }
+    var k = 1 - Math.exp(-dt * 22), n;
+    for (n in P.pesos) if (!(n in alvo)) alvo[n] = 0;
+    for (n in alvo) { var at = P.pesos[n] || 0; P.pesos[n] = n.indexOf('e_pisca') === 0 ? alvo[n] : at + (alvo[n] * (n.charAt(0) === 'v' ? fala : 1) - at) * k; }
+    J.expressao(P.pesos);
+  }
+
   // devolve o canvas com o quadro pronto (ou null, e aí a cena 2D é desenhada)
   function quadro(W, H, d) {
     if (!pronto() || (d && d.contraste)) return null;
@@ -133,6 +160,12 @@
         if (A.parado) A.parado.setEffectiveWeight(1 - p[1]);
         p[0].mixer.update(dt);
       });
+      // boca mexendo com a fala e piscando (só no boneco que tem as formas de boca)
+      if (d.quemFala !== E.quemFalaAnt) { E.quemFalaAnt = d.quemFala; E.falaT0 = agora; }
+      var tf = agora - (E.falaT0 || agora);
+      E.bJ = E.bJ || {}; E.bR = E.bR || {};
+      boca(E.bJ, J, d.quemFala === 'jogador' ? d.legenda : '', tf, E.fala, dt, d.quemFala === 'jogador' ? 0 : 0.25);
+      boca(E.bR, R, d.quemFala === 'reporter' ? d.legenda : '', tf, E.falaRep, dt, 0);
       J.g.updateMatrixWorld(true); R.g.updateMatrixWorld(true);
       // boca do jogador: um pouco à frente do osso da cabeça
       var frente = new T.Vector3(Math.sin(J.g.rotation.y), 0, Math.cos(J.g.rotation.y));

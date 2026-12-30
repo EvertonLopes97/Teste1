@@ -135,7 +135,7 @@ function Contas(arq) {
 // ---------- quem pode chamar cada ação ----------
 // TIME: o 1º argumento é a sigla do time que age; PESSOA: o 1º argumento é a pessoa (o servidor põe a do código)
 const TIME = ['trocarSigla', 'escalar', 'mudarTatica', 'treinar', 'passarFicha', 'definirFuncao', 'peneira', 'promoverBase', 'dispensarBase',
-  'darVitamina', 'comprarLivre', 'venderParaLiga', 'anunciar', 'comprarAnunciado', 'fazerProposta', 'melhorarProposta',
+  'darVitamina', 'darFolga', 'melhorarCentro', 'comprarLivre', 'venderParaLiga', 'anunciar', 'comprarAnunciado', 'fazerProposta', 'melhorarProposta',
   'cancelarProposta', 'responderProposta', 'renovarContrato', 'responderEntrada', 'melhorarEstadio', 'personalizarEstadio',
   'editarClube', 'editarIdentidade', 'editarTreinador', 'mudarNumero', 'cancelarNumero', 'rescindir',
   'editarAgenda', 'abrirColetiva', 'responderColetiva', 'publicarColetiva', 'proporAmistoso', 'comandoAoVivo'];
@@ -506,6 +506,12 @@ function LigaServidor(op) {
       return { id: jogo.id, casa: jogo.casa, fora: jogo.fora, inicio: jogo.inicio, placar: jogo.placar || null, oficial: jogo.oficial, rodada: jogo.rodada,
                estado: G.estadoHorario(liga, jogo, t), op: G.opcoesPartida(liga, jogo), semFoto: !!(jogo.placar && !jogo.op), cfg: { intervaloTempoSeg: c.intervaloTempoSeg | 0, fuso: c.fuso },
                meus: [meu(jogo.casa), meu(jogo.fora)] };
+    },
+    descansarPeloTempo(agora) {
+      let n = 0;
+      try { n = G.descansarPeloTempo ? G.descansarPeloTempo(liga, agora || Date.now()) : 0; } catch (e) { log('Descanso dos jogadores quebrou:', e.message); return 0; }
+      if (n) salvar();
+      return n;
     },
     congelarAoVivo(agora) {
       let n = 0;

@@ -149,7 +149,7 @@
       publico: { total: 0, jogos: 0, lotacao: 0 },
       estadio: Object.assign(estadioPadrao(t.estadio && t.estadio.nome, t.cores), t.estadioCustom || {}),
       elenco: (t.jogadores || []).map(function (j) { return prepararJogador(clone(j)); }),
-      titulares: [], tatica: { mentalidade: 'equilibrado', pressao: 'media', estiloPasse: 'misto', linha: 'media', finalizacao: 'normal' },
+      titulares: [], tatica: { mentalidade: 'equilibrado', pressao: 'media', estiloPasse: 'misto', linha: 'media', finalizacao: 'normal', ataque: 'misto', defesaFoco: 'equilibrada' },
       financas: []
     };
     liga.clubes[c.sigla] = c; liga.ordem.push(c.sigla);
@@ -245,7 +245,7 @@
     est.pecas = clone(e.pecas || {}); est.cantos = clone(e.cantos || {});
     return { nome: c.nome, sigla: c.sigla, cidade: c.cidade, estado: c.estado, cores: c.cores, uniforme: c.uniforme, insta: c.insta,
              formacao: c.formacao, jogadores: jogs, titulares: c.titulares.slice(), slotsFixos: !!c.slotsFixos, estadio: est,
-             mentalidade: c.tatica.mentalidade, pressao: c.tatica.pressao, estiloPasse: c.tatica.estiloPasse, linha: c.tatica.linha, finalizacao: c.tatica.finalizacao || 'normal',
+             mentalidade: c.tatica.mentalidade, pressao: c.tatica.pressao, estiloPasse: c.tatica.estiloPasse, linha: c.tatica.linha, finalizacao: c.tatica.finalizacao || 'normal', ataque: c.tatica.ataque || 'misto', defesaFoco: c.tatica.defesaFoco || 'equilibrada',
              // time com dono: o computador só troca em emergência (sem perna, ou pendurado e fazendo falta), a não ser que o dono deixe com ele
              subsAutomaticas: c.dono && !c.trocaAutomatica ? 'emergencia' : true };
   }
@@ -301,7 +301,7 @@
     congelarJogo(liga, jogo, t);
     cmd = cmd && typeof cmd === 'object' ? cmd : {};
     var n = liga.config.jogadoresPorTime, c = { time: lado };
-    var tat = ['pressao', 'estiloPasse', 'linha', 'finalizacao'].filter(function (k) { return Sim.TATICAS[k] && Sim.TATICAS[k].indexOf(cmd[k]) >= 0; });
+    var tat = (Sim.CHAVES_TATICA || ['pressao', 'estiloPasse', 'linha', 'finalizacao']).filter(function (k) { return Sim.TATICAS[k] && Sim.TATICAS[k].indexOf(cmd[k]) >= 0; });
     if (['defensivo', 'equilibrado', 'ofensivo'].indexOf(cmd.mentalidade) >= 0) c.mentalidade = cmd.mentalidade;
     else if (tat.length) tat.forEach(function (k) { c[k] = cmd[k]; });
     else if (cmd.formacao && Sim.FORMACOES[cmd.formacao] && Sim.FORMACOES[cmd.formacao].length === n) c.formacao = cmd.formacao;
@@ -385,7 +385,7 @@
         j.estat.jogos++;
         j.forma = clamp((j.forma === undefined ? 60 : j.forma) + (dif > 0 ? 6 : dif === 0 ? 1 : -5), 0, 100);
         j.energia = clamp(Math.round(j.energia - (18 + rng(liga) * 14)), 5, 100);
-        var risco = 0.012 + (j.energia < 40 ? 0.05 : j.energia < 60 ? 0.02 : 0);
+        var risco = (0.012 + (j.energia < 40 ? 0.05 : j.energia < 60 ? 0.02 : 0)) * (1 - centros(c).medico * 0.1);
         if (rng(liga) < risco) {
           j.lesao = 1 + Math.floor(rng(liga) * (j.energia < 40 ? 5 : 3));
           rel.lesoes.push({ clube: c.sigla, nome: j.nome, rodadas: j.lesao });
@@ -403,14 +403,66 @@
     if (oficial && liga.jogos.filter(function (j) { return j.rodada === jogo.rodada && !j.placar; }).length === 0) fecharRodada(liga);
     return rel;
   }
+  // ===================== centros do clube (30/12): CT, centro médico e base =====================
+  // Ideia de jogo de manager (Top Eleven, Brasfoot): cada centro tem nível 0 a 5, pago com o dinheiro do jogo (não é dinheiro de verdade).
+  var CENTROS = {
+    treino: { nome: 'Centro de treinamento', desc: 'Treino rende mais e cansa menos; o elenco volta mais inteiro da rodada.' },
+    medico: { nome: 'Centro médico', desc: 'Recupera energia mais rápido, cura lesão antes e diminui o risco de machucar.' },
+    base: { nome: 'Categoria de base', desc: 'Peneira mais barata e garotos com potencial maior.' }
+  };
+  var CUSTO_CENTRO = [0, 250000, 600000, 1200000, 2200000, 3500000];
+  // pra quando a liga ligar vendas: tudo aqui é de graça e nada cobra dinheiro de verdade sem o dono da liga decidir
+  var LOJA_CENTROS = { medicoPersonalizado: { nome: 'Centro médico com a cara do clube (nome, cores e placa)', preco: 0, pago: true } };
+  function centros(c) { c.centros = c.centros || {}; ['treino', 'medico', 'base'].forEach(function (k) { c.centros[k] = clamp(c.centros[k] | 0, 0, 5); }); return c.centros; }
+  function melhorarCentro(liga, sigla, tipo) {
+    var c = liga.clubes[sigla]; if (!c) return erro('Clube não existe.');
+    if (!CENTROS[tipo]) return erro('Esse centro não existe.');
+    var ce = centros(c), nv = ce[tipo] + 1; if (nv > 5) return erro(CENTROS[tipo].nome + ' já está no nível máximo.');
+    var custo = CUSTO_CENTRO[nv]; if (c.caixa < custo) return erro('Falta dinheiro: a obra custa ' + dinheiro(custo) + '.');
+    lancar(c, liga, -custo, 'Obra: ' + CENTROS[tipo].nome + ' nível ' + nv);
+    ce[tipo] = nv;
+    if (tipo === 'medico' || tipo === 'treino') { c.estadio.extras = c.estadio.extras || {}; if (tipo === 'medico') c.estadio.extras.medico = true; else c.estadio.extras.ct = true; } // aparece no 3D do estádio
+    noticia(liga, c.nome + ' subiu o ' + CENTROS[tipo].nome.toLowerCase() + ' pro nível ' + nv + '.');
+    return { ok: true, nivel: nv, custo: custo };
+  }
+  // folga: o jogador (ou o elenco todo) descansa agora. Recupera energia, mas perde um tiquinho de ritmo. Uma por rodada.
+  function darFolga(liga, sigla, id) {
+    var c = liga.clubes[sigla]; if (!c) return erro('Clube não existe.');
+    var todos = id === 'todos', lista = todos ? c.elenco.filter(function (j) { return !(j.lesao > 0); }) : c.elenco.filter(function (j) { return j.id === id; });
+    if (!lista.length) return erro(todos ? 'Ninguém pra dar folga.' : 'Jogador não é desse clube.');
+    var r = liga.rodadaAtual | 0, deram = [];
+    lista.forEach(function (j) {
+      if (j.folga === r) return;
+      j.folga = r; j.energia = clamp(j.energia + (todos ? 15 : 25) + centros(c).medico * 2, 0, 100);
+      j.forma = clamp((j.forma === undefined ? 60 : j.forma) - (todos ? 2 : 3), 0, 100); deram.push(j.nome);
+    });
+    if (!deram.length) return erro(todos ? 'O elenco já folgou nesta rodada.' : lista[0].nome + ' já folgou nesta rodada.');
+    return { ok: true, quantos: deram.length, nomes: deram };
+  }
+  // descanso natural: com o passar do tempo (horas de verdade) todo mundo recupera energia sozinho, mais rápido com centro médico.
+  // O servidor chama de tempos em tempos; o jogo que já começou não muda (os times ficam guardados no apito).
+  function descansarPeloTempo(liga, agoraMs) {
+    var t = agoraMs || Date.now(), mudou = 0;
+    liga.ordem.forEach(function (s) {
+      var c = liga.clubes[s]; if (!c) return;
+      if (!c.descansoEm) { c.descansoEm = t; return; }
+      var horas = (t - c.descansoEm) / 3600000; if (horas < 0.25) return;
+      c.descansoEm = t; horas = Math.min(horas, 72);
+      var porHora = 1.25 + centros(c).medico * 0.35 + (c.estadio.gramado | 0) * 0.1;
+      c.elenco.forEach(function (j) { if (j.lesao > 0) return; var e = clamp(j.energia + porHora * horas, 0, 100); if (Math.round(e) !== Math.round(j.energia)) mudou++; j.energia = Math.round(e * 10) / 10; });
+    });
+    return mudou;
+  }
   // fim de rodada: todo mundo descansa, lesão anda, bots decidem
   function fecharRodada(liga) {
     devolverEmprestados(liga);
     liga.ordem.forEach(function (s) {
       var c = liga.clubes[s];
       c.elenco.forEach(function (j) {
-        j.energia = clamp(j.energia + 35 + (c.estadio.gramado | 0) * 3, 0, 100);
+        var ce = centros(c);
+        j.energia = clamp(j.energia + 35 + (c.estadio.gramado | 0) * 3 + ce.medico * 3 + ce.treino * 2, 0, 100);
         if (j.lesao > 0) j.lesao--;
+        if (j.lesao > 0 && ce.medico >= 2 && (Sim.hashTexto(j.id + '|' + liga.rodadaAtual) % 100) < ce.medico * 15) j.lesao--; // centro médico bom: volta antes
         j.vitamina = 0;
       });
       cumprirFichasGeradas(liga, c);
@@ -596,7 +648,7 @@
   function mudarTatica(liga, sigla, t) {
     var c = liga.clubes[sigla]; if (!c) return erro('Clube não existe.');
     if (Sim.MENTALIDADES.indexOf(t.mentalidade) >= 0) c.tatica.mentalidade = t.mentalidade;
-    ['pressao', 'estiloPasse', 'linha', 'finalizacao'].forEach(function (k) { if (Sim.TATICAS[k] && Sim.TATICAS[k].indexOf(t[k]) >= 0) c.tatica[k] = t[k]; });
+    (Sim.CHAVES_TATICA || ['pressao', 'estiloPasse', 'linha', 'finalizacao']).forEach(function (k) { if (Sim.TATICAS[k] && Sim.TATICAS[k].indexOf(t[k]) >= 0) c.tatica[k] = t[k]; });
     return { ok: true, tatica: clone(c.tatica) };
   }
   function editarClube(liga, sigla, p) { // nome, cores, insta: o nome provisório vira o que a pessoa quiser
@@ -655,6 +707,9 @@
       Object.keys(SETORES).forEach(function (s) { var cm = custoMelhoria(c.estadio, s); if (cm > 0 && cm < menor) { menor = cm; melhor = s; } });
       if (melhor && c.caixa - menor > 800000) melhorarEstadio(liga, c.sigla, melhor);
     }
+    // 2b) centros: com bastante dinheiro sobrando, sobe o mais barato até o nível 3
+    var ceB = centros(c), maisBarato = ['medico', 'treino', 'base'].filter(function (k) { return ceB[k] < 3; }).sort(function (a, b) { return ceB[a] - ceB[b]; })[0];
+    if (maisBarato && c.caixa - CUSTO_CENTRO[ceB[maisBarato] + 1] > 2500000) melhorarCentro(liga, c.sigla, maisBarato);
     // 3) cansados: vitamina pros titulares mais gastos se o caixa deixa
     c.elenco.filter(function (j) { return j.energia < 55 && !j.lesao; }).slice(0, 3).forEach(function (j) { if (c.caixa > 600000) darVitamina(liga, c.sigla, j.id); });
   }
@@ -686,8 +741,9 @@
       if (j.lesao > 0) return;
       var alvo = !F.pos || F.pos.indexOf(Sim.normalizarPos(j.pos)) >= 0;
       j.forma = clamp((j.forma === undefined ? 60 : j.forma) + (foco === 'coletivo' ? 5 : alvo ? 3 : 1), 0, 100);
-      j.energia = clamp(j.energia - (alvo ? F.cansa : 1), 5, 100);
-      if (F.atr && alvo && geral(j) < (j.potencial || 0) && j.atributos[F.atr] < 95 && rng(liga) < 0.45) {
+      var ct = centros(c).treino;
+      j.energia = clamp(j.energia - (alvo ? Math.round(F.cansa * (1 - ct * 0.08)) : 1), 5, 100);
+      if (F.atr && alvo && geral(j) < (j.potencial || 0) && j.atributos[F.atr] < 95 && rng(liga) < 0.45 + ct * 0.05) {
         j.atributos[F.atr]++; melhoraram.push(j.nome);
       }
     });
@@ -847,7 +903,7 @@
     var c = liga.clubes[sigla]; if (!c) return erro('Clube não existe.');
     c.base = c.base || [];
     if (c.base.length >= 5) return erro('A base já tem 5 garotos. Suba ou dispense um antes.');
-    var custo = 60000; if (c.caixa < custo) return erro('A peneira custa ' + dinheiro(custo) + '.');
+    var nb = centros(c).base, custo = Math.round(60000 * (1 - nb * 0.1)); if (c.caixa < custo) return erro('A peneira custa ' + dinheiro(custo) + '.');
     lancar(c, liga, -custo, 'Peneira na base');
     var p = POS_SORTEIO[Math.floor(rng(liga) * POS_SORTEIO.length)];
     var nome = PRE_GERADO[Math.floor(rng(liga) * PRE_GERADO.length)] + ' ' + SOB_GERADO[Math.floor(rng(liga) * SOB_GERADO.length)];
@@ -855,7 +911,7 @@
     CHAVES.forEach(function (k) { atr[k] = clamp(base[k] - menos, 20, 80); });
     var j = { id: 'base-' + sigla + '-' + liga.temporada + '-' + Math.floor(rng(liga) * 1e9).toString(36), nome: nome, pos: p, numero: 0,
               idade: 16 + Math.floor(rng(liga) * 3), atributos: atr, insta: '', contrato: 3 };
-    j.potencial = Math.min(92, geral(j) + 18 + Math.floor(rng(liga) * 14));
+    j.potencial = Math.min(92 + nb, geral(j) + 18 + nb * 2 + Math.floor(rng(liga) * 14));
     if (V) j.visual = V.gerarVisual('base|' + j.id, p);
     prepararJogador(j); c.base.push(j);
     return { ok: true, jogador: j, custo: custo };
@@ -1312,8 +1368,11 @@
       var u = p.uniforme, MODELOS = MODELOS_CAMISA;
       if (MODELOS.indexOf(u.modelo) >= 0) c.uniforme.modelo = u.modelo;
       Object.assign(c.uniforme, cores(u, ['calcao', 'meiao', 'goleiro', 'detalhe', 'numero']));
-      if (u.gola === 'v' || u.gola === 'redonda') c.uniforme.gola = u.gola;
-      if (u.mangaTipo === 'longa' || u.mangaTipo === 'curta') c.uniforme.mangaTipo = u.mangaTipo;
+      var OPC_UNI = { gola: ['redonda', 'v', 'polo', 'alta', 'henley', 'retro', 'friso'], mangaTipo: ['curta', 'longa'], punho: ['liso', 'colorido', 'listrado'],
+        tecido: ['liso', 'dryfit', 'favo', 'listrinha', 'diagonal', 'algodao', 'quadriculado'], fonteNumero: ['bloco', 'condensada', 'classica', 'arredondada', 'moderna', 'retro', 'maquina'],
+        contornoNumero: ['sim', 'nao'], emblema: ['escudo', 'sigla', 'circulo', 'bordado', 'nenhum'], posEmblema: ['peito', 'centro'],
+        fonteEmblema: ['bloco', 'condensada', 'classica', 'arredondada', 'moderna', 'retro', 'maquina'] };
+      Object.keys(OPC_UNI).forEach(function (k) { if (OPC_UNI[k].indexOf(u[k]) >= 0) c.uniforme[k] = u[k]; });
       if (u.patrocinio !== undefined) c.uniforme.patrocinio = nomeLimpo(u.patrocinio, 20);
       if (u.reserva) c.identidade.reserva = Object.assign({ modelo: MODELOS.indexOf(u.reserva.modelo) >= 0 ? u.reserva.modelo : 'lisa' }, cores(u.reserva, ['primaria', 'secundaria', 'calcao', 'meiao']));
     }
@@ -2114,12 +2173,12 @@
              obras: Object.keys(SETORES).map(function (s) { return { setor: s, nome: SETORES[s].nome, nivel: c.estadio[s] | 0, max: SETORES[s].max, custo: custoMelhoria(c.estadio, s) }; }),
              elenco: c.elenco.map(function (j) { return { id: j.id, nome: j.nome, pos: j.pos, numero: j.numero, idade: j.idade, geral: geral(j), valor: valor(j),
                                                          salario: salario(j), energia: j.energia, lesao: j.lesao, criado: !!j.criado, insta: j.insta || '',
-                                                         visual: j.visual, img: j.img || '', forma: j.forma, potencial: j.potencial, contrato: j.contrato,
+                                                         visual: j.visual, img: j.img || '', forma: j.forma, potencial: j.potencial, contrato: j.contrato, folga: j.folga === (liga.rodadaAtual | 0),
                                                          estat: j.estat, atributos: j.atributos, emprestimo: j.emprestimo || null,
                                                          posicoes: j.posicoes || [], aprendendo: j.aprendendo || null, ovrPos: ovrPosicoes(j),
                                                          dono: j.dono || '', pessoa: !!j.pessoa, ficha: j.ficha || null, assiduidade: j.assiduidade | 0, confianca: j.confianca === undefined ? 50 : j.confianca, estilo: j.estilo, habilidades: j.habilidades, com: j.com }; }),
              identidade: c.identidade || {}, donoClube: c.dono || '',
-             treinador: c.treinador || { nome: '', img: '' }, base: (c.base || []).map(function (j) { return { id: j.id, nome: j.nome, pos: j.pos, idade: j.idade, geral: geral(j), potencial: j.potencial }; }),
+             treinador: c.treinador || { nome: '', img: '' }, centros: clone(centros(c)), base: (c.base || []).map(function (j) { return { id: j.id, nome: j.nome, pos: j.pos, idade: j.idade, geral: geral(j), potencial: j.potencial }; }),
              folha: c.elenco.reduce(function (t, j) { return t + salario(j); }, 0), financas: c.financas.slice(-15) };
   }
 
@@ -2133,7 +2192,7 @@
     torneioDe: torneioDe, vencedorConfronto: vencedorConfronto, FORMATOS: FORMATOS, TIPOS_TORNEIO: TIPOS_TORNEIO, tabela: tabela, ranking: ranking, resumoClube: resumoClube, estatisticasJogadores: estatisticasJogadores,
     fimPrevisto: fimPrevisto, estadoHorario: estadoHorario, fecharVencidos: fecharVencidos, acharJogo: acharJogo,
     melhorarEstadio: melhorarEstadio, personalizarEstadio: personalizarEstadio, congelarAoVivo: congelarAoVivo, comandoAoVivo: comandoAoVivo, congelarJogo: congelarJogo, comprarLivre: comprarLivre, venderParaLiga: venderParaLiga,
-    anunciar: anunciar, comprarAnunciado: comprarAnunciado, darVitamina: darVitamina, escalar: escalar, mudarTatica: mudarTatica,
+    anunciar: anunciar, comprarAnunciado: comprarAnunciado, darVitamina: darVitamina, darFolga: darFolga, melhorarCentro: melhorarCentro, descansarPeloTempo: descansarPeloTempo, CENTROS: CENTROS, CUSTO_CENTRO: CUSTO_CENTRO, LOJA_CENTROS: LOJA_CENTROS, centros: centros, escalar: escalar, mudarTatica: mudarTatica,
     editarClube: editarClube, handleInsta: handleInsta,
     proporAmistoso: proporAmistoso, responderAmistoso: responderAmistoso,
     pedirClube: pedirClube, entrarNoTime: entrarNoTime, substituirTime: substituirTime, substituirJogador: substituirJogador,

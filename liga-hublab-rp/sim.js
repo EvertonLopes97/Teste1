@@ -82,11 +82,17 @@
     pressao: ['baixa', 'media', 'alta'],
     estiloPasse: ['curto', 'misto', 'longo'],
     linha: ['recuada', 'media', 'alta'],
-    finalizacao: ['trabalhada', 'normal', 'de_longe']
+    finalizacao: ['trabalhada', 'normal', 'de_longe'],
+    // 30/12 (regras 4): por onde atacar e onde marcar mais forte
+    ataque: ['lados', 'misto', 'meio'],
+    defesaFoco: ['lados', 'equilibrada', 'meio']
   };
-  var NOME_TATICA = { pressao: 'marcação', estiloPasse: 'passe', linha: 'linha de defesa', finalizacao: 'finalização' };
+  var CHAVES_TATICA = ['pressao', 'estiloPasse', 'linha', 'finalizacao', 'ataque', 'defesaFoco'];
+  var PADRAO_TATICA = { pressao: 'media', estiloPasse: 'misto', linha: 'media', finalizacao: 'normal', ataque: 'misto', defesaFoco: 'equilibrada' };
+  var NOME_TATICA = { pressao: 'marcação', estiloPasse: 'passe', linha: 'linha de defesa', finalizacao: 'finalização', ataque: 'jogada de ataque', defesaFoco: 'marcação forte' };
   var NOME_VALOR = { baixa: 'baixa', media: 'média', alta: 'alta', curto: 'curto', misto: 'misto', longo: 'longo', recuada: 'recuada',
-                     trabalhada: 'trabalhar até a área', normal: 'normal', de_longe: 'arriscar de fora' };
+                     trabalhada: 'trabalhar até a área', normal: 'normal', de_longe: 'arriscar de fora',
+                     lados: 'pelos lados', meio: 'pelo meio', equilibrada: 'equilibrada' };
   function taticaOk(k, v) { return TATICAS[k] && TATICAS[k].indexOf(v) >= 0; }
   var POSICOES = ['GOL', 'ZAG', 'LAT', 'VOL', 'MEI', 'ATA'];
   var NOME_POSICAO = { GOL: 'goleiro', ZAG: 'zagueiro', LAT: 'lateral', VOL: 'volante', MEI: 'meia', ATA: 'atacante' };
@@ -232,6 +238,8 @@
       estiloPasse: taticaOk('estiloPasse', td.estiloPasse) ? td.estiloPasse : 'misto',
       linha: taticaOk('linha', td.linha) ? td.linha : 'media',
       finalizacao: taticaOk('finalizacao', td.finalizacao) ? td.finalizacao : 'normal',
+      ataque: taticaOk('ataque', td.ataque) ? td.ataque : 'misto',
+      defesaFoco: taticaOk('defesaFoco', td.defesaFoco) ? td.defesaFoco : 'equilibrada',
       insta: td.insta ? String(td.insta).replace(/[^A-Za-z0-9._]/g, '').slice(0, 30) : '',
       // quem bate falta, pênalti e quem é o capitão (escolhido no painel do time)
       funcoes: { faltas: String((td.funcoes && td.funcoes.faltas) || ''), penaltis: String((td.funcoes && td.funcoes.penaltis) || ''), capitao: String((td.funcoes && td.funcoes.capitao) || '') },
@@ -266,6 +274,9 @@
     // Jogo salvo sem esse número continua igualzinho (a reprise bate com o placar que já foi pra tabela).
     var R2 = (op.regras | 0) >= 2;
     var R3 = (op.regras | 0) >= 3; // regras 3 (23/12, terceira leva): jogo salvo com regras 2 continua igual
+    // regras 4 (30/12): marcação individual nos 3 mais perigosos, antecipação, linha de defesa que sobe e desce junto,
+    // bloco compacto, contra-pressão quando perde a bola e as táticas de ataque/marcação forte. Jogo salvo antes continua igual.
+    var R4 = (op.regras | 0) >= 4;
     var times = [prepararTime(op.casa, 0, n), prepararTime(op.fora, 1, n)];
     // "cada jogo é um jogo": o time melhor leva vantagem de verdade, mas todo time tem o seu dia bom ou ruim.
     // A forma do dia sai da semente (sorteio separado, então o resto do jogo não muda) e mexe em todos os atributos do time.
@@ -300,6 +311,8 @@
     var eventos = [], frames = [], comandosAplicados = [], fila = [];
     var stats = [novoStats(), novoStats()];
     var pressor = [-1, -1], cobertura = [-1, -1], maisPerto = [-1, -1];
+    var marca = [], perdeuEm = [-999, -999], posseDe = -1, linhaDef = [0.2, 0.2];
+    for (var mi = 0; mi < 2 * n; mi++) marca.push(-1);
 
     function J(p) { return times[p.t].escalacao[p.s]; }
     function dirTime(tm) { return (tm === 0 ? 1 : -1) * (st.segundoTempo ? -1 : 1); }
@@ -458,6 +471,23 @@
       var ox = p.s === 0 ? sl[1] : clamp(sl[1] + (bp - 0.5) * 0.45 + ment + (temBola ? 0.05 : -0.04), 0.05, 0.93);
       // a linha de defesa não se enterra na pequena área: segura na entrada da área (uns 14 m) até a bola chegar mais perto
       if (p.s !== 0 && !temBola) ox = Math.max(ox, Math.min(0.135 + (tm.linha === 'alta' ? 0.03 : (tm.linha === 'recuada' ? -0.025 : 0)), bp - 0.03));
+      if (R4 && p.s !== 0) {
+        var posJ = sl[0], foco = tm.defesaFoco, atq = tm.ataque, larg = (sl[2] - 0.5) * H * d;
+        if (!temBola) {
+          // bloco compacto: a defesa na linha (sobe e desce junto) e o meio no máximo uns 24 m à frente dela
+          ox = clamp(sl[1] + (bp - 0.5) * 0.5 + ment - 0.04, 0.05, 0.93);
+          if (posJ === 'ZAG' || posJ === 'LAT' || sl[1] < 0.3) ox = linhaDef[p.t] + (posJ === 'LAT' ? 0.015 : 0);
+          else if (posJ !== 'ATA') ox = Math.min(ox, linhaDef[p.t] + 0.24);
+          else ox = Math.min(ox, linhaDef[p.t] + 0.42);
+          if (foco === 'meio') larg *= 0.74;
+          var xd = d * (-MW + ox * W), yd = larg + (bola.y - larg) * (foco === 'lados' ? 0.4 : 0.32);
+          return [xd, yd];
+        }
+        // com a bola: atacar pelos lados abre o time; pelo meio fecha e aproxima
+        if (atq === 'lados') { if (Math.abs(sl[2] - 0.5) > 0.25) larg *= 1.14; if (posJ === 'LAT') ox = Math.min(0.9, ox + 0.05); }
+        else if (atq === 'meio') { larg *= 0.82; if (posJ === 'MEI') ox = Math.min(0.9, ox + 0.03); }
+        return [d * (-MW + ox * W), clamp(larg + (bola.y - larg) * 0.18, -MH + 1.5, MH - 1.5)];
+      }
       var x = d * (-MW + ox * W);
       var y = (sl[2] - 0.5) * H * d;
       y += (bola.y - y) * 0.22;
@@ -528,6 +558,75 @@
         }
         maisPerto[tm] = pressor[tm];
       }
+      if (R4) papeisR4();
+    }
+    // ----- regras 4: marcação (ideias do Gameplay Football, Apache-2.0: CalculateManMarking, AddDefensiveComponent) -----
+    function uDe(tm, x) { return (x * dirTime(tm) + MW) / W; } // 0 = linha de fundo do próprio time tm, 1 = a do adversário
+    function papeisR4() {
+      // quem tem a bola agora (pra contra-pressão de quem acabou de perder)
+      var pt = st.dono >= 0 ? jog[st.dono].t : -1;
+      if (pt >= 0 && pt !== posseDe) { if (posseDe >= 0) perdeuEm[posseDe] = st.tick; posseDe = pt; }
+      for (var tm = 0; tm < 2; tm++) {
+        var adv = 1 - tm, d = dirTime(tm);
+        // linha de defesa: acompanha o atacante mais adiantado deles e a bola (sobe e desce junto)
+        var maisFundo = 1, uBola = uDe(tm, bola.x + bola.vx * 0.7);
+        for (var i = 0; i < jog.length; i++) { var q = jog[i]; if (q.t !== adv || q.s === 0 || q.expulso) continue; maisFundo = Math.min(maisFundo, uDe(tm, q.x)); }
+        var lin = times[tm].linha, teto = lin === 'alta' ? 0.46 : (lin === 'recuada' ? 0.32 : 0.4), piso = lin === 'recuada' ? 0.1 : 0.125;
+        var alvoL = clamp(Math.min(uBola - 7 * escala / W, maisFundo - 1.5 * escala / W), piso, teto);
+        linhaDef[tm] += (alvoL - linhaDef[tm]) * 0.25;
+        if (st.tick % 5 !== 0 && st.dono >= 0) continue;
+        // os 3 mais perigosos deles (perto do nosso gol e no nosso campo) ganham marcador individual
+        var gx = -d * MW, perig = [];
+        for (i = 0; i < jog.length; i++) {
+          q = jog[i]; if (q.t !== adv || q.s === 0 || q.expulso || i === st.dono) continue;
+          var u = uDe(tm, q.x); if (u > 0.55) continue;
+          perig.push({ i: i, v: dist(q.x, q.y, gx, 0) - (Math.abs(q.y) < C.area ? 4 : 0) * escala });
+        }
+        perig.sort(function (a, b) { return a.v - b.v || a.i - b.i; });
+        var ocup = {}, antigo = {};
+        for (i = 0; i < jog.length; i++) if (jog[i].t === tm) { if (marca[i] >= 0) antigo[i] = marca[i]; marca[i] = -1; }
+        ocup[pressor[tm]] = ocup[cobertura[tm]] = true;
+        for (var k = 0; k < Math.min(3, perig.length); k++) {
+          var o = jog[perig[k].i], mx = o.x + (gx - o.x) * 0.15, my = o.y * 0.9, melhor = -1, md = 1e9;
+          for (i = 0; i < jog.length; i++) {
+            var p = jog[i]; if (p.t !== tm || p.s === 0 || p.expulso || ocup[i]) continue;
+            var pos = J(p).pos, custo = dist(p.x, p.y, mx, my) + (pos === 'ATA' ? 18 : pos === 'MEI' ? 6 : 0) * escala - (antigo[i] === perig[k].i ? 5 * escala : 0);
+            if (custo < md) { md = custo; melhor = i; }
+          }
+          if (melhor >= 0 && md < 30 * escala) { marca[melhor] = perig[k].i; ocup[melhor] = true; }
+        }
+      }
+    }
+    function alvoMarcacaoR4(p, dono) {
+      var d = dirTime(p.t), gx = -d * MW, press = times[p.t].pressao, foco = times[p.t].defesaFoco;
+      var centro = Math.abs(dono.y) < H * 0.22, recente = st.tick - perdeuEm[p.t] < 30 && press !== 'baixa';
+      function antecipa(q, dd) { // ponto onde o atacante vai estar, do lado do nosso gol
+        var ta = clamp(dd / 7, 0.15, 0.8), x = q.x + q.vx * ta, y = q.y + q.vy * ta;
+        var vx = gx - x, vy = -y * 0.6, vd = hyp(vx, vy) || 1, lado = dd > 2.5 ? 0.9 : 0;
+        return [x + vx / vd * lado, y + vy / vd * lado];
+      }
+      if (pressor[p.t] === p.i) {
+        if (press === 'baixa' && dono.x * -d < -C.circulo && !recente) { var b0 = posicaoBase(p); return [b0[0], b0[1], 0]; }
+        var a = antecipa(dono, dist(p.x, p.y, dono.x, dono.y));
+        return [a[0], a[1], 1, press === 'alta' || recente ? 1.12 : 1];
+      }
+      if (cobertura[p.t] === p.i) {
+        // contra-pressão (acabou de perder) ou marcação forte pelo meio: o segundo também aperta
+        if ((recente && dist(p.x, p.y, dono.x, dono.y) < 16 * escala) || (foco === 'meio' && centro && press !== 'baixa') || (foco === 'lados' && !centro && press !== 'baixa')) {
+          var a2 = antecipa(dono, dist(p.x, p.y, dono.x, dono.y)); return [a2[0] + (gx - a2[0]) * 0.08, a2[1] + sinal(-dono.y) * 1.2, 1, 1.05];
+        }
+        return [dono.x + (gx - dono.x) * 0.3, dono.y * 0.75, 1];
+      }
+      if (marca[p.i] >= 0) {
+        var q = jog[marca[p.i]], perto = dist(q.x, q.y, bola.x, bola.y) < 24 * escala;
+        var tx = q.x + q.vx * 0.4, ty = q.y + q.vy * 0.4, vx = gx - tx, vy = -ty * 0.5, vd = hyp(vx, vy) || 1, folga = (perto ? 1.4 : 3.2) * escala;
+        tx += vx / vd * folga; ty += vy / vd * folga;
+        // não passa da nossa linha de defesa atrás de quem está em impedimento
+        var minX = linhaDef[p.t] * W - MW - 1.5 * escala;
+        if (tx * d < minX) tx = minX * d;
+        return [tx, ty, perto ? 1 : 0];
+      }
+      var b = posicaoBase(p); return [b[0], b[1], 0];
     }
 
     function alvoGoleiro(p) {
@@ -567,6 +666,7 @@
         }
         return [b[0], b[1], 0];
       }
+      if (R4) return alvoMarcacaoR4(p, dono);
       var press = times[p.t].pressao;
       if (pressor[p.t] === p.i) {
         // pressão baixa: só sai pra pegar quando o adversário chega no nosso campo
@@ -590,6 +690,14 @@
         if ((q.x - p.x) * d < -1) continue;
         var dd = dist(p.x, p.y, q.x, q.y);
         if (dd < od) { od = dd; o = q; }
+      }
+      if (R4) {
+        var atq = times[p.t].ataque, fora = (p.x * d) < MW - C.area - 1;
+        // pelos lados: quem está aberto desce colado na linha até o fundo (pra cruzar); pelo meio: corta pra dentro
+        if (atq === 'lados' && Math.abs(p.y) > H * 0.22 && fora) { tx = p.x + d * 8; ty = sinal(p.y) * Math.max(Math.abs(p.y), H * 0.36); }
+        else if (atq === 'meio') ty = p.y * 0.6;
+        // chutar de fora: na entrada da área ele para e arma o chute; só entra se tiver espaço de verdade
+        if (times[p.t].finalizacao === 'de_longe' && fora && (p.x * d) > MW - C.area - 12 * escala && o && od < 6 && (o.x - p.x) * d > 0) { tx = p.x + d * 1.5; }
       }
       if (o && od < 5) ty -= sinal(o.y - p.y) * 4 * (1 - od / 5);
       return [clamp(tx, -MW + 1.5, MW - 1.5), clamp(ty, -MH + 1.5, MH - 1.5), 1];
@@ -673,6 +781,14 @@
           var naArea = (m.x * d) > MW - C.area && Math.abs(m.y) < C.area * 1.2;
           if (naArea) sc += 4;
         }
+        if (R4 && !cruzamento) {
+          var atq = times[p.t].ataque;
+          if (atq === 'lados') { if (Math.abs(m.y) > H * 0.27) sc += 0.9; else if (mx > 0) sc -= 0.3; }
+          else if (atq === 'meio') { if (Math.abs(m.y) < H * 0.2) sc += 0.8; else if (mx > 0) sc -= 0.4; }
+          // inteligência: companheiro correndo pro espaço (de frente pro gol) vale mais que o parado
+          var vm = (m.vx * d) > 2 && marc > 2.5 ? 0.4 : 0;
+          sc += vm;
+        }
         if (sc > ms) { ms = sc; melhor = k; }
       }
       return { idx: melhor, score: ms };
@@ -737,7 +853,7 @@
         stats[p.t].noAlvo++;
         var pDef = penalti ? clamp(0.12 + ag.goleiro / 500, 0.1, 0.35)
                            : clamp(0.54 + ag.goleiro / 160 + dg / 100 - a.chute / 220, 0.3, 0.93);
-        if (!penalti) pDef = 1 - (1 - pDef) * ritmoGol * (R3 ? 1.12 : R2 ? 1.25 : 1); // regras 2: sem o gol contra falso do goleiro, o chute certo entra um pouco mais (placar continua de futebol)
+        if (!penalti) pDef = 1 - (1 - pDef) * ritmoGol * (R4 ? 1.4 : R3 ? 1.12 : R2 ? 1.25 : 1); // regras 2: sem o gol contra falso do goleiro, o chute certo entra um pouco mais (placar continua de futebol)
         if (cabeca) pDef = clamp(pDef + 0.04, 0, 0.95);
         res = rng() < pDef ? (rng() < 0.3 && !penalti ? 'espalmada' : 'defesa') : 'gol';
         y = (rng() * 2 - 1) * (GW / 2 - 0.35);
@@ -809,7 +925,8 @@
         if (mc.idx >= 0) { st.cruzando = true; passar(p, mc.idx, true); st.cruzando = false; return; }
       }
       var dCr = dirTime(p.t);
-      if (p.s !== 0 && Math.abs(p.y) > MH * 0.48 && p.x * dCr > MW - C.area * 1.8 && p.x * dCr < MW - 1 && rng() < 0.4) {
+      var chCruz = !R4 ? 0.4 : (times[p.t].ataque === 'lados' ? 0.62 : times[p.t].ataque === 'meio' ? 0.2 : 0.4);
+      if (p.s !== 0 && Math.abs(p.y) > MH * 0.48 && p.x * dCr > MW - C.area * 1.8 && p.x * dCr < MW - 1 && rng() < chCruz) {
         var mcx = melhorPasse(p, true, true);
         if (mcx.idx >= 0) {
           var alc = jog[mcx.idx];
@@ -823,13 +940,22 @@
       if (fin === 'de_longe') alcance += 4;
       var minimo = XG_MIN * (ment === 'ofensivo' ? 0.8 : (ment === 'defensivo' ? 1.2 : 1)) / (1 + (apetite - 1) * 0.5) * kFin;
       var mp = null;
+      if (R4 && p.s !== 0) {
+        var foraArea = (p.x * d) < MW - C.area || Math.abs(p.y) > C.area * 1.25, xgBruto = xgDe(p.x, p.y, p.t);
+        // arriscar de fora: da entrada da área (até uns 28 m), com linha de chute, ele bate; entra na área só às vezes
+        if (fin === 'de_longe' && foraArea && dg < (27 + alcance) * escala && xgBruto > 0.018 && pressao > 1.3 && rng() < 0.42 * apetite * clamp(ritmoChute * 1.4, 0.35, 1)) { chutar(p, pressao, false); return; }
+        // normal: de fora só quando sobra espaço e o chute tem linha (o meia que arrisca da entrada da área)
+        else if (fin === 'normal' && foraArea && dg < (23 + alcance) * escala && xgBruto > 0.028 && pressao > 2 && (a.chute > 62 || alcance > 0) && rng() < 0.12 * apetite * clamp(ritmoChute * 1.4, 0.35, 1)) { chutar(p, pressao, false); return; }
+        // trabalhar: de fora da área só chuta com chance muito boa
+        if (fin === 'trabalhada' && foraArea && xg < minimo * 1.5) minimo = 9;
+      }
       if (xg >= minimo) {
         // boa chance: chuta. Só rola pro lado se o colega estiver bem melhor (o passe pra empurrar pro gol)
         mp = melhorPasse(p, false, false);
         var rolar = mp.idx >= 0 && mp.score > 4 && rng() < 0.6;
         if (!rolar && rng() < clamp((0.3 + xg * 1.6) * apetite, 0.3, 0.95) * ritmoChute + 0.05) { chutar(p, pressao, false); return; }
         if (rolar) { passar(p, mp.idx, false); return; }
-      } else if (fin !== 'trabalhada' && dg < C.area * 2.2 + alcance * escala && (a.chute > 70 || alcance >= 5) && pressao > (R3 ? 2.2 : 2.5) && rng() < (R3 ? 0.045 : 0.03) * ritmoChute * apetite * (1 + alcance / 6) * (fin === 'de_longe' ? 2.2 : 1)) { chutar(p, pressao, false); return; } // chute de fora, de vez em quando (mais pra quem tem carta de chute de longe)
+      } else if (fin !== 'trabalhada' && !(R4 && fin === 'de_longe') && dg < C.area * 2.2 + alcance * escala && (a.chute > 70 || alcance >= 5) && pressao > (R3 ? 2.2 : 2.5) && rng() < (R3 ? 0.045 : 0.03) * ritmoChute * apetite * (1 + alcance / 6) * (fin === 'de_longe' ? 2.2 : 1)) { chutar(p, pressao, false); return; } // chute de fora, de vez em quando (mais pra quem tem carta de chute de longe)
       if (p.s !== 0 && p.x * dirTime(p.t) > -MW * 0.25 && rng() < 0.3 * (1 + (a.passe - 65) / 60) && passeEmProfundidade(p)) return;
       var estilo = times[p.t].estiloPasse;
       if ((estilo === 'longo' && rng() < 0.34 * Hab.gostoDePasse(jp, 'alto')) || (estilo !== 'longo' && Hab.tem(jp, 'lancador') && rng() < 0.12)) {
@@ -1491,7 +1617,7 @@
         return true;
       }
       var mudou = false;
-      ['pressao', 'estiloPasse', 'linha', 'finalizacao'].forEach(function (k) {
+      CHAVES_TATICA.forEach(function (k) {
         if (cmd[k] && taticaOk(k, cmd[k]) && T[k] !== cmd[k]) {
           T[k] = cmd[k]; mudou = true;
           var c = { tick: st.tick, time: tm }; c[k] = cmd[k]; comandosAplicados.push(c);
@@ -1695,6 +1821,8 @@
     // ----- passo principal -----
     function jogar() {
       atualizarPapeis();
+      // regras 4: todo mundo decide olhando o mesmo instante e só depois anda (antes, o time que andava por último levava vantagem)
+      var alvosR4 = R4 ? [] : null;
       for (var i = 0; i < jog.length; i++) {
         var p = jog[i];
         if (p.expulso) { var tu = pontoTunel(p); mover(p, tu[0], tu[1], 0); continue; }
@@ -1734,8 +1862,9 @@
           }
           else { alvo = p.s === 0 ? [p.x, p.y, 0] : alvoConducao(p); if (p.s !== 0) alvo[3] = 1 + (Hab.velocidadeConduzindo(J(p)) - 1) * 0.4; }
         } else alvo = alvoSemBola(p);
-        mover(p, alvo[0], alvo[1], alvo[2], alvo[3]);
+        if (alvosR4) alvosR4.push([p, alvo]); else mover(p, alvo[0], alvo[1], alvo[2], alvo[3]);
       }
+      if (alvosR4) for (var ia = 0; ia < alvosR4.length; ia++) { var pa = alvosR4[ia][0], aa = alvosR4[ia][1]; mover(pa, aa[0], aa[1], aa[2], aa[3]); }
       atualizarBola();
       if (st.fase !== 'jogo') return;
       if (checarDisputa()) return;
@@ -1780,7 +1909,7 @@
         versao: VERSAO, n: n, campo: C, semente: semente, minutoTicks: MT, extras: EXTRAS, idxExtras: 5 + n * 4 + 3, gandulas: GANDULAS.map(function (g) { return [r2(g[0]), r2(g[1])]; }), duracaoSeg: duracaoSeg, totalTicks: totalTicks,
         times: times.map(function (T) {
           return { nome: T.nome, sigla: T.sigla, cores: T.cores, formacao: T.formacao, mentalidade: T.mentalidade, subs: T.subs, estadio: T.estadio, uniforme: T.uniforme, cidade: T.cidade, estado: T.estado,
-                   pressao: T.pressao, estiloPasse: T.estiloPasse, linha: T.linha, finalizacao: T.finalizacao, insta: T.insta, slots: T.slots.map(function (x) { return x.slice(); }),
+                   pressao: T.pressao, estiloPasse: T.estiloPasse, linha: T.linha, finalizacao: T.finalizacao, ataque: T.ataque, defesaFoco: T.defesaFoco, insta: T.insta, slots: T.slots.map(function (x) { return x.slice(); }),
                    escalacao: T.escalacao.map(copiaJog), reservas: T.reservas.map(copiaJog) };
         })
       };
@@ -1846,7 +1975,7 @@
   function textoRelogio(seg) { seg = Math.max(0, Math.floor(seg)); var mm = Math.floor(seg / 60), ss = seg % 60; return (mm < 10 ? '0' : '') + mm + ':' + (ss < 10 ? '0' : '') + ss; }
 
   return {
-    VERSAO: VERSAO, REGRAS: 3, DT: DT, CAMPOS: CAMPOS, FORMACOES: FORMACOES, POSICOES: POSICOES, NOME_POSICAO: NOME_POSICAO,
+    VERSAO: VERSAO, REGRAS: 4, DT: DT, CHAVES_TATICA: CHAVES_TATICA, PADRAO_TATICA: PADRAO_TATICA, NOME_TATICA: NOME_TATICA, NOME_VALOR: NOME_VALOR, CAMPOS: CAMPOS, FORMACOES: FORMACOES, POSICOES: POSICOES, NOME_POSICAO: NOME_POSICAO,
     MENTALIDADES: MENTALIDADES, TATICAS: TATICAS, FORMACOES: FORMACOES, overall: overall, ovrNaPosicao: ovrNaPosicao, fatorPosicao: fatorPosicao, encaixe: encaixe, FATOR_POS: FATOR_POS, COMPAT: COMPAT, mulberry32: mulberry32, hashTexto: hashTexto, atributosPadrao: atributosPadrao,
     normalizarPos: normalizarPos, normalizarJogador: normalizarJogador, criarPartida: criarPartida, simularCompleta: simularCompleta,
     EXTRAS: EXTRAS, lerExtras: lerExtras, textoRelogio: textoRelogio

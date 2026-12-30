@@ -613,6 +613,8 @@ function ligaImagemGet(res, nome) {
 if (LIGA_AUTO) setInterval(() => { try { LIGA.simularVencidos(); } catch (e) { log('Liga automática:', e.message); } }, 60000).unref();
 // no apito, guarda os times de cada jogo que começou (todo mundo vê o mesmo jogo, mesmo se alguém mexer no elenco)
 setInterval(() => { try { LIGA.congelarAoVivo(); } catch (e) { log('Congelar jogos:', e.message); } }, 10000).unref();
+// os jogadores recuperam energia sozinhos com o tempo (a cada 15 minutos)
+setInterval(() => { try { if (LIGA.descansarPeloTempo) LIGA.descansarPeloTempo(); } catch (e) { log('Descanso:', e.message); } }, 15 * 60000).unref();
 
 function historico(res, nome) {
   if (!nome) {

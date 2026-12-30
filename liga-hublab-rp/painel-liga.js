@@ -37,7 +37,7 @@
   function embrulharG(base) {
     // as mesmas ações que o servidor aceita (servidor/liga-servidor.js)
     var ACOES_SERVIDOR = ['escalar', 'mudarTatica', 'treinar', 'passarFicha', 'definirFuncao', 'mudarNumero', 'cancelarNumero', 'rescindir', 'responderNumero', 'configurarLiga', 'peneira', 'promoverBase', 'dispensarBase',
-        'darVitamina', 'comprarLivre', 'venderParaLiga', 'anunciar', 'comprarAnunciado', 'fazerProposta', 'melhorarProposta',
+        'darVitamina', 'darFolga', 'melhorarCentro', 'comprarLivre', 'venderParaLiga', 'anunciar', 'comprarAnunciado', 'fazerProposta', 'melhorarProposta',
         'cancelarProposta', 'responderProposta', 'renovarContrato', 'responderEntrada', 'melhorarEstadio', 'personalizarEstadio',
         'editarClube', 'editarIdentidade', 'editarTreinador', 'editarJogador', 'responderComoJogador', 'pedirEntrada', 'treinarMeuJogador',
         'criarMeuJogador', 'substituirTime', 'passarTime', 'simularJogo', 'editarAgenda', 'abrirColetiva', 'responderColetiva', 'publicarColetiva',
@@ -317,6 +317,7 @@
     if (liga.config && !liga.config.livre) { liga.config.livre = true; salvar(); }
     // jogo cujo horário já passou entra na tabela sozinho (no servidor, quem fecha é o servidor)
     else if (G.fecharVencidos && G.fecharVencidos(liga) > 0) salvar();
+    if (G.descansarPeloTempo && G.descansarPeloTempo(liga) > 0) salvar(); // energia volta sozinha com o tempo
     try { pref = JSON.parse(localStorage.getItem(CHAVE_PREF) || '{}') || {}; } catch (e) { pref = {}; }
     if (!pref.sigla || !liga.clubes[pref.sigla]) pref.sigla = liga.ordem[0];
   }
@@ -1108,11 +1109,13 @@
     var se = selecao([['curto', 'Curto (toque de bola)'], ['misto', 'Misto'], ['longo', 'Longo (lançamentos)']], t.estiloPasse, dis);
     var sl = selecao([['recuada', 'Recuada'], ['media', 'Média'], ['alta', 'Alta']], t.linha, dis);
     var sf = selecao([['trabalhada', 'Trabalhar até a área'], ['normal', 'Normal'], ['de_longe', 'Arriscar de fora']], t.finalizacao || 'normal', dis);
-    function mudar() { acao(G.mudarTatica(liga, c.sigla, { mentalidade: sm.value, pressao: sp.value, estiloPasse: se.value, linha: sl.value, finalizacao: sf.value }), 'Tática salva.'); }
-    [sm, sp, se, sl, sf].forEach(function (s) { s.addEventListener('change', mudar); });
+    var sa = selecao([['lados', 'Pelos lados (abre e cruza)'], ['misto', 'Misturado'], ['meio', 'Pelo meio (tabela e profundidade)']], t.ataque || 'misto', dis);
+    var sd = selecao([['lados', 'Nos lados'], ['equilibrada', 'Equilibrada'], ['meio', 'Fechar o meio']], t.defesaFoco || 'equilibrada', dis);
+    function mudar() { acao(G.mudarTatica(liga, c.sigla, { mentalidade: sm.value, pressao: sp.value, estiloPasse: se.value, linha: sl.value, finalizacao: sf.value, ataque: sa.value, defesaFoco: sd.value }), 'Tática salva.'); }
+    [sm, sp, se, sl, sf, sa, sd].forEach(function (s) { s.addEventListener('change', mudar); });
     return cartao('Como o time joga',
-      h('div', { class: 'campos' }, campo('Postura', sm), campo('Marcação (pressão)', sp), campo('Passe', se), campo('Linha de defesa', sl), campo('Finalização', sf)),
-      h('p', { class: 'ajuda' }, 'Passe curto: o time troca passe e o goleiro sai jogando. Passe longo: mais lançamento e bola na área. Marcação alta rouba mais bola lá na frente, mas cansa e deixa espaço atrás. Finalização: trabalhar até a área só chuta em chance boa; arriscar de fora chuta mais de longe. O jeito de cada jogador (passe, chute, drible) pesa junto, então a mesma tática rende diferente em cada time. Dá pra mudar tudo isso com o jogo rolando, na tela do jogo.'));
+      h('div', { class: 'campos' }, campo('Postura', sm), campo('Marcação (pressão)', sp), campo('Passe', se), campo('Linha de defesa', sl), campo('Finalização', sf), campo('Atacar por onde', sa), campo('Marcar forte onde', sd)),
+      h('p', { class: 'ajuda' }, 'Passe curto: o time troca passe e o goleiro sai jogando. Passe longo: mais lançamento e bola na área. Marcação alta rouba mais bola lá na frente, mas cansa e deixa espaço atrás. Finalização: trabalhar até a área só chuta em chance boa; arriscar de fora faz o time armar o chute na entrada da área e só entrar quando tiver espaço. Atacar pelos lados abre o time e cruza mais; pelo meio fecha, tabela e lança em profundidade. Fechar o meio junta o time no centro e põe dois pra apertar quem chega por ali; nos lados aperta quem vem pela ponta. Os 3 atacantes mais perigosos deles ganham marcador individual, a zaga sobe e desce junto e, quando o time perde a bola, aperta na hora. O jeito de cada jogador (passe, chute, drible) pesa junto, então a mesma tática rende diferente em cada time. Dá pra mudar tudo isso com o jogo rolando, na tela do jogo.'));
   }
 
   // ---------- ficha do jogador (janela) ----------
@@ -1699,6 +1702,26 @@
     m.appendChild(h('p', { class: 'ajuda' }, 'Conta só jogo da liga (amistoso não entra). Assistência é o último passe certo antes do gol.'));
   }
 
+  // centros do clube (CT, médico e base) e descanso do elenco: dinheiro do jogo, nada cobra dinheiro de verdade
+  function cartaoCentros(c, pode) {
+    if (!G.CENTROS || !G.melhorarCentro) return null;
+    var ce = G.centros ? G.centros(c) : (c.centros || {}), ul = h('ul', {});
+    Object.keys(G.CENTROS).forEach(function (k) {
+      var nv = ce[k] | 0, custo = nv < 5 ? G.CUSTO_CENTRO[nv + 1] : 0;
+      ul.appendChild(h('li', {}, h('div', { class: 'botoes' }, h('span', {}, G.CENTROS[k].nome + ': nível ' + nv + ' de 5'), barra(nv, 5),
+        custo ? botao('Subir pro nível ' + (nv + 1) + ' (' + dinheiro(custo) + ')', function () { acao(G.melhorarCentro(liga, c.sigla, k), G.CENTROS[k].nome + ' no nível ' + (nv + 1) + '.'); }, '', { disabled: !pode }) : h('span', { class: 'pill ok' }, 'no máximo')),
+        h('p', { class: 'ajuda' }, G.CENTROS[k].desc)));
+    });
+    var cansados = c.elenco.filter(function (j) { return !(j.lesao > 0) && j.energia < 70; }).sort(function (a, b) { return a.energia - b.energia; });
+    var sj = selecao(cansados.length ? cansados.map(function (j) { return [j.id, j.nome + ' (' + Math.round(j.energia) + '% de energia)']; }) : [['', 'Ninguém cansado agora']], cansados.length ? cansados[0].id : '', { disabled: !pode || !cansados.length });
+    var folga = h('div', {},
+      h('p', { class: 'ajuda' }, 'A energia volta sozinha com o tempo (mais rápido com centro médico) e no fim de cada rodada. Folga recupera na hora, mas o jogador perde um pouco de ritmo; cada um folga uma vez por rodada.'),
+      h('div', { class: 'campos' }, campo('Folga pra um jogador (+25 de energia)', sj),
+        botao('Dar folga', function () { if (!sj.value) return aviso('Ninguém cansado pra folgar.', true); acao(G.darFolga(liga, c.sigla, sj.value), 'Folga dada.'); }, '', { disabled: !pode || !cansados.length })),
+      h('div', { class: 'botoes' }, botao('Folga pro elenco todo (+15 de energia)', function () { acao(G.darFolga(liga, c.sigla, 'todos'), function (r) { return r.quantos + ' jogadores folgaram.'; }); }, '', { disabled: !pode })));
+    return cartao('Centros do clube e descanso', ul, folga);
+  }
+
   // =================== ESTÁDIO ===================
   function telaEstadio(m) {
     var c = clube(), r = resumo(), pode = podeMexer(), e = c.estadio;
@@ -1711,6 +1734,7 @@
         o.custo > 0 ? botao('Melhorar (' + dinheiro(o.custo) + ')', function () { acao(G.melhorarEstadio(liga, c.sigla, o.setor), 'Obra feita.'); }, '', { disabled: !pode }) : h('span', { class: 'pill ok' }, 'no máximo')));
     });
     m.appendChild(cartao('Obras', ul));
+    m.appendChild(cartaoCentros(c, pode));
     var EP = window.LigaEstadio;
     var nome = entrada('text', e.nome, { maxlength: 40 }), c1 = corVisual(e.corAssento || c.cores.primaria), c2 = corVisual(e.corAssento2 || c.cores.secundaria);
     var mos = selecao([['lisa', 'Lisa'], ['listras', 'Listras'], ['xadrez', 'Xadrez'], ['sigla', 'Sigla do time']], e.mosaico || 'lisa');
@@ -1859,16 +1883,22 @@
     var miniCamisa = function (cor1, cor2) { return function (ctx, w, hh, id) { A.miniaturaCamisa(ctx, w, hh, id, cor1().value, cor2().value); }; };
     var mod = escolhaVisual(A.MODELOS, u.modelo || 'lisa', A.NOMES_MODELOS, miniCamisa(function () { return p1; }, function () { return p2; }), 'Modelo da camisa');
     var pat = entrada('text', u.patrocinio || '', { maxlength: 20, placeholder: 'patrocínio' });
-    var gol = selecao([['redonda', 'Redonda'], ['v', 'Em V']], u.gola || 'redonda');
+    var gol = selecao([['redonda', 'Redonda'], ['v', 'Em V'], ['polo', 'Polo (colarinho)'], ['alta', 'Gola alta'], ['henley', 'Com botão (henley)'], ['retro', 'Retrô larga'], ['friso', 'Redonda com friso']], u.gola || 'redonda');
     var mgt = selecao([['curta', 'Curta'], ['longa', 'Comprida']], u.mangaTipo || 'curta');
+    var pun = selecao([['liso', 'Punho liso'], ['colorido', 'Punho colorido'], ['listrado', 'Punho listrado']], u.punho || 'liso');
+    var tec = selecao([['liso', 'Liso'], ['dryfit', 'Dry-fit (furinhos)'], ['favo', 'Favo de mel'], ['listrinha', 'Listrinha fina'], ['diagonal', 'Diagonal'], ['algodao', 'Algodão retrô'], ['quadriculado', 'Quadriculado']], u.tecido || 'liso');
+    var FONTES_UNI = [['bloco', 'Bloco (grossa)'], ['condensada', 'Condensada'], ['classica', 'Clássica (com serifa)'], ['arredondada', 'Arredondada'], ['moderna', 'Moderna'], ['retro', 'Retrô (inclinada)'], ['maquina', 'Máquina de escrever']];
+    var fnum = selecao(FONTES_UNI, u.fonteNumero || 'bloco'), cnum = selecao([['sim', 'Com contorno'], ['nao', 'Sem contorno']], u.contornoNumero || 'sim');
+    var emb = selecao([['escudo', 'Escudo do time'], ['sigla', 'Só a sigla'], ['circulo', 'Sigla no círculo'], ['bordado', 'Sigla bordada (círculo grosso)'], ['nenhum', 'Sem emblema']], u.emblema || 'escudo');
+    var pemb = selecao([['peito', 'No peito'], ['centro', 'No meio do peito']], u.posEmblema || 'peito'), femb = selecao(FONTES_UNI, u.fonteEmblema || 'bloco');
     var cn = corVisual(u.numero || (A.claro && A.claro(c.cores.primaria) ? '#111111' : '#ffffff'));
     var rs = idt.reserva || {}, r1 = corVisual(rs.primaria || c.cores.secundaria), r2 = corVisual(rs.secundaria || c.cores.primaria);
     var rmod = escolhaVisual(A.MODELOS, rs.modelo || 'lisa', A.NOMES_MODELOS, miniCamisa(function () { return r1; }, function () { return r2; }), 'Modelo da camisa reserva', 52);
-    function opU() { return { primaria: p1.value, secundaria: p2.value, modelo: mod.value, calcao: ca.value, meiao: me.value, goleiro: gk.value, detalhe: dt.value, patrocinio: pat.value, sigla: c.sigla, numero: 10, escudo: escudoFn, gola: gol.value, mangaTipo: mgt.value, corNumero: cn.value, reserva: { modelo: rmod.value, primaria: r1.value, secundaria: r2.value } }; }
+    function opU() { return { primaria: p1.value, secundaria: p2.value, modelo: mod.value, calcao: ca.value, meiao: me.value, goleiro: gk.value, detalhe: dt.value, patrocinio: pat.value, sigla: c.sigla, numero: 10, escudo: escudoFn, gola: gol.value, mangaTipo: mgt.value, punho: pun.value, tecido: tec.value, fonteNumero: fnum.value, contornoNumero: cnum.value, emblema: emb.value, posEmblema: pemb.value, fonteEmblema: femb.value, corNumero: cn.value, reserva: { modelo: rmod.value, primaria: r1.value, secundaria: r2.value } }; }
     function previaU() { var o = opU(); A.desenharUniforme(cvU.getContext('2d'), cvU.width, cvU.height, o); cvU.setAttribute('aria-label', A.descreverUniforme(o)); }
     [p1, p2].forEach(function (x) { x.addEventListener('change', function () { mod.redesenhar(); }); });
     [r1, r2].forEach(function (x) { x.addEventListener('change', function () { rmod.redesenhar(); }); });
-    [mod, ca, me, gk, dt, pat, gol, mgt, cn, rmod, r1, r2, p1, p2].forEach(function (x) { x.addEventListener('input', previaU); x.addEventListener('change', previaU); });
+    [mod, ca, me, gk, dt, pat, gol, mgt, pun, tec, fnum, cnum, emb, pemb, femb, cn, rmod, r1, r2, p1, p2].forEach(function (x) { x.addEventListener('input', previaU); x.addEventListener('change', previaU); });
     // uniformes prontos: um toque preenche modelo e cores (dá pra mexer depois em cada parte, e só vale ao salvar)
     var UNIF = window.LigaUniformes, prontos = h('div', { class: 'escolha-visual prontos-uni', role: 'group', 'aria-label': 'Uniformes prontos' });
     ((UNIF && UNIF.PRONTOS) || []).forEach(function (k) {
@@ -1907,12 +1937,13 @@
       h('details', { class: 'dobra-prontos', open: true }, h('summary', {}, 'Uniformes prontos (' + prontos.childNodes.length + ')'), prontos),
       h('h3', {}, 'Modelo da camisa'), mod,
       h('div', { class: 'campos' }, campo('Detalhe e gola', dt), campo('Calção', ca), campo('Meião', me), campo('Goleiro', gk), campo('Patrocínio', pat)),
-      h('div', { class: 'campos' }, campo('Gola', gol), campo('Manga', mgt), campo('Cor do número', cn)),
+      h('div', { class: 'campos' }, campo('Gola', gol), campo('Manga', mgt), campo('Punho', pun), campo('Tecido', tec), campo('Cor do número', cn)),
+      h('div', { class: 'campos' }, campo('Fonte do nome e número', fnum), campo('Contorno do número', cnum), campo('Emblema no peito', emb), campo('Lugar do emblema', pemb), campo('Fonte do emblema (sigla)', femb)),
       h('details', { class: 'dobra-reserva' }, h('summary', {}, 'Uniforme reserva'), rmod, h('div', { class: 'campos' }, campo('Cor 1', r1), campo('Cor 2', r2))),
       h('div', { class: 'botoes' }, botao('Salvar uniforme', function () {
         var o = opU();
         G.editarClube(liga, c.sigla, { cores: { primaria: o.primaria, secundaria: o.secundaria } });
-        acao(G.editarIdentidade(liga, c.sigla, { uniforme: { modelo: o.modelo, calcao: o.calcao, meiao: o.meiao, goleiro: o.goleiro, detalhe: o.detalhe, patrocinio: o.patrocinio, gola: o.gola, mangaTipo: o.mangaTipo, numero: o.corNumero, reserva: o.reserva } }), 'Uniforme salvo. O jogo 3D usa ele.');
+        acao(G.editarIdentidade(liga, c.sigla, { uniforme: { modelo: o.modelo, calcao: o.calcao, meiao: o.meiao, goleiro: o.goleiro, detalhe: o.detalhe, patrocinio: o.patrocinio, gola: o.gola, mangaTipo: o.mangaTipo, punho: o.punho, tecido: o.tecido, fonteNumero: o.fonteNumero, contornoNumero: o.contornoNumero, emblema: o.emblema, posEmblema: o.posEmblema, fonteEmblema: o.fonteEmblema, numero: o.corNumero, reserva: o.reserva } }), 'Uniforme salvo. O jogo 3D usa ele.');
       }, 'principal'), botao('Baixar imagem', function () { A.baixarPNG(cvU, 'uniforme-' + c.sigla); }))), h('div', { class: 'previa-fixa' }, cvU))));
     // bandeira
     var b = idt.bandeira || {}, cvB = h('canvas', { width: 480, height: 320, class: 'previa', role: 'img' });
@@ -2125,6 +2156,7 @@
     var tipo = selecao(tipos.map(function (t) { return [t, AT.NOMES_TIPO[t]]; }), tipos[0]);
     var estilo = selecao(AT.ESTILOS.map(function (e) { return [e, AT.NOMES_ESTILO[e]]; }), AT.ESTILOS.indexOf('minimal') >= 0 ? 'minimal' : AT.ESTILOS.indexOf('selecao') >= 0 ? 'selecao' : 'luta');
     var formato = selecao(Object.keys(AT.FORMATOS).map(function (f) { return [f, AT.NOMES_FORMATO[f]]; }), 'feed');
+    var fonteT = selecao((AT.FONTES_TITULO || ['condensada']).map(function (f) { return [f, (AT.NOMES_FONTE_TITULO || {})[f] || f]; }), 'condensada');
     var elenco = (c.elenco || []).slice().sort(function (a, b) { return (a.numero || 99) - (b.numero || 99); });
     var selJ = jFixo ? null : selecao(elenco.map(function (j) { return [j.id, (j.numero != null ? j.numero + ' - ' : '') + j.nome]; }), elenco[0] && elenco[0].id);
     var titulo = entrada('text', '', { maxlength: 90, placeholder: 'Ex.: REFORÇO, É DO TREM, ou a manchete' });
@@ -2160,7 +2192,7 @@
     }
     function op() {
       var j = jogadorAtual(), f = rostoDe(j), o = {
-        estilo: estilo.value, clube: { nome: c.nome, sigla: c.sigla, cores: c.cores, insta: c.insta, uniforme: c.uniforme }, escudo: escudo,
+        estilo: estilo.value, fonteTitulo: fonteT.value, clube: { nome: c.nome, sigla: c.sigla, cores: c.cores, insta: c.insta, uniforme: c.uniforme }, escudo: escudo,
         titulo: titulo.value.trim(), texto: frase.value.trim(), insta: c.insta || '',
         jogador: { nome: j.nome, numero: j.numero, pos: Sim.normalizarPos(j.pos), img: f.img, recortada: f.recortada, desenho: !!f.desenho, nota: nota.value.trim() },
         jogo: { adversario: adv.value.trim(), data: data.value.trim(), hora: hora.value.trim() },
@@ -2221,11 +2253,11 @@
         estado.textContent = 'Foto trocada só pra essa arte (não muda a foto do jogador).'; }; im.src = fr.result; };
       fr.readAsDataURL(a);
     });
-    [tipo, estilo, formato, selJ].forEach(function (x) { if (x) x.addEventListener('change', function () { if (x === selJ) botaoRec.textContent = rostoDe(jogadorAtual()).recortada ? 'Voltar a foto com fundo' : 'Tirar o fundo da foto'; mostrarCampos(); previa(); }); });
+    [tipo, estilo, formato, selJ, fonteT].forEach(function (x) { if (x) x.addEventListener('change', function () { if (x === selJ) botaoRec.textContent = rostoDe(jogadorAtual()).recortada ? 'Voltar a foto com fundo' : 'Tirar o fundo da foto'; mostrarCampos(); previa(); }); });
     [titulo, frase, adv, data, hora, golsNos, golsEles, quemGol, quemAss, nota].forEach(function (x) { x.addEventListener('input', previa); });
     var sec = cartao('Artes pra postar',
       h('p', { class: 'ajuda' }, 'Contratação, convocação, craque do jogo, renovação, despedida' + (jFixo ? '' : ', notícia, escalação, numerações, fim de jogo, próximo jogo, classificação, nota oficial e capa') + ' nas cores do ' + c.nome + ', com escudo, nome e número certos. No estilo Minimalista preto, próximo jogo, resultado, escalação e tabela já vêm da liga. A arte é feita aqui no seu aparelho; postar é com você.'),
-      h('div', { class: 'campos' }, campo('Arte', tipo), campo('Estilo', estilo), campo('Tamanho', formato), selJ ? campo('Jogador', selJ) : null),
+      h('div', { class: 'campos' }, campo('Arte', tipo), campo('Estilo', estilo), campo('Letra do título', fonteT), campo('Tamanho', formato), selJ ? campo('Jogador', selJ) : null),
       h('div', { class: 'campos' }, campo('Título ou manchete (opcional)', titulo), campo('Frase (opcional)', frase), campo('Adversário', adv), campo('Data', data), campo('Hora', hora)),
       h('div', { class: 'campos' }, campo('Gols do ' + c.sigla, golsNos), campo('Gols do adversário', golsEles), campo('Quem fez os gols', quemGol), campo('Assistências', quemAss)),
       h('div', { class: 'campos' }, campo('Nota do jogador (opcional)', nota)),
@@ -2343,6 +2375,32 @@
       gDetalhes.appendChild(h('h4', {}, V.NOMES_DETALHE[k]));
       gDetalhes.appendChild(grade(k, idx(V.DETALHES_ROSTO[k]), nomesDe(V.DETALHES_ROSTO[k]), V.NOMES_DETALHE[k], num));
     });
+    // 60 ajustes finos (barrinhas): cada um mexe no próprio boneco 3D
+    var gAjustes = h('div', {}), barras = [];
+    if (V.AJUSTES_ROSTO) {
+      atual.rosto = Object.assign({}, atual.rosto || {});
+      var txtAj = function (a, n) { return n === 0 ? 'No meio' : (n < 0 ? a.menos : a.mais) + ' (' + Math.abs(n) + '%)'; };
+      gAjustes.appendChild(h('p', { class: 'dica' }, 'Arraste pra mudar o rosto do seu boneco: cabeça, testa, sobrancelha, olhos, nariz, boca, queixo, bochechas e orelhas. O meio é o rosto normal.'));
+      V.AJUSTES_ROSTO.forEach(function (g) {
+        var corpoG = h('div', { class: 'ajustes-rosto' });
+        g.itens.forEach(function (a) {
+          var val = Math.round((atual.rosto[a.id] || 0) * 100);
+          var rng = entrada('range', val, { min: a.dois ? -100 : 0, max: 100, step: 5, 'aria-label': g.nome + ': ' + a.nome });
+          var saida = h('span', { class: 'dica', 'aria-hidden': 'true' }, txtAj(a, val));
+          rng.value = val;
+          rng.setAttribute('aria-valuetext', txtAj(a, val));
+          rng.addEventListener('input', function () { var n = +rng.value; saida.textContent = txtAj(a, n); rng.setAttribute('aria-valuetext', txtAj(a, n)); });
+          rng.addEventListener('change', function () { var n = +rng.value / 100; if (n) atual.rosto[a.id] = n; else delete atual.rosto[a.id]; if (aoMudar) aoMudar(); });
+          barras.push({ a: a, rng: rng, saida: saida });
+          corpoG.appendChild(h('label', { class: 'ajuste' }, h('span', {}, a.nome), rng, saida));
+        });
+        gAjustes.appendChild(h('details', { class: 'grupo-visual' }, h('summary', {}, g.nome + ' (' + g.itens.length + ')'), corpoG));
+      });
+      var acertaBarras = function () { barras.forEach(function (b) { var n = Math.round((atual.rosto[b.a.id] || 0) * 100); b.rng.value = n; b.saida.textContent = txtAj(b.a, n); b.rng.setAttribute('aria-valuetext', txtAj(b.a, n)); }); if (aoMudar) aoMudar(); };
+      gAjustes.appendChild(h('div', { class: 'botoes' },
+        botao('Sortear um rosto', function () { var sem = 'r' + Date.now(); atual.rosto = V.normalizarVisual({}, sem).rosto; acertaBarras(); }),
+        botao('Voltar tudo pro meio', function () { atual.rosto = {}; acertaBarras(); })));
+    }
     var gCabelo = h('div', {},
       grade('cabelo', V.OPCOES.cabelo, V.NOMES_CABELO, 'Cabelo', null, 80),
       h('h4', {}, 'Cor do cabelo'), bolinhasCor('corCabelo', V.COR_CABELO, V.NOMES_COR_CABELO));
@@ -2403,10 +2461,10 @@
       sels[k] = el; el.addEventListener('change', function () { atual[k] = k === 'altura' ? +el.value : el.value; if (aoMudar) aoMudar(); });
       linhaCorpo.appendChild(campo(V.NOMES[k] || k, el));
     });
-    [['Rosto', gRosto, true], ['Detalhes do rosto', gDetalhes, false], ['Cabelo', gCabelo, true], ['Acessórios', gAcess, false], ['Chuteira', gChut, false], ['Meião', gMeiao, false], ['Corpo e uniforme', linhaCorpo, false]].forEach(function (g) {
+    [['Rosto', gRosto, true], ['Detalhes do rosto', gDetalhes, false], ['Ajustes finos do rosto (60)', gAjustes, false], ['Cabelo', gCabelo, true], ['Acessórios', gAcess, false], ['Chuteira', gChut, false], ['Meião', gMeiao, false], ['Corpo e uniforme', linhaCorpo, false]].forEach(function (g) {
       box.appendChild(h('details', { class: 'grupo-visual', open: g[2] }, h('summary', {}, g[0]), g[1]));
     });
-    return { el: box, valor: function () { return Object.assign({}, atual, { acessorios: atual.acessorios.slice() }); }, redesenhar: mudou };
+    return { el: box, valor: function () { return Object.assign({}, atual, { acessorios: atual.acessorios.slice(), rosto: Object.assign({}, atual.rosto || {}) }); }, redesenhar: mudou };
   }
   // vitrine 3D: o boneco do jogo girando, com a foto moldada no rosto
   function cartaoVitrine3D(dadosFn) {

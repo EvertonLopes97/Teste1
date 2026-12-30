@@ -16,17 +16,37 @@
   function rgba(h, a) { var c = rgb(h); return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')'; }
   function luz(h) { var c = rgb(h); return (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255; }
   function sat(h) { var c = rgb(h), mx = Math.max(c[0], c[1], c[2]), mn = Math.min(c[0], c[1], c[2]); return mx ? (mx - mn) / mx : 0; }
-  var FC = 'LigaCondensada, Impact, "Arial Narrow", sans-serif';
+  var FC = 'LigaCondensada, Impact, "Arial Narrow", sans-serif', FC0 = FC;
   var FT = 'system-ui, "Segoe UI", Roboto, Arial, sans-serif';
   var FS = '"Bodoni 72", Didot, "Playfair Display", Georgia, "Times New Roman", serif';
-  function fc(px) { return Math.round(px) + 'px ' + FC; }
+  function fc(px) { var m = /^(italic |bold |\d00 |italic \d00 )+/.exec(FC); return m ? m[0] + Math.round(px) + 'px ' + FC.slice(m[0].length) : Math.round(px) + 'px ' + FC; }
   function ft(peso, px) { return peso + ' ' + Math.round(px) + 'px ' + FT; }
-  var FUNDO = '#050505', BRANCO = '#f5f5f5', CINZA = 'rgba(245,245,245,0.62)', LINHA = 'rgba(245,245,245,0.14)';
+  var FUNDO = '#050505', BRANCO = '#f5f5f5', CINZA = 'rgba(245,245,245,0.62)', LINHA = 'rgba(245,245,245,0.14)', ESCURO0 = 'rgba(5,5,5,', TEMA = 'minimal';
+  function escuro(a) { return ESCURO0 + a + ')'; }
+  function tom(a) { var k = rgb(BRANCO); return 'rgba(' + k[0] + ',' + k[1] + ',' + k[2] + ',' + a + ')'; }
+  // 30/12: variações do minimalista: fundo na cor do time, escudo grande no meio, fundo claro; e a letra do título
+  var TEMAS = { minimal: 'Minimalista preto', minimalCor: 'Minimalista na cor do time', minimalEscudo: 'Minimalista com escudo no fundo', minimalClaro: 'Minimalista claro' };
+  var FONTES_TITULO = { condensada: FC0, serifa: '"Bodoni 72", Didot, "Playfair Display", Georgia, "Times New Roman", serif', moderna: '800 system-ui, "Segoe UI", Roboto, Arial, sans-serif', retro: 'italic 900 "Arial Black", Impact, sans-serif' };
+  function aplicarTema(op) {
+    TEMA = TEMAS[op.estilo] ? op.estilo : 'minimal';
+    var f = FONTES_TITULO[op.fonteTitulo] || FC0; FC = f;
+    FUNDO = '#050505'; BRANCO = '#f5f5f5'; CINZA = 'rgba(245,245,245,0.62)'; LINHA = 'rgba(245,245,245,0.14)'; ESCURO0 = 'rgba(5,5,5,';
+    if (TEMA === 'minimalClaro') { FUNDO = '#f2f0ea'; BRANCO = '#111111'; CINZA = 'rgba(17,17,17,0.62)'; LINHA = 'rgba(17,17,17,0.14)'; ESCURO0 = 'rgba(242,240,234,'; }
+    else if (TEMA === 'minimalCor') {
+      var c = (op.clube && op.clube.cores) || {}, base = cor(c.primaria, '#111111');
+      if (luz(base) > 0.82) base = cor(c.secundaria, '#111111'); // camisa branca: usa a segunda cor
+      var k = rgb(base), claro = luz(base) > 0.6;
+      FUNDO = base; ESCURO0 = 'rgba(' + k[0] + ',' + k[1] + ',' + k[2] + ',';
+      if (claro) { BRANCO = '#111111'; CINZA = 'rgba(17,17,17,0.66)'; LINHA = 'rgba(17,17,17,0.16)'; }
+      else { CINZA = 'rgba(245,245,245,0.72)'; LINHA = 'rgba(245,245,245,0.18)'; }
+    }
+  }
 
   // a cor do traço: a principal do time se aparece no preto, senão a segunda; o Detto FC usa o verde dele
   function acento(op) {
     op = op || {}; var cl = op.clube || {}, c = cl.cores || {};
     if (COR.test(op.acento || '')) return op.acento;
+    if (TEMA === 'minimalCor') return luz(FUNDO) > 0.6 ? '#111111' : '#f5f5f5';
     if (/^detto\b/i.test(String(cl.nome || '').trim())) return '#1DB954';
     var c1 = cor(c.primaria, ''), c2 = cor(c.secundaria, '');
     function serve(x) { return x && luz(x) > 0.2 && luz(x) < 0.9 && sat(x) > 0.25; }
@@ -73,20 +93,23 @@
   function fundo(ctx, W, H, op) {
     ctx.fillStyle = FUNDO; ctx.fillRect(0, 0, W, H);
     if (!op.escudo || !raiz.document) return;
-    var t = Math.round(Math.min(H * 0.62, W * 1.05)), chave = (op.clube && op.clube.sigla) + ':' + t + ':' + (op.escudoVersao || '');
+    var t = Math.round(Math.min(H * 0.62, W * 1.05)), chave = (op.clube && op.clube.sigla) + ':' + t + ':' + (op.escudoVersao || '') + ':' + TEMA;
     if (cacheFundo.chave !== chave) {
       var cv = raiz.document.createElement('canvas'); cv.width = cv.height = t; var x = cv.getContext && cv.getContext('2d'); if (!x) return;
       try { op.escudo(x, t); } catch (e) { return; }
       try { // cinza: mexe nos pixels (o filtro do canvas não existe em todo celular)
         var d = x.getImageData(0, 0, t, t), p = d.data;
-        for (var i = 0; i < p.length; i += 4) { var g = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2]; p[i] = p[i + 1] = p[i + 2] = g; }
+        if (TEMA !== 'minimalEscudo') for (var i = 0; i < p.length; i += 4) { var g = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2]; p[i] = p[i + 1] = p[i + 2] = g; }
         x.putImageData(d, 0, 0);
       } catch (e) { /* imagem de outro endereço: fica colorida mesmo, bem apagada */ }
       cacheFundo = { chave: chave, cv: cv };
     }
-    ctx.save(); ctx.globalAlpha = 0.11; ctx.drawImage(cacheFundo.cv, -t * 0.36, H * 0.05, t, t); ctx.restore();
+    ctx.save();
+    if (TEMA === 'minimalEscudo') { var t2 = Math.round(Math.min(H * 0.8, W * 1.25)); ctx.globalAlpha = 0.16; ctx.drawImage(cacheFundo.cv, (W - t2) / 2, (H - t2) / 2 - H * 0.04, t2, t2); }
+    else { ctx.globalAlpha = TEMA === 'minimalCor' ? 0.14 : TEMA === 'minimalClaro' ? 0.09 : 0.11; ctx.drawImage(cacheFundo.cv, -t * 0.36, H * 0.05, t, t); }
+    ctx.restore();
     // escurece embaixo, como nas artes de referência
-    var g2 = ctx.createLinearGradient(0, H * 0.55, 0, H); g2.addColorStop(0, 'rgba(5,5,5,0)'); g2.addColorStop(1, 'rgba(5,5,5,0.85)');
+    var g2 = ctx.createLinearGradient(0, H * 0.55, 0, H); g2.addColorStop(0, escuro(0)); g2.addColorStop(1, escuro(0.85));
     ctx.fillStyle = g2; ctx.fillRect(0, 0, W, H);
   }
   function nomeClube(op) { var c = op.clube || {}; return String(op.nomeCompleto || c.nome || 'Liga HubLab RP'); }
@@ -152,7 +175,7 @@
     var tt = titulo(ctx, op.titulo || 'Escalação', m.cx, H * 0.05 + 26 * u + 76 * u * 0.92, 76 * u, W * 0.84);
     // campo em linhas brancas finas, ataque pra cima
     var cy = H * 0.05 + 26 * u + 76 * u * 0.92 + 26 * u, ch = H * 0.86 - 40 * u - cy, cw = Math.min(W * 0.76, ch * 0.7), cx = m.cx - cw / 2;
-    ctx.save(); ctx.strokeStyle = 'rgba(245,245,245,0.85)'; ctx.lineWidth = Math.max(1.5, 2.2 * u);
+    ctx.save(); ctx.strokeStyle = tom(0.85); ctx.lineWidth = Math.max(1.5, 2.2 * u);
     ctx.strokeRect(cx, cy, cw, ch);
     ctx.beginPath(); ctx.moveTo(cx, cy + ch / 2); ctx.lineTo(cx + cw, cy + ch / 2); ctx.stroke();
     ctx.beginPath(); ctx.arc(m.cx, cy + ch / 2, cw * 0.13, 0, Math.PI * 2); ctx.stroke();
@@ -170,7 +193,7 @@
       if (p.numero !== '' && p.numero != null) { // número num selo pequeno
         var bx = px + r * 0.72, by = py + r * 0.72, br = r * 0.42;
         ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.fillStyle = BRANCO; ctx.fill();
-        ctx.fillStyle = '#050505'; ctx.font = ft('800', br * 1.15); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(p.numero), bx, by + 0.5);
+        ctx.fillStyle = FUNDO; ctx.font = ft('800', br * 1.15); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(p.numero), bx, by + 0.5);
         if (!p.rosto) { ctx.fillStyle = BRANCO; ctx.font = fc(r * 1.05); ctx.fillText(String(p.numero), px, py + 1); }
       }
       var nome = String(p.nome || '').split(/\s+/).filter(Boolean); nome = nome.length > 1 && nome[nome.length - 1].length <= 3 ? nome.join(' ') : nome.slice(-1)[0] || '';
@@ -187,7 +210,7 @@
     titulo(ctx, op.titulo || 'Classificação', m.cx, H * 0.06 + 26 * u + 82 * u * 0.92, 82 * u, W * 0.84);
     var x0 = W * 0.06, x1 = W * 0.94, y = H * 0.06 + 26 * u + 82 * u * 0.92 + 60 * u, lh = Math.min(66 * u, (H * 0.86 - y) / Math.max(rows.length + 1, 9));
     var cJ = x1 - W * 0.26, cSG = x1 - W * 0.14, cP = x1 - W * 0.02;
-    function cab(txt, x, al) { espacado(ctx, txt, x, y, 12 * u, 'rgba(245,245,245,0.45)', 1.6 * u, al || 'center'); }
+    function cab(txt, x, al) { espacado(ctx, txt, x, y, 12 * u, tom(0.45), 1.6 * u, al || 'center'); }
     cab('#', x0 + 14 * u); cab('clube', x0 + 92 * u, 'left'); cab('J', cJ); cab('SG', cSG); cab('Pts', cP);
     ctx.fillStyle = LINHA; ctx.fillRect(x0, y + lh * 0.5, x1 - x0, 1);
     rows.forEach(function (t, i) {
@@ -195,7 +218,7 @@
       if (meu) { ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fillRect(x0, yy - lh / 2 + 1, x1 - x0, lh - 2); ctx.fillStyle = a; ctx.fillRect(x0, yy - lh / 2 + 4 * u, Math.max(2, 3 * u), lh - 8 * u); }
       ctx.textBaseline = 'middle'; ctx.textAlign = 'center'; ctx.font = ft('500', 19 * u); ctx.fillStyle = meu ? BRANCO : CINZA; ctx.fillText(String(i + 1), x0 + 14 * u, yy);
       escudo(ctx, t.escudo, x0 + 56 * u, yy, lh * 0.66);
-      espacadoCabe(ctx, t.nome, x0 + 92 * u, yy, 19 * u, meu ? BRANCO : 'rgba(245,245,245,0.86)', 1.4 * u, cJ - x0 - 120 * u, 'left', meu ? '800' : '700');
+      espacadoCabe(ctx, t.nome, x0 + 92 * u, yy, 19 * u, meu ? BRANCO : tom(0.86), 1.4 * u, cJ - x0 - 120 * u, 'left', meu ? '800' : '700');
       ctx.textAlign = 'center'; ctx.font = ft('500', 19 * u); ctx.fillStyle = CINZA; ctx.fillText(String(t.j), cJ, yy);
       ctx.fillText((t.sg > 0 ? '+' : '') + t.sg, cSG, yy);
       ctx.font = ft('800', 21 * u); ctx.fillStyle = BRANCO; ctx.fillText(String(t.pts), cP, yy);
@@ -214,24 +237,24 @@
       var num = j.numero != null && j.numero !== '' ? String(j.numero) : '';
       if (num) { var tn = H * 0.5; ctx.font = fc(tn); while (ctx.measureText(num).width > W * 0.9 && tn > 60) { tn -= 10; ctx.font = fc(tn); }
         ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.lineWidth = Math.max(2, 3 * u); ctx.strokeStyle = rgba(a, 0.9); ctx.strokeText(num, m.cx, H * 0.84);
-        ctx.fillStyle = 'rgba(245,245,245,0.04)'; ctx.fillText(num, m.cx, H * 0.84); }
+        ctx.fillStyle = tom(0.04); ctx.fillText(num, m.cx, H * 0.84); }
     }
     if (img) {
       var iw = img.width || img.naturalWidth, ih = img.height || img.naturalHeight, alvoH = H * (m.curto ? 0.62 : 0.7), e = Math.max(W * 0.95 / iw, alvoH / ih);
       var w = iw * e, hh = ih * e, x = m.cx - w / 2, y = H - hh;
       ctx.save(); ctx.filter = 'grayscale(1) contrast(1.08)'; ctx.drawImage(img, x, y, w, hh); ctx.filter = 'none'; ctx.restore();
       if (!j.recortada) { // foto com fundo: some nas bordas pro preto
-        var g = ctx.createLinearGradient(0, y, 0, y + hh * 0.3); g.addColorStop(0, FUNDO); g.addColorStop(1, 'rgba(5,5,5,0)'); ctx.fillStyle = g; ctx.fillRect(0, y, W, hh * 0.3);
-        var gl = ctx.createLinearGradient(x, 0, x + w * 0.2, 0); gl.addColorStop(0, FUNDO); gl.addColorStop(1, 'rgba(5,5,5,0)'); ctx.fillStyle = gl; ctx.fillRect(x, y, w * 0.2, hh);
-        var gr = ctx.createLinearGradient(x + w, 0, x + w * 0.8, 0); gr.addColorStop(0, FUNDO); gr.addColorStop(1, 'rgba(5,5,5,0)'); ctx.fillStyle = gr; ctx.fillRect(x + w * 0.8, y, w * 0.2, hh);
+        var g = ctx.createLinearGradient(0, y, 0, y + hh * 0.3); g.addColorStop(0, FUNDO); g.addColorStop(1, escuro(0)); ctx.fillStyle = g; ctx.fillRect(0, y, W, hh * 0.3);
+        var gl = ctx.createLinearGradient(x, 0, x + w * 0.2, 0); gl.addColorStop(0, FUNDO); gl.addColorStop(1, escuro(0)); ctx.fillStyle = gl; ctx.fillRect(x, y, w * 0.2, hh);
+        var gr = ctx.createLinearGradient(x + w, 0, x + w * 0.8, 0); gr.addColorStop(0, FUNDO); gr.addColorStop(1, escuro(0)); ctx.fillStyle = gr; ctx.fillRect(x + w * 0.8, y, w * 0.2, hh);
       }
-      var gb = ctx.createLinearGradient(0, H * 0.78, 0, H); gb.addColorStop(0, 'rgba(5,5,5,0)'); gb.addColorStop(1, 'rgba(5,5,5,0.92)'); ctx.fillStyle = gb; ctx.fillRect(0, H * 0.78, W, H * 0.22);
+      var gb = ctx.createLinearGradient(0, H * 0.78, 0, H); gb.addColorStop(0, escuro(0)); gb.addColorStop(1, escuro(0.92)); ctx.fillStyle = gb; ctx.fillRect(0, H * 0.78, W, H * 0.22);
     }
     // nome grande com serifa e a frase em itálico
     var nome = String(j.nome || '').split(/\s+/).filter(Boolean), curto = (nome.length > 1 && nome[0].length <= 3 ? nome.slice(0, 2).join(' ') : nome[0] || 'CRAQUE').toUpperCase();
     var t = 118 * u; ctx.font = '400 ' + Math.round(t) + 'px ' + FS; while (ctx.measureText(curto).width > W * 0.86 && t > 30) { t -= 4; ctx.font = '400 ' + Math.round(t) + 'px ' + FS; }
     ctx.fillStyle = BRANCO; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillText(curto, m.cx, H * 0.065 + 40 * u + t * 0.78);
-    ctx.font = 'italic 400 ' + Math.round(30 * u) + 'px ' + FS; ctx.fillStyle = 'rgba(245,245,245,0.85)';
+    ctx.font = 'italic 400 ' + Math.round(30 * u) + 'px ' + FS; ctx.fillStyle = tom(0.85);
     ctx.fillText(op.texto || 'Craque do jogo', m.cx, H * 0.065 + 40 * u + t * 0.78 + 46 * u);
     var nota = j.nota != null && j.nota !== '' ? 'nota ' + String(j.nota).replace('.', ',') : (j.numero != null && j.numero !== '' ? 'camisa ' + j.numero : nomeClube(op));
     rodape(ctx, W, H, op, m, nota, a);
@@ -293,10 +316,15 @@
   Object.keys(NOVOS).forEach(function (t) { if (AT.TIPOS.indexOf(t) < 0) AT.TIPOS.push(t); AT.NOMES_TIPO[t] = NOVOS[t]; });
   if (AT.ESTILOS.indexOf('minimal') < 0) AT.ESTILOS.unshift('minimal');
   AT.NOMES_ESTILO.minimal = 'Minimalista preto';
+  ['minimalClaro', 'minimalEscudo', 'minimalCor'].forEach(function (e) { if (AT.ESTILOS.indexOf(e) < 0) AT.ESTILOS.splice(1, 0, e); AT.NOMES_ESTILO[e] = TEMAS[e]; });
+  AT.FONTES_TITULO = Object.keys(FONTES_TITULO); AT.NOMES_FONTE_TITULO = { condensada: 'Estreita e forte', serifa: 'Clássica (com serifa)', moderna: 'Moderna', retro: 'Retrô inclinada' };
+  function ehMinimal(e) { return !!TEMAS[e]; }
+  AT.ehMinimal = ehMinimal;
   AT.TIPOS_SO_MINIMAL = Object.keys(NOVOS);
   AT.desenhar = function (tipo, ctx, W, H, op) {
     op = op || {};
-    if (op.estilo === 'minimal' || AT.TIPOS_SO_MINIMAL.indexOf(tipo) >= 0) {
+    if (ehMinimal(op.estilo) || AT.TIPOS_SO_MINIMAL.indexOf(tipo) >= 0) {
+      aplicarTema(op);
       ctx.save(); try { return desenharMinimal(tipo, ctx, W, H, op); } finally { ctx.restore(); }
     }
     return desenharAntes(tipo, ctx, W, H, op);
@@ -307,11 +335,11 @@
       return 'Arte de próximo jogo do ' + cl + ', fundo preto: contra ' + (jg.adversario || p.adversario || 'adversário a definir') + ([jg.data || p.dia, jg.hora || p.hora].filter(Boolean).length ? ', ' + [jg.data || p.dia, jg.hora || p.hora].filter(Boolean).join(' às ') : '') + '.'; }
     if (tipo === 'classificacao') return 'Arte da classificação' + (L.rodada ? ' na rodada ' + L.rodada : '') + ': ' + (L.tabela || []).slice(0, 8).map(function (t, i) { return (i + 1) + 'º ' + t.nome + ' ' + t.pts + ' pontos'; }).join(', ') + '.';
     if (tipo === 'notaOficial' || tipo === 'capa') return 'Capa no estilo minimalista do ' + cl + ': escudo no meio e o título ' + String(op.titulo || TITULO_CAPA[tipo]).toUpperCase() + '.';
-    if (op.estilo === 'minimal' && tipo === 'fimDeJogo' && !(op.placar && (op.placar.nos != null || op.placar.eles != null))) {
+    if (ehMinimal(op.estilo) && tipo === 'fimDeJogo' && !(op.placar && (op.placar.nos != null || op.placar.eles != null))) {
       var r = op.resultado || {}; if (r.nos == null) return 'Fim de jogo: o ' + cl + ' ainda não jogou.';
       return 'Fim de jogo, fundo preto: ' + cl + ' ' + r.nos + ' x ' + r.eles + ' ' + r.adversario + '.' + ((r.gols || []).length ? ' Gols: ' + r.gols.map(function (g) { return g.nome + ' ' + g.min + "'"; }).join(', ') + '.' : '');
     }
-    if (op.estilo === 'minimal' && tipo === 'craque') return 'Destaque da partida, fundo preto: ' + ((op.jogador || {}).nome || 'jogador') + ((op.jogador || {}).nota ? ', nota ' + op.jogador.nota : '') + ', ' + cl + '.';
+    if (ehMinimal(op.estilo) && tipo === 'craque') return 'Destaque da partida, fundo preto: ' + ((op.jogador || {}).nome || 'jogador') + ((op.jogador || {}).nota ? ', nota ' + op.jogador.nota : '') + ', ' + cl + '.';
     return descreverAntes(tipo, op);
   };
   AT.acento = acento;

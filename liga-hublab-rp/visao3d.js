@@ -983,6 +983,7 @@
         // movimento do Gameplay Football pro toque: cabeça, chute, lançamento ou passe, pelo jeito que a bola saiu
         var subiu = fB[3] - (fA[3] || 0), lado0 = donoA < n ? 0 : 1, gol0 = (this.ctx.direcaoAtaque ? this.ctx.direcaoAtaque(lado0) : 1) * MW;
         var praGol0 = (gol0 - fB[1]) * bvx > 0 && Math.abs(fB[1]) > MW - 36, tipoT = (fA[3] || 0) > 1.15 ? 'cabeceio' : vb > 17 && praGol0 ? 'chute' : (subiu > 0.25 || vb > 15) ? 'passeAlto' : 'passe';
+        if (tipoT === 'passe') { var kc = 5 + donoA * 2; for (var qa = 0; qa < n * 2; qa++) { if ((qa < n) === (donoA < n)) continue; var kq0 = 5 + qa * 2; if (Math.pow(fA[kq0] - fA[kc], 2) + Math.pow(fA[kq0 + 1] - fA[kc + 1], 2) < 2.4) { tipoT = 'passeApertado'; break; } } }
         if (!(gf && Jc.atleta && this.gfLance(Jc, tipoT, { vel: Jc.vel, comBola: true, altura: fA[3] || 0, angulo: this.anguloGF(Jc, bvx, bvy), semente: tick + '|' + donoA }, { peso: 0.9 })))
           Jc.chute = Jc.atleta ? 0.42 : 0.38;
       }
@@ -1017,6 +1018,12 @@
           if (Math.abs(dh) > 1.2 && Math.random() < 0.5) this.gfLance(J, 'virada', { vel: vj, comBola: donoB === i, angulo: Math.abs(dh) * 180 / Math.PI, semente: tick + '|v' + i }, { peso: 0.6, espelho: dh > 0 });
         }
         if (vj > 0.3) J.hdAnt = hd;
+        // arrancada (estava parado e saiu correndo) e freada (vinha no pique e parou)
+        if (J.vjAnt !== undefined && donoB !== i) {
+          if (J.vjAnt < 0.6 && vj > 2.4 && Math.random() < 0.3) this.gfLance(J, 'arranque', { vel: vj, semente: tick + '|a' + i }, { peso: 0.55 });
+          else if (J.vjAnt > 5.5 && vj < 1.2 && Math.random() < 0.35) this.gfLance(J, 'freada', { vel: vj, semente: tick + '|f' + i }, { peso: 0.6 });
+        }
+        J.vjAnt = vj;
         if (donoB === i && J.goleiro && vj > 0.8 && Math.random() < 0.08) this.gfLance(J, 'goleiroComBola', { semente: tick + '|g' }, { peso: 0.7 });
         else if (donoB === i && !J.goleiro && vj < 3.2 && Math.random() < 0.06) {
           for (var q = 0; q < n * 2; q++) { if ((q < n) === (i < n)) continue; var kq = 5 + q * 2; if (Math.pow(fB[kq] - fB[k], 2) + Math.pow(fB[kq + 1] - fB[k + 1], 2) < 1.7) { this.gfLance(J, 'protege', { semente: tick + '|p' + i }, { peso: 0.7 }); break; } }
@@ -1028,7 +1035,11 @@
         var praGol = tCruza > 0 && tCruza < 1.3 && Math.abs(fB[2] + bvy * tCruza) < this.C.gol / 2 + 0.8;
         var doTime = donoA >= 0 && (donoA < n) === (i < n);
         var vindo = -(dx * bvx + dy * bvy) > 0, lado = dx * Math.cos(J.dir) - dy * Math.sin(J.dir);
-        if (vindo && praGol && !doTime && Math.abs(lado) > 0.7) { J.mergulho = { t: 0, lado: lado > 0 ? 1 : -1 }; this.tocarUmaVez(J, 'pulo'); }
+        if (vindo && praGol && !doTime && Math.abs(lado) > 0.7) {
+          // bola longe do corpo: o mergulho de verdade do Gameplay Football (o corpo inteiro vai junto); perto: o pulinho de sempre
+          if (gf && J.atleta && !J.gf && Math.abs(lado) > 1.1 && this.gfLance(J, 'defesaLado', { altura: bz, semente: tick + '|m' + i }, { peso: 1, espelho: lado > 0, entra: 0.06 })) J.mergulho = { t: 0, lado: lado > 0 ? 1 : -1, gf: true };
+          else { J.mergulho = { t: 0, lado: lado > 0 ? 1 : -1 }; this.tocarUmaVez(J, 'pulo'); }
+        }
       }
     }
   };
@@ -1087,7 +1098,7 @@
     if (J.mergulho) {
       var md = J.mergulho; md.t += dt;
       var k = clamp(md.t / 0.75, 0, 1), arco = Math.sin(k * Math.PI);
-      J.corpo.rotation.z = -md.lado * Math.min(1.25, k * 2.6) * (k < 0.85 ? 1 : (1 - k) / 0.15);
+      J.corpo.rotation.z = md.gf ? 0 : -md.lado * Math.min(1.25, k * 2.6) * (k < 0.85 ? 1 : (1 - k) / 0.15); // com o movimento do GF o corpo já deita sozinho
       J.corpo.position.x = md.lado * 1.1 * Math.min(1, k * 1.6); J.corpo.position.y = arco * 0.35;
       if (md.t > 1.25) { J.mergulho = null; J.corpo.rotation.z = 0; J.corpo.position.set(0, 0, 0); }
     }

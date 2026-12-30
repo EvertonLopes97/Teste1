@@ -64,7 +64,7 @@
       case 'passeAlto': c = escolher(lista, function (n) { return em('highpass')(n) && n.indexOf('/' + st + '/') > 0 && !/throw/.test(n); }, sm) || escolher(lista, function (n) { return em('highpass')(n) && !/throw/.test(n); }, sm); break;
       case 'lateral': c = escolher(lista, tem(/^highpass\/.*throw|^pass\/.*throw/), sm); break;
       case 'cabeceio': c = alt > 1.9 ? escolher(lista, tem(/header_jump|interfere\/.*header_jump/), sm) : escolher(lista, tem(/^pass\/.*header(?!_jump)|^shot\/.*header/), sm); break;
-      case 'chute': c = escolher(lista, function (n) { return em('shot')(n) && n.indexOf('/' + (st === 'dribble' ? 'sprint' : st) + '/') > 0 && !/bicycle|headerdive|header/.test(n); }, sm)
+      case 'chute': if (ang > 110) c = escolher(lista, tem(/^shot\/.*angled\/D135/), sm); if (c) break; c = escolher(lista, function (n) { return em('shot')(n) && n.indexOf('/' + (st === 'dribble' ? 'sprint' : st) + '/') > 0 && !/bicycle|headerdive|header/.test(n); }, sm)
                      || escolher(lista, function (n) { return em('shot')(n) && !/bicycle|headerdive|header/.test(n); }, sm); break;
       case 'bicicleta': c = 'shot/idle/180_bicycle'; break;
       case 'peixinho': c = 'shot/sprint/000_headerdive'; break;
@@ -73,6 +73,13 @@
       case 'matar': c = escolher(lista, function (n) { return em('trap')(n) && !/highballs/.test(n) && n.indexOf('/' + (st === 'dribble' ? 'walk' : st) + '/') > 0; }, sm) || escolher(lista, em('trap'), sm); break;
       case 'defesaSegura': c = escolher(lista, function (n) { return em('deflect')(n) && /holdball/.test(n) && (alt < 0.4 ? /ground/.test(n) : alt < 0.8 ? /knee/.test(n) : alt < 1.5 ? /trunk|midheight/.test(n) : /high/.test(n)); }, sm) || escolher(lista, tem(/^deflect\/.*holdball/), sm); break;
       case 'defesaEspalma': c = escolher(lista, function (n) { return em('deflect')(n) && /deflect/.test(n.split('/').pop()) && (alt < 0.5 ? /ground/.test(n) : alt < 1.6 ? /midheight|trunk|knee/.test(n) : /high/.test(n)); }, sm) || escolher(lista, tem(/^deflect\/.*deflect/), sm); break;
+      // mergulho pro lado (os de 90 graus do Gameplay Football caem pra direita do goleiro; pra esquerda sai espelhado)
+      case 'defesaLado': c = escolher(lista, function (n) { return em('deflect')(n) && /\/090_/.test(n) && /deflect_far|holdball_close/.test(n) && (alt < 0.5 ? /ground/.test(n) : alt < 1.5 ? /midheight|trunk/.test(n) : /high/.test(n)); }, sm)
+                       || escolher(lista, function (n) { return em('deflect')(n) && /\/090_/.test(n) && /deflect_far/.test(n); }, sm); break;
+      // 30/12: os que nunca apareciam: passe no sufoco (marcador colado), arrancada saindo parado e freada do pique
+      case 'passeApertado': c = escolher(lista, function (n) { return em('pass')(n) && /lastditch|nonbase\/.*kneeheight/.test(n) && (st === 'idle' ? /\/(idle|walk)\//.test(n) : n.indexOf('/' + st + '/') > 0 || /\/walk\//.test(n)); }, sm) || escolher(lista, tem(/^pass\/.*lastditch/), sm); break;
+      case 'arranque': c = escolher(lista, tem(/^movement\/(idle|walk)\/(angled\/)?(newangles\/)?[^/]*accel/), sm); break;
+      case 'freada': c = escolher(lista, tem(/^movement\/sprint\/(newangles\/)?[^/]*(decel|idlelevel1)|^movement\/idle\/000_idlelevel1/), sm); break;
       case 'corte': c = escolher(lista, function (n) { return em('interfere')(n) && (alt > 1.6 ? /header/.test(n) : !/header/.test(n)); }, sm); break;
       case 'carrinho': c = escolher(lista, function (n) { return em('sliding')(n) && n.indexOf('/' + st + '/') > 0; }, sm) || escolher(lista, em('sliding'), sm); break;
       case 'falta': c = escolher(lista, function (n) { return em('trip')(n) && /trip_t[23]/.test(n) && n.indexOf('/' + (st === 'idle' ? 'idle' : st === 'dribble' ? 'dribble' : 'sprint') + '/') > 0; }, sm) || escolher(lista, tem(/^trip\/trip_t[23]/), sm); break;

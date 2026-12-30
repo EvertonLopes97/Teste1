@@ -504,3 +504,16 @@ No servidor: `pm2 logs liga-hublab` mostra o que está acontecendo, `pm2 restart
 - Sete artes: próximo jogo, fim de jogo com quem fez os gols, escalação no campo, classificação, destaque da partida, nota oficial e capa (título livre, ex.: BASTIDORES).
 - Próximo jogo, último resultado, tabela e escalação vêm da liga, pra qualquer time. Os campos de adversário, data e placar continuam valendo por cima, se a pessoa digitar.
 - Destaque: sai com a foto que o dono subir (em preto e branco); sem foto, mostra o número da camisa gigante. O site não gera rosto de gente.
+
+## Leva de 30/12 (noite): rosto, boca, barba, uniforme, artes, marcação, táticas, energia e centros
+
+- Rosto: 60 ajustes finos (cabeça, testa, sobrancelha, olhos, nariz, boca, queixo, bochechas, orelhas) no painel, em "Ajustes finos do rosto". Vem do MakeHuman (CC0) dentro do `modelos/atleta.js`. Jogador sem ajuste ganha uns leves sorteados.
+- Boca: 20 formas (A, E, I, O, U, M, F, L, S, CH, R, N, AA, sorriso, risada, triste, bravo, surpresa, piscar cada olho), dentes e língua. Na coletiva a boca mexe letra a letra com a legenda e o boneco pisca.
+- Barba: mais 10 tipos (21 no total).
+- Uniforme: 7 golas, punho colorido ou listrado, 7 tecidos, 7 fontes de nome e número (com ou sem contorno), emblema escudo, sigla, sigla no círculo, bordado ou nenhum, no peito ou no meio.
+- Artes: minimalista na cor do time, com escudo grande no fundo, claro, e 4 letras de título.
+- Jogo (regras 4, só jogos novos): marcação individual nos 3 mais perigosos, antecipação, linha de defesa que sobe e desce junto, bloco compacto, pressão logo depois de perder a bola. Táticas novas: atacar pelos lados/pelo meio e marcar forte nos lados/no meio. Arriscar de fora agora arma o chute na entrada da área. Todo mundo decide olhando o mesmo instante (antes o visitante levava uma vantagem escondida).
+- Energia volta sozinha com o tempo (o servidor faz a cada 15 min), folga de um jogador ou do elenco (uma por rodada) e os centros do clube (treinamento, médico e base, nível 0 a 5, pago com dinheiro do jogo). Nada cobra dinheiro de verdade.
+- Jogo ao vivo: mudar a tática não remonta mais o 3D de quem assiste.
+- Goleiro: mergulho pro lado com o movimento do Gameplay Football; passe no sufoco, arrancada e freada usam os movimentos que nunca apareciam.
+- Pro servidor usar tudo isso (regras 4, energia que volta sozinha, folga, centros e o rosto salvo), rode ATUALIZAR e depois ENVIAR-LIGA-PRO-SERVIDOR.

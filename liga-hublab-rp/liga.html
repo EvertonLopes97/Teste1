@@ -278,6 +278,10 @@
   .escolha-visual.acessorios .opcao-img[aria-pressed="true"] { outline: 3px solid var(--foco); background: #1e3a8a; }
   .opcao-img .vaga { font-size: .8rem; font-weight: 700; color: #fde68a; min-height: 1em; }
   .grupo-visual h4 { margin: .8rem 0 .3rem; }
+  .ajustes-rosto { display: grid; gap: .35rem; padding: .2rem 0 .6rem; }
+  .ajustes-rosto .ajuste { display: grid; grid-template-columns: minmax(8rem, 1fr) minmax(8rem, 2fr) minmax(6.5rem, auto); align-items: center; gap: .6rem; min-height: 44px; }
+  .ajustes-rosto .ajuste input[type=range] { width: 100%; min-height: 32px; }
+  @media (max-width: 520px) { .ajustes-rosto .ajuste { grid-template-columns: 1fr auto; } .ajustes-rosto .ajuste input[type=range] { grid-column: 1 / -1; grid-row: 2; } }
   .paleta .bolinha[aria-checked="true"] { outline: 3px solid var(--foco); outline-offset: 2px; }
   /* nada encavalado: texto quebra, nada passa da tela, o aviso não cobre o fim da página */
   .confronto > div, .botoes > span, .ficha > div, .chip { min-width: 0; overflow-wrap: anywhere; }

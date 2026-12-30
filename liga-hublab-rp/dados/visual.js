@@ -29,7 +29,8 @@
     pele: ['1', '2', '3', '4', '5', '6', '7'],
     cabelo: ['careca', 'raspado', 'curto', 'degrade', 'social', 'franja', 'espetado', 'topete', 'undercut', 'black', 'cacheado', 'trancas', 'dreads', 'moicano', 'longo', 'rabo', 'coque'],
     corCabelo: Object.keys(COR_CABELO),
-    barba: ['nenhuma', 'rala', 'bigode', 'cavanhaque', 'cheia', 'curta', 'contorno', 'costeleta', 'cavanhaqueLongo', 'bigodao', 'ancora'],
+    barba: ['nenhuma', 'rala', 'bigode', 'cavanhaque', 'cheia', 'curta', 'contorno', 'costeleta', 'cavanhaqueLongo', 'bigodao', 'ancora',
+             'lenhador', 'vandyke', 'bigodeFino', 'ferradura', 'mosca', 'queixeira', 'porFazer', 'semBigode', 'imperial', 'fechada'],
     corBarba: ['cabelo', 'preto', 'castanho', 'ruivo', 'loiro', 'grisalho'],
     manga: ['curta', 'longa'],
     chuteira: Object.keys(COR_CHUTEIRA),
@@ -82,10 +83,113 @@
     sobrancelha: ['Média', 'Grossa', 'Fina', 'Arqueada'],
     marca: ['Nenhuma', 'Sardas', 'Pinta', 'Cicatriz', 'Olheiras']
   };
+  // 30/12: 60 ajustes finos do rosto do boneco 3D (cada um vira uma variação do próprio modelo, MakeHuman CC0)
+  // dois: 1 = vai de -1 a 1 (os dois lados); 0 = só de 0 a 1
+  var AJUSTES_ROSTO = [
+    { grupo: 'cabeca', nome: 'Cabeça', itens: [
+      { id: 'cabecaLargura', nome: 'Largura', menos: 'Estreita', mais: 'Larga', dois: 1 },
+      { id: 'cabecaAltura', nome: 'Altura', menos: 'Baixa', mais: 'Alta', dois: 1 },
+      { id: 'cabecaFundo', nome: 'Profundidade', menos: 'Rasa', mais: 'Funda', dois: 1 },
+      { id: 'cabecaRedonda', nome: 'Redonda', menos: '', mais: 'Bem redonda', dois: 0 },
+      { id: 'cabecaQuadrada', nome: 'Quadrada', menos: '', mais: 'Bem quadrada', dois: 0 },
+      { id: 'cabecaOval', nome: 'Oval', menos: '', mais: 'Bem oval', dois: 0 },
+      { id: 'cabecaTriangulo', nome: 'Triangular', menos: '', mais: 'Bem triangular', dois: 0 },
+      { id: 'cabecaGordura', nome: 'Gordinha', menos: 'Seca', mais: 'Cheia', dois: 1 },
+    ] },
+    { grupo: 'testa', nome: 'Testa', itens: [
+      { id: 'testaAltura', nome: 'Altura da testa', menos: 'Baixa', mais: 'Alta', dois: 1 },
+      { id: 'testaInclinada', nome: 'Inclinação', menos: 'Reta', mais: 'Pra trás', dois: 1 },
+      { id: 'temporas', nome: 'Têmporas', menos: 'Fundas', mais: 'Cheias', dois: 1 },
+    ] },
+    { grupo: 'sobrancelha', nome: 'Sobrancelha', itens: [
+      { id: 'sobrAltura', nome: 'Altura', menos: 'Baixa', mais: 'Alta', dois: 1 },
+      { id: 'sobrAngulo', nome: 'Ângulo', menos: 'Caída', mais: 'Levantada', dois: 1 },
+      { id: 'sobrSaliente', nome: 'Osso da sobrancelha', menos: 'Liso', mais: 'Saliente', dois: 1 },
+    ] },
+    { grupo: 'olhos', nome: 'Olhos', itens: [
+      { id: 'olhoTamanho', nome: 'Tamanho', menos: 'Pequenos', mais: 'Grandes', dois: 1 },
+      { id: 'olhoAbertura', nome: 'Abertura', menos: 'Fechados', mais: 'Abertos', dois: 1 },
+      { id: 'olhoDistancia', nome: 'Distância', menos: 'Juntos', mais: 'Separados', dois: 1 },
+      { id: 'olhoInclinacao', nome: 'Inclinação', menos: 'Caídos', mais: 'Puxados', dois: 1 },
+      { id: 'olhoCantoFora', nome: 'Canto de fora', menos: 'Baixo', mais: 'Alto', dois: 1 },
+      { id: 'olhoCantoDentro', nome: 'Canto de dentro', menos: 'Baixo', mais: 'Alto', dois: 1 },
+      { id: 'olheira', nome: 'Olheira', menos: 'Sem', mais: 'Funda', dois: 1 },
+      { id: 'epicanto', nome: 'Dobra no canto', menos: 'Sem', mais: 'Marcada', dois: 1 },
+      { id: 'olhoFundo', nome: 'Fundo do olho', menos: 'Pra fora', mais: 'Fundo', dois: 1 },
+      { id: 'palpebra', nome: 'Pálpebra', menos: 'Fina', mais: 'Pesada', dois: 1 },
+    ] },
+    { grupo: 'nariz', nome: 'Nariz', itens: [
+      { id: 'narizLargura', nome: 'Largura', menos: 'Fino', mais: 'Largo', dois: 1 },
+      { id: 'narizComprimento', nome: 'Comprimento', menos: 'Curto', mais: 'Comprido', dois: 1 },
+      { id: 'narizProjecao', nome: 'Projeção', menos: 'Achatado', mais: 'Pra frente', dois: 1 },
+      { id: 'narizPontaLarg', nome: 'Ponta', menos: 'Fina', mais: 'Grossa', dois: 1 },
+      { id: 'narizPontaAlt', nome: 'Altura da ponta', menos: 'Caída', mais: 'Arrebitada', dois: 1 },
+      { id: 'narizBase', nome: 'Base', menos: 'Estreita', mais: 'Larga', dois: 1 },
+      { id: 'narinas', nome: 'Narinas', menos: 'Fechadas', mais: 'Abertas', dois: 1 },
+      { id: 'narizAsa', nome: 'Asa do nariz', menos: 'Fina', mais: 'Aberta', dois: 1 },
+      { id: 'narizCorcova', nome: 'Corcova', menos: 'Sem', mais: 'Marcada', dois: 1 },
+      { id: 'narizCurva', nome: 'Curva', menos: 'Reto', mais: 'Curvo', dois: 1 },
+      { id: 'narizAltura', nome: 'Altura no rosto', menos: 'Baixo', mais: 'Alto', dois: 1 },
+      { id: 'narizGrego', nome: 'Ponte do nariz', menos: 'Funda', mais: 'Reta (grego)', dois: 1 },
+    ] },
+    { grupo: 'boca', nome: 'Boca', itens: [
+      { id: 'bocaLargura', nome: 'Largura', menos: 'Pequena', mais: 'Larga', dois: 1 },
+      { id: 'bocaAltura', nome: 'Altura no rosto', menos: 'Baixa', mais: 'Alta', dois: 1 },
+      { id: 'bocaProjecao', nome: 'Projeção', menos: 'Pra dentro', mais: 'Pra frente', dois: 1 },
+      { id: 'labioCimaVolume', nome: 'Lábio de cima', menos: 'Fino', mais: 'Carnudo', dois: 1 },
+      { id: 'labioBaixoVolume', nome: 'Lábio de baixo', menos: 'Fino', mais: 'Carnudo', dois: 1 },
+      { id: 'labioCimaAltura', nome: 'Altura do lábio de cima', menos: 'Baixo', mais: 'Alto', dois: 1 },
+      { id: 'labioBaixoAltura', nome: 'Altura do lábio de baixo', menos: 'Baixo', mais: 'Alto', dois: 1 },
+      { id: 'cantosBoca', nome: 'Cantos da boca', menos: 'Caídos', mais: 'Pra cima', dois: 1 },
+      { id: 'arcoCupido', nome: 'Arco do lábio', menos: 'Reto', mais: 'Marcado', dois: 1 },
+      { id: 'filtro', nome: 'Risquinho do bigode', menos: 'Liso', mais: 'Fundo', dois: 1 },
+      { id: 'covinhas', nome: 'Covinhas', menos: 'Sem', mais: 'Fundas', dois: 1 },
+      { id: 'bigodeChines', nome: 'Bigode chinês', menos: 'Liso', mais: 'Marcado', dois: 1 },
+    ] },
+    { grupo: 'queixo', nome: 'Queixo e maxilar', itens: [
+      { id: 'queixoLargura', nome: 'Largura do queixo', menos: 'Fino', mais: 'Largo', dois: 1 },
+      { id: 'queixoAltura', nome: 'Altura do queixo', menos: 'Curto', mais: 'Comprido', dois: 1 },
+      { id: 'queixoProjecao', nome: 'Queixo pra frente', menos: 'Pra trás', mais: 'Pra frente', dois: 1 },
+      { id: 'maxilar', nome: 'Maxilar', menos: 'Fino', mais: 'Marcado', dois: 1 },
+      { id: 'queixoFurado', nome: 'Furinho no queixo', menos: 'Sem', mais: 'Fundo', dois: 1 },
+      { id: 'prognatismo', nome: 'Mandíbula', menos: 'Recuada', mais: 'Avançada', dois: 1 },
+    ] },
+    { grupo: 'bochechas', nome: 'Bochechas', itens: [
+      { id: 'macas', nome: 'Maçãs do rosto', menos: 'Fundas', mais: 'Altas', dois: 1 },
+      { id: 'bochecha', nome: 'Bochecha', menos: 'Magra', mais: 'Cheia', dois: 1 },
+      { id: 'bochechaDentro', nome: 'Bochecha de dentro', menos: 'Funda', mais: 'Cheia', dois: 1 },
+    ] },
+    { grupo: 'orelhas', nome: 'Orelhas', itens: [
+      { id: 'orelhaTamanho', nome: 'Tamanho', menos: 'Pequenas', mais: 'Grandes', dois: 1 },
+      { id: 'orelhaAbano', nome: 'Abano', menos: 'Coladas', mais: 'De abano', dois: 1 },
+      { id: 'orelhaLobulo', nome: 'Lóbulo', menos: 'Pequeno', mais: 'Grande', dois: 1 },
+    ] },
+  ];
+  var AJUSTE_ROSTO = {}; AJUSTES_ROSTO.forEach(function (g) { g.itens.forEach(function (a) { AJUSTE_ROSTO[a.id] = a; }); });
+  // aceita objeto {narizLargura: 0.4} ou texto "narizLargura:0.4;bocaLargura:-0.2"; arredonda e corta no limite de cada ajuste
+  function limparRosto(v, base) {
+    var o = {}, k;
+    if (typeof v === 'string') { var t = {}; v.split(/[;,]/).forEach(function (par) { var kv = par.split(':'); if (kv.length === 2) t[kv[0].trim()] = kv[1]; }); v = t; }
+    for (k in base || {}) o[k] = base[k];
+    if (v && typeof v === 'object') for (k in v) {
+      var a = AJUSTE_ROSTO[k]; if (!a) continue; var n = parseFloat(v[k]); if (!isFinite(n)) continue;
+      n = Math.max(a.dois ? -1 : 0, Math.min(1, n)); n = Math.round(n * 100) / 100;
+      if (n) o[k] = n; else delete o[k];
+    }
+    return o;
+  }
+  // rosto sorteado: só uns poucos ajustes leves, pra cada jogador ficar diferente sem ficar esquisito
+  function sortearRosto(r) {
+    var o = {}, ids = Object.keys(AJUSTE_ROSTO), n = 8 + Math.floor(r() * 8);
+    for (var i = 0; i < n; i++) { var k = ids[Math.floor(r() * ids.length)], a = AJUSTE_ROSTO[k]; var x = (a.dois ? r() * 2 - 1 : r()) * 0.45; o[k] = Math.round(x * 100) / 100; }
+    return o;
+  }
   var NOMES_DETALHE = { queixo: 'Queixo', macas: 'Maçãs do rosto', boca: 'Boca', orelhas: 'Orelhas', sobrancelha: 'Sobrancelha', marca: 'Marca no rosto' };
   var NOMES_COR_BARBA = { cabelo: 'Combina com o cabelo', preto: 'Preta', castanho: 'Castanha', ruivo: 'Ruiva', loiro: 'Loira', grisalho: 'Grisalha' };
   var NOMES_BARBA = { nenhuma: 'Sem barba', rala: 'Rala', bigode: 'Bigode', cavanhaque: 'Cavanhaque', cheia: 'Cheia', curta: 'Curta (fechada)', contorno: 'Só no contorno',
-                     costeleta: 'Costeleta', cavanhaqueLongo: 'Cavanhaque comprido', bigodao: 'Bigodão', ancora: 'Bigode e queixo' };
+                     costeleta: 'Costeleta', cavanhaqueLongo: 'Cavanhaque comprido', bigodao: 'Bigodão', ancora: 'Bigode e queixo',
+                     lenhador: 'Lenhador (grande)', vandyke: 'Bigode e cavanhaque fino', bigodeFino: 'Bigode fininho', ferradura: 'Ferradura', mosca: 'Mosca (só embaixo da boca)',
+                     queixeira: 'Só na linha do queixo', porFazer: 'Por fazer (3 dias)', semBigode: 'Cheia sem bigode', imperial: 'Bigode e mosca comprida', fechada: 'Fechada e baixa' };
   var NOMES_COR_CABELO = { preto: 'Preto', castanho: 'Castanho', loiro: 'Loiro', ruivo: 'Ruivo', grisalho: 'Grisalho', platinado: 'Platinado',
     azul: 'Azul', verde: 'Verde', rosa: 'Rosa', vermelho: 'Vermelho' };
 
@@ -215,7 +319,8 @@
       formato: Math.floor(r() * 4), olhos: Math.floor(r() * 3), nariz: Math.floor(r() * 3), acessorios: [],
       // sorteados por último: quem já existia mantém o resto igual
       queixo: Math.floor(r() * 5), macas: Math.floor(r() * 3), boca: Math.floor(r() * 4), orelhas: r() < 0.7 ? 0 : 1 + Math.floor(r() * 3),
-      sobrancelha: Math.floor(r() * 4), marca: r() < 0.65 ? 0 : 1 + Math.floor(r() * 4), corBarba: 'cabelo'
+      sobrancelha: Math.floor(r() * 4), marca: r() < 0.65 ? 0 : 1 + Math.floor(r() * 4), corBarba: 'cabelo',
+      rosto: sortearRosto(r)
     };
   }
 
@@ -236,11 +341,13 @@
       var val = v[k];
       if (k === 'altura') { var a = parseInt(val, 10); r[k] = a >= 150 && a <= 210 ? a : base[k]; return; }
       if (k === 'formato' || k === 'olhos' || k === 'nariz' || DETALHES_ROSTO[k]) { var n = parseInt(val, 10), max = k === 'formato' ? FORMATOS_ROSTO.length - 1 : DETALHES_ROSTO[k] ? DETALHES_ROSTO[k].length - 1 : 3; r[k] = n >= 0 && n <= max ? n : base[k]; return; }
+      if (k === 'rosto') { r[k] = val === undefined || val === null ? base[k] : limparRosto(val); return; }
       if (k === 'acessorios') { r[k] = val === undefined || val === null ? null : limparAcessorios(val); return; }
       if (k === 'luva' && pos === 'GOL') { r[k] = 'sim'; return; }
       val = val === undefined || val === null ? '' : String(val).toLowerCase().trim();
       if (val === 'sem') val = k === 'barba' ? 'nenhuma' : 'nao';
-      r[k] = OPCOES[k] && OPCOES[k].indexOf(val) >= 0 ? val : base[k];
+      var achou = OPCOES[k] ? OPCOES[k].filter(function (o) { return o.toLowerCase() === val; })[0] : undefined; // aceita maiúscula/minúscula (cavanhaqueLongo)
+      r[k] = achou !== undefined ? achou : base[k];
     });
     if (!r.acessorios) r.acessorios = acessoriosDosCampos(r);
     return camposDosAcessorios(r);
@@ -515,6 +622,6 @@
            descrever: descrever, desenharRosto: desenharRosto, rngDe: rngDe, LOJA: LOJA, MOLDURAS: MOLDURAS,
            ACESSORIOS: ACESSORIOS, ACESSORIO: ACESSORIO, VAGAS: VAGAS, limparAcessorios: limparAcessorios, acessoriosVisiveis: acessoriosVisiveis, vagaDe: vagaDe,
            miniaturaAcessorio: miniaturaAcessorio, NOMES_CABELO: NOMES_CABELO, FORMATOS_ROSTO: FORMATOS_ROSTO, NOMES_OLHOS: NOMES_OLHOS, NOMES_NARIZ: NOMES_NARIZ,
-           NOMES_BARBA: NOMES_BARBA, NOMES_COR_CABELO: NOMES_COR_CABELO, DETALHES_ROSTO: DETALHES_ROSTO, NOMES_DETALHE: NOMES_DETALHE, NOMES_COR_BARBA: NOMES_COR_BARBA,
+           NOMES_BARBA: NOMES_BARBA, NOMES_COR_CABELO: NOMES_COR_CABELO, DETALHES_ROSTO: DETALHES_ROSTO, NOMES_DETALHE: NOMES_DETALHE, AJUSTES_ROSTO: AJUSTES_ROSTO, AJUSTE_ROSTO: AJUSTE_ROSTO, limparRosto: limparRosto, NOMES_COR_BARBA: NOMES_COR_BARBA,
            NOMES_EST_CHUT: NOMES_EST_CHUT, NOMES_EST_MEIAO: NOMES_EST_MEIAO, COR_CHUTEIRA: COR_CHUTEIRA, NOMES_COR_CHUTEIRA: NOMES_COR_CHUTEIRA };
 });

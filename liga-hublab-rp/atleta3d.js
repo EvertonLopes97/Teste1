@@ -197,7 +197,17 @@
   var MORFO_FORMATO = ['', 'rostoRedondo', 'rostoFino', 'rostoLargo', 'rostoComprido', 'rostoQuadrado'];
   var MORFO_OLHOS = ['', 'olhosPuxados', 'olhosSerios', 'olhosGrandes'];
   var MORFO_NARIZ = ['narizFino', '', 'narizLargo', 'narizPontudo'];
-  var TIPO_BARBA = { nenhuma: 0, rala: 1, bigode: 2, cavanhaque: 3, cheia: 4, curta: 5, contorno: 6, costeleta: 7, cavanhaqueLongo: 8, bigodao: 9, ancora: 10 };
+  // 30/12: golas, punhos e tecidos da camisa (o painel do clube escolhe)
+  var GOLA_FRENTE = { v: 1.43, retro: 1.45, henley: 1.47, redonda: 1.49, friso: 1.49, polo: 1.5, alta: 1.52 };
+  var GOLA_TIPO = { redonda: 0, v: 0, polo: 2, alta: 3, henley: 4, retro: 5, friso: 6 };
+  var PUNHO = { liso: 0, colorido: 1, listrado: 2 };
+  var TECIDO = { liso: 0, dryfit: 1, favo: 2, listrinha: 3, diagonal: 4, algodao: 5, quadriculado: 6 };
+  var FONTES_NUMERO = { bloco: '900 {p}px "Arial Black", Impact, system-ui, sans-serif', condensada: '{q}px LigaCondensada, Anton, Impact, "Arial Narrow", sans-serif',
+    classica: 'bold {p}px Georgia, "Times New Roman", serif', arredondada: 'bold {p}px "Trebuchet MS", Verdana, sans-serif', moderna: '800 {p}px system-ui, "Segoe UI", Roboto, sans-serif',
+    retro: 'italic 900 {p}px "Arial Black", Impact, sans-serif', maquina: 'bold {p}px "Courier New", Courier, monospace' };
+  function fonteNum(u, px) { var f = FONTES_NUMERO[u && u.fonteNumero] || FONTES_NUMERO.bloco; return f.replace('{p}', Math.round(px)).replace('{q}', Math.round(px * 1.12)); }
+  var TIPO_BARBA = { nenhuma: 0, rala: 1, bigode: 2, cavanhaque: 3, cheia: 4, curta: 5, contorno: 6, costeleta: 7, cavanhaqueLongo: 8, bigodao: 9, ancora: 10,
+    lenhador: 11, vandyke: 12, bigodeFino: 13, ferradura: 14, mosca: 15, queixeira: 16, porFazer: 17, semBigode: 18, imperial: 19, fechada: 20 };
   // força das variações do modelo (formato, olhos, nariz): em 1 ficavam parecidas demais
   var FORCA_MORFO = (raiz.LIGA_FORCA_MORFO) || [1.7, 1.4, 1.6];
 
@@ -245,6 +255,19 @@
       '  float costeleta = cheia * smoothstep(0.054, 0.066, ax) * smoothstep(' + f(b + 0.004) + ', ' + f(b + 0.02) + ', y);',
       '  float cavLongo = max(bigode, faixaB(' + f(q - 0.05) + ', ' + f(b - 0.006) + ', y, 0.003) * (1.0 - smoothstep(0.017, 0.024, ax))) * (1.0 - labios);',
       '  float bigodao = faixaB(' + f(b + 0.012) + ', ' + f(b + 0.033) + ', y, 0.003) * (1.0 - smoothstep(0.03, 0.039, ax)) * smoothstep(' + f(nz - 0.05) + ', ' + f(nz - 0.035) + ', z) * (1.0 - labios);',
+      // 30/12: mais 10 barbas: lenhador, van dyke, bigode fino, ferradura, mosca, queixeira, por fazer, sem bigode, imperial e fechada baixa
+      '  if (uBarba > 10.5) {',
+      '    float mosca = faixaB(' + f(b - 0.02) + ', ' + f(b - 0.008) + ', y, 0.002) * (1.0 - smoothstep(0.006, 0.01, ax));',
+      '    float bFino = faixaB(' + f(b + 0.019) + ', ' + f(b + 0.025) + ', y, 0.0015) * (1.0 - smoothstep(0.024, 0.03, ax)) * smoothstep(' + f(nz - 0.05) + ', ' + f(nz - 0.035) + ', z);',
+      '    float barras = faixaB(' + f(q - 0.012) + ', ' + f(b + 0.022) + ', y, 0.003) * faixaB(0.023, 0.032, ax, 0.0025);',
+      '    float lenha = faixaB(' + f(q - 0.05) + ', topo, y, 0.008) * smoothstep(-0.004, 0.02, z + 0.012 * subida) * (1.0 - labios) * (1.0 - smoothstep(0.07, 0.085, ax));',
+      '    float queixeira = cheia * (1.0 - faixaB(' + f(q + 0.004) + ', topo + 0.01, y, 0.004) * (1.0 - smoothstep(0.058, 0.066, ax)));',
+      '    float vandyke = max(max(bigode * (1.0 - smoothstep(0.022, 0.028, ax)), faixaB(' + f(q - 0.028) + ', ' + f(b - 0.01) + ', y, 0.003) * (1.0 - smoothstep(0.012, 0.018, ax))), mosca) * (1.0 - labios);',
+      '    float semBig = cheia * (1.0 - faixaB(' + f(b + 0.006) + ', ' + f(b + 0.04) + ', y, 0.003) * (1.0 - smoothstep(0.034, 0.042, ax)));',
+      '    float fechada = cheia * (1.0 - smoothstep(' + f(b + 0.012) + ', ' + f(b + 0.03) + ', y) * smoothstep(0.03, 0.05, ax));',
+      '    return uBarba < 11.5 ? lenha : uBarba < 12.5 ? vandyke : uBarba < 13.5 ? bFino : uBarba < 14.5 ? max(bigode, barras) * (1.0 - labios) : uBarba < 15.5 ? mosca :',
+      '      uBarba < 16.5 ? queixeira : uBarba < 17.5 ? cheia * 0.9 : uBarba < 18.5 ? semBig : uBarba < 19.5 ? max(bigode, mosca * 1.0 + faixaB(' + f(q - 0.004) + ', ' + f(b - 0.008) + ', y, 0.002) * (1.0 - smoothstep(0.005, 0.009, ax))) * (1.0 - labios) : fechada;',
+      '  }',
       '  if (uBarba > 4.5) return uBarba < 5.5 ? cheia * 0.85 : uBarba < 6.5 ? contorno : uBarba < 7.5 ? costeleta : uBarba < 8.5 ? cavLongo : uBarba < 9.5 ? bigodao : max(bigode, queixo) * (1.0 - labios);',
       '  return uBarba < 1.5 ? cheia * 0.55 : uBarba < 2.5 ? bigode : uBarba < 3.5 ? max(max(bigode, queixo), canto) * (1.0 - labios) : cheia;',
       '}',
@@ -254,10 +277,11 @@
       // borda falhada (fio a fio) e miolo fechado: não parece adesivo
       // onde é mais cheia fecha tudo; na beirada vai falhando fio a fio (sem linha dura de adesivo)
       '  float cob = smoothstep(pl * 0.75, pl * 0.75 + 0.3, m);',
+      '  if (uBarba > 16.5 && uBarba < 17.5) return m * step(0.45, pl) * (0.55 + 0.35 * pl);',
       '  return uBarba < 1.5 ? m * (0.35 + 0.65 * pl) : clamp(mix(cob, 1.0, smoothstep(0.75, 0.95, m)) * (0.82 + 0.18 * pl), 0.0, 1.0);',
       '}',
       // espessura da barba (metros): cheia tem volume de verdade
-      'float espBarba() { return uBarba < 1.5 ? 0.0006 : uBarba < 3.5 ? 0.0022 : uBarba < 4.5 ? 0.0036 : uBarba < 5.5 ? 0.0012 : 0.0022; }',
+      'float espBarba() { return uBarba > 10.5 ? (uBarba < 11.5 ? 0.0055 : uBarba < 12.5 ? 0.0022 : uBarba < 13.5 ? 0.0008 : uBarba < 16.5 ? 0.0018 : uBarba < 17.5 ? 0.0006 : uBarba < 18.5 ? 0.0034 : uBarba < 19.5 ? 0.002 : 0.003) : uBarba < 1.5 ? 0.0006 : uBarba < 3.5 ? 0.0022 : uBarba < 4.5 ? 0.0036 : uBarba < 5.5 ? 0.0012 : 0.0022; }',
       // cabelo raspado (raspado, degradê, moicano): sombra dos fios no couro cabeludo
       'float raspaDe(vec3 p) {',
       '  if (uRaspa < 0.01) return 0.0;',
@@ -434,7 +458,7 @@
       uCam: { value: cfg.camisa }, uC2: { value: cfg.c2 }, uManga: { value: cfg.manga }, uCalcao: { value: cfg.calcao },
       uMeiao: { value: cfg.meiao }, uChut: { value: cfg.chuteira }, uLuvaCor: { value: cfg.luvaCor },
       uLuva: { value: cfg.luva ? 1 : 0 }, uFimManga: { value: cfg.mangaLonga ? 0.69 : 0.405 }, uTopoMeiao: { value: cfg.meiaoBaixo ? 0.24 : 0.47 },
-      uGolaFrente: { value: cfg.golaV ? 1.43 : 1.49 }, uArte: { value: cfg.arte || null }, uTemArte: { value: cfg.arte ? 1 : 0 },
+      uGolaFrente: { value: cfg.golaFrente || (cfg.golaV ? 1.43 : 1.49) }, uAcab: { value: new T.Vector4(cfg.golaTipo || 0, cfg.punho || 0, cfg.tecido || 0, 0) }, uArte: { value: cfg.arte || null }, uTemArte: { value: cfg.arte ? 1 : 0 },
       uFoto: { value: null }, uTemFoto: { value: 0 }, uFotoO: { value: new T.Vector2(0.5, 0.42) },
       uFotoAx: { value: new T.Vector2(-4.4, 0) }, uFotoAy: { value: new T.Vector2(0, -3.3) },
       uBarba: { value: cfg.barba || 0 }, uCorBarba: { value: cfg.corBarba || new T.Color('#1a120c') }, uRaspa: { value: cfg.raspa || 0 },
@@ -448,6 +472,7 @@
     m.onBeforeCompile = function (sh) {
       for (var k in U) sh.uniforms[k] = U[k];
       var decl = 'uniform vec3 uCam; uniform vec3 uC2; uniform vec3 uManga; uniform vec3 uCalcao; uniform vec3 uMeiao; uniform vec3 uChut; uniform vec3 uLuvaCor;\n' +
+                 'uniform vec4 uAcab;\n' +
                  'uniform float uLuva; uniform float uFimManga; uniform float uTopoMeiao; uniform float uGolaFrente; uniform float uBarba; uniform vec3 uCorBarba; uniform float uRaspa;\n' +
                  'uniform float uEstChut; uniform vec3 uChut2; uniform float uCano; uniform float uEstMeiao; uniform vec3 uMeiao2; uniform vec4 uRosto; uniform float uMarca;\n';
       sh.vertexShader = decl + 'varying vec3 vBind; varying vec3 vNBind;\n' + barbaGlsl() + '\n' + rostoGlsl() + '\n' + VOLUME_GLSL + '\n' +
@@ -482,6 +507,33 @@
         '  return k;\n' +
         '}\n' +
         'vec3 camisaCor(vec3 p) { vec3 c = uCam; ' + padrao + ' return c; }\n' +
+        // 30/12: acabamento da camisa: friso da gola (polo, alta, henley, retrô), punho colorido e textura do tecido
+        'vec3 acabamento(vec3 p, float zona, vec3 c) {\n' +
+        '  float ax = abs(p.x), g = uAcab.x, pu = uAcab.y, te = uAcab.z;\n' +
+        '  if (zona < 1.5 && g > 1.5) {\n' +
+        '    float topo = mix(uGolaFrente, 1.535, smoothstep(0.035, 0.11, ax)) + (p.z < -0.01 ? 0.03 : 0.0);\n' +
+        '    float w = g < 2.5 ? 0.02 : g < 3.5 ? 0.014 : g < 4.5 ? 0.009 : g < 5.5 ? 0.024 : 0.01;\n' +
+        '    float fr = faixaB(topo - w, topo + 0.01, p.y, 0.0015);\n' +
+        '    if (g > 3.5 && g < 4.5) fr = max(fr, (1.0 - smoothstep(0.004, 0.007, ax)) * faixaB(topo - 0.07, topo, p.y, 0.002) * step(0.0, p.z));\n' + // carcela do henley
+        '    c = mix(c, uC2, fr);\n' +
+        '  }\n' +
+        '  if (pu > 0.5) {\n' +
+        '    float pf = faixaB(uFimManga - 0.028, uFimManga + 0.01, ax, 0.002) * step(0.215, ax) * step(1.28, p.y);\n' +
+        '    if (pu > 1.5) pf *= step(0.5, fract((uFimManga - ax) * 110.0));\n' +
+        '    c = mix(c, uC2, pf);\n' +
+        '  }\n' +
+        '  if (te > 0.5) {\n' +
+        '    float k = 0.0;\n' +
+        '    if (te < 1.5) { vec2 q = fract(p.xy * vec2(380.0, 380.0)) - 0.5; k = smoothstep(0.18, 0.1, length(q)) - 0.3; }\n' + // dry-fit (furinhos)
+        '    else if (te < 2.5) { vec2 q = vec2(p.x * 260.0, p.y * 300.0); q.x += step(1.0, mod(q.y, 2.0)) * 0.5; vec2 f = abs(fract(q) - 0.5); k = smoothstep(0.42, 0.48, max(f.x, f.y)) - 0.3; }\n' + // favo
+        '    else if (te < 3.5) k = step(0.5, fract(p.x * 120.0)) - 0.5;\n' + // listrinha fina
+        '    else if (te < 4.5) k = step(0.5, fract((p.x + p.y) * 150.0)) - 0.5;\n' + // diagonal
+        '    else if (te < 5.5) k = (fract(sin(dot(floor(p.xy * 700.0), vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 1.2;\n' + // algodão retrô
+        '    else k = step(0.5, fract(p.x * 90.0)) * step(0.5, fract(p.y * 90.0)) - 0.25;\n' + // quadriculado
+        '    c *= 1.0 + 0.07 * k;\n' +
+        '  }\n' +
+        '  return c;\n' +
+        '}\n' +
         'vec4 arteCamisa(vec3 p) {\n' +
         '  if (uTemArte < 0.5 || abs(p.x) > 0.17 || p.y < 1.03 || p.y > 1.47) return vec4(0.0);\n' +
         '  vec2 uv = p.z < 0.0 ? vec2((0.5 - p.x / 0.34) * 0.5, (p.y - 1.03) / 0.44) : vec2(0.5 + (0.5 + p.x / 0.34) * 0.5, (p.y - 1.03) / 0.44);\n' +
@@ -498,6 +550,7 @@
             '\tgZona = zonaDe(vBind, gPano);\n' +
             '\tvec3 cPano = gZona < 1.5 ? camisaCor(vBind) : gZona < 2.5 ? uManga : gZona < 3.5 ? uCalcao : gZona < 4.5 ? meiaoCor(vBind) : gZona < 5.5 ? chutCor(vBind, vNBind) : uLuvaCor;\n' +
             '\tif (gZona > 0.5 && gZona < 3.5) { vec4 ui = uniformeImg(vBind, gZona); cPano = mix(cPano, ui.rgb, ui.a); }\n' +
+            '\tif (gZona > 0.5 && gZona < 2.5) cPano = acabamento(vBind, gZona, cPano);\n' +
             '\tif (gZona > 0.5 && gZona < 1.5) { vec4 a = arteCamisa(vBind); cPano = mix(cPano, a.rgb, a.a); }\n')
           .replace('#include <map_fragment>',
             '#include <map_fragment>\n' +
@@ -532,8 +585,10 @@
     var u = Tm.uniforme || {};
     var corNum = hexOk(u.numero, cores.num);
     x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round';
+    var semContorno = u.contornoNumero === 'nao';
     function texto(t, cx, cy, px, contorno) {
-      x.font = '900 ' + px + 'px "Arial Black", Impact, system-ui, sans-serif';
+      x.font = fonteNum(u, px);
+      if (semContorno) contorno = null;
       if (contorno) { x.lineWidth = Math.max(3, px * 0.09); x.strokeStyle = contorno; x.strokeText(t, cx, cy); }
       x.fillStyle = corNum; x.fillText(t, cx, cy);
     }
@@ -544,11 +599,17 @@
     texto(num, 128, 150, num.length > 1 ? 132 : 150, contorno);
     // frente: escudo no peito esquerdo (lado direito de quem olha), número pequeno do outro lado, patrocínio no meio
     var E = raiz.LigaEscudo;
-    if (!cores.semPeito && E && E.desenharDoTime && Tm.sigla) { // com o uniforme subido, o escudo e o patrocínio já vêm na imagem
+    var emb = u.emblema || 'escudo', noCentro = u.posEmblema === 'centro', ex = noCentro ? 256 + 128 - 34 : 256 + 160, ey = noCentro ? 14 : 18, et = noCentro ? 68 : 62;
+    if (!cores.semPeito && emb === 'escudo' && E && E.desenharDoTime && Tm.sigla) { // com o uniforme subido, o escudo e o patrocínio já vêm na imagem
       var ce = document.createElement('canvas'); ce.width = ce.height = 128;
-      try { E.desenharDoTime(ce.getContext('2d'), 128, Tm.sigla); x.drawImage(ce, 256 + 160, 18, 62, 62); } catch (e) { /* sem escudo */ }
+      try { E.desenharDoTime(ce.getContext('2d'), 128, Tm.sigla); x.drawImage(ce, ex, ey, et, et); } catch (e) { /* sem escudo */ }
+    } else if (!cores.semPeito && (emb === 'sigla' || emb === 'circulo' || emb === 'bordado') && Tm.sigla) { // emblema só com a sigla, na fonte escolhida
+      x.save(); var cxE = ex + et / 2, cyE = ey + et / 2;
+      if (emb !== 'sigla') { x.beginPath(); x.arc(cxE, cyE, et * 0.46, 0, Math.PI * 2); x.lineWidth = emb === 'bordado' ? 5 : 3; x.strokeStyle = corNum; x.stroke(); }
+      x.font = (FONTES_NUMERO[u.fonteEmblema] || FONTES_NUMERO.bloco).replace('{p}', Math.round(et * (emb === 'sigla' ? 0.42 : 0.34))).replace('{q}', Math.round(et * (emb === 'sigla' ? 0.5 : 0.4)));
+      x.fillStyle = corNum; x.fillText(String(Tm.sigla).slice(0, 4), cxE, cyE + 1); x.restore();
     }
-    texto(num, 256 + 92, 50, 40, contorno);
+    texto(num, noCentro ? 256 + 60 : 256 + 92, 50, 40, contorno);
     var patro = goleiro ? (u.patrocinio || '') : (u.patrocinio || '');
     var pimg = !cores.semPeito && E && E.imagemDoTime && Tm.sigla ? E.imagemDoTime(Tm.sigla, 'patrocinio') : null;
     if (pimg) { // arte do patrocínio que o dono subiu, no meio do peito
@@ -680,6 +741,7 @@
       raspa: barbaPintada ? (RASPA[v.cabelo] || 0) : 0, camisa: C(c1), c2: C(c2), manga: C(manga), calcao: C(calcao), meiao: uniImg && uniImg.meiao ? uniImg.meiao[0] : C(meiao),
       chuteira: uniImg && uniImg.chuteira ? uniImg.chuteira[0] : C(op.chuteira || (chutTime ? c1 : cor.chuteira)), luvaCor: C(goleiro ? hexOk(u.luva, '#f1f5f9') : '#f1f5f9'), luva: goleiro || v.luva === 'sim',
       mangaLonga: goleiro || op.mangaLonga || (u.mangaTipo ? u.mangaTipo === 'longa' : v.manga === 'longa'), meiaoBaixo: v.meiao === 'baixo', golaV: u.gola === 'v', padrao: padraoGlsl, arte: arte,
+      golaFrente: GOLA_FRENTE[u.gola] || 0, golaTipo: GOLA_TIPO[u.gola] || 0, punho: PUNHO[u.punho] || 0, tecido: TECIDO[u.tecido] || 0,
       estChut: EST_CHUT[v.estiloChuteira] || 0, chuteira2: uniImg && uniImg.chuteira ? uniImg.chuteira[1] : C(op.chuteira2 || (chutTime ? c2 : cor.chuteira2) || '#f2f2f2'), cano: v.cano === 'alto',
       estMeiao: EST_MEIAO[v.estiloMeiao] || 0, meiao2: uniImg && uniImg.meiao ? uniImg.meiao[1] : C(op.meiao2 || (hc ? '#000000' : c2)),
       uni: uniImg && uniImg.tex ? uniImg : null });
@@ -700,6 +762,16 @@
       if (!o.isMesh || !o.morphTargetDictionary || !o.morphTargetInfluences) return;
       for (var i = 0; i < o.morphTargetInfluences.length; i++) o.morphTargetInfluences[i] = 0;
       morfos.forEach(function (n, i) { var k = n ? o.morphTargetDictionary[n] : undefined; if (k !== undefined) o.morphTargetInfluences[k] = FORCA_MORFO[i]; });
+      // os 60 ajustes finos (de -1 a 1) que a pessoa escolheu no painel
+      var ro = v.rosto || {};
+      for (var nm in ro) { var ki = o.morphTargetDictionary['r_' + nm]; if (ki !== undefined) o.morphTargetInfluences[ki] = +ro[nm] || 0; }
+    });
+    // dentes e língua (só aparecem quando a boca abre)
+    ['Dentes', 'Lingua'].forEach(function (nome) {
+      var d = malhas[nome]; if (!d) return;
+      var mt = d.material; d.material = new T.MeshStandardMaterial({ map: mt.map, color: nome === 'Dentes' ? 0xf2efe6 : 0xc7686a, roughness: nome === 'Dentes' ? 0.35 : 0.55,
+        alphaTest: mt.alphaTest || 0, side: T.FrontSide });
+      d.castShadow = false; d.frustumCulled = false; d.userData.compartilhada = true;
     });
     (realista ? MALHAS_CABELO.concat(['Barba']) : ['Raspado', 'Social', 'Longo', 'Barba']).forEach(function (nome) {
       var h = malhas[nome]; if (!h) return;
@@ -784,6 +856,14 @@
               vel: 0, velAnt: 0, inclina: 0, chute: 0, especial: null, mergulho: null, esperaPulo: 0, queda: null };
     var self = this;
     J.definirFoto = function (img) { self.fotoNoRosto(J, img); };
+    // boca e expressão: pesos das formas de fala (v_A, v_O, v_M...) e de expressão (e_sorriso, e_piscaE...), de 0 a 1
+    var comMorfo = []; modeloG.traverse(function (o) { if (o.isMesh && o.morphTargetDictionary && o.morphTargetInfluences) comMorfo.push(o); });
+    J.expressao = function (pesos) {
+      comMorfo.forEach(function (o) {
+        var d = o.morphTargetDictionary, f = o.morphTargetInfluences;
+        for (var n in d) if (n.charAt(1) === '_' && (n.charAt(0) === 'v' || n.charAt(0) === 'e')) f[d[n]] = (pesos && pesos[n]) || 0;
+      });
+    };
     return J;
   };
 

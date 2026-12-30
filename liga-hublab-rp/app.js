@@ -519,7 +519,7 @@
     app.trava = op.trava || null; aplicarTrava();
     $('tv-intervalo').hidden = true;
     $('lances').innerHTML = '';
-    montarVisual();
+    montarVisual(op.manter3d);
     atualizarEscudosTV();
     puxarEventosLocais();
     processarEventos(app.fB[0], true);
@@ -533,13 +533,14 @@
     while (app.vistos < ev.length) app.fila.push(ev[app.vistos++]);
   }
 
-  function montarVisual() {
+  function montarVisual(manter3d) {
     var info = app.info;
     $('nome-casa').textContent = info.times[0].nome; $('nome-fora').textContent = info.times[1].nome;
     $('marca-casa').style.background = info.times[0].cores.primaria; $('marca-fora').style.background = info.times[1].cores.primaria;
     $('legenda-formas').textContent = info.times[0].nome + ' aparece como círculos e ' + info.times[1].nome + ' como quadrados.';
     prepararArtes(info, function () { if (app.v3d) app.v3d.atualizarArtes(); });
-    if (app.v3d) { app.v3d.montar(info); app.v3d.redimensionar(); }
+    if (app.v3d && manter3d && app.v3d.info) { app.v3d.info.times = info.times; app.v3d.atualizarArtes(); } // mesmo jogo: só troca a escalação
+    else if (app.v3d) { app.v3d.montar(info); app.v3d.redimensionar(); }
     if (app.v2d) app.v2d.redimensionar();
   }
 
@@ -762,8 +763,13 @@
     var trava = (j.estado === 'antes' || j.estado === 'aovivo') && j.inicio ? { ini: Date.parse(j.inicio), intervaloSeg: cfg.intervaloTempoSeg | 0, t1: -1, quando: quando } : null;
     if (!primeira && trava && app.fimAnunciado) return; // já acabou aqui: não refaz
     var op = j.op;
+    // só mudou comando de treinador (tática, troca, formação): refaz a simulação mas não remonta o estádio e os bonecos
+    // (remontar o 3D inteiro em todo mundo que assiste era o que travava a tela quando alguém mexia na tática)
+    var semCmd = {}; Object.keys(op).forEach(function (k) { if (k !== 'comandos') semCmd[k] = op[k]; });
+    var assinBase = assinaturaJogo([semCmd, j.estado === 'encerrado' ? 1 : 0]), so3d = !primeira && o.assinBase === assinBase && !!app.v3d;
+    o.assinBase = assinBase;
     novoJogo({ times: { casa: op.casa, fora: op.fora }, semente: op.semente, n: String(op.jogadoresPorTime), duracao: String(op.duracaoSeg), regras: op.regras | 0,
-               comandos: op.comandos || [], intervalo: String(cfg.intervaloTempoSeg | 0), trava: trava });
+               comandos: op.comandos || [], intervalo: String(cfg.intervaloTempoSeg | 0), trava: trava, manter3d: so3d });
     app.ligaJogo = null; app.carreira = null;
     if (!primeira && trava && comecouAntes) { app.comecou = true; app.rodando = rodavaAntes; atualizarBotaoPlay(); } // refaz sem apito de novo
     var nome = j.oficial === false ? 'Amistoso marcado' : 'Jogo da liga' + (j.rodada ? ', rodada ' + j.rodada : '');
