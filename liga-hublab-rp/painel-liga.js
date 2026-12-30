@@ -2738,6 +2738,11 @@
           botao('Recusar', function () { acao(G.responderPedidoTime(liga, x.id, false), 'Pedido recusado.'); }))));
     });
     bp.appendChild(h('p', { class: 'ajuda' }, 'Ao aprovar, o time passa pra pessoa com o nome e o @ que ela mandou. Ela pode mudar o resto depois, em Clube.'));
+    var semPed = liga.contasSemPedido || [];
+    if (semPed.length) {
+      bp.appendChild(h('p', {}, h('strong', {}, 'Entraram e ainda não mandaram pedido: '), semPed.map(function (x) { return x.pessoa + (x.desde ? ' (desde ' + x.desde.split('-').reverse().join('/') + ')' : ''); }).join(', ') + '.'));
+      bp.appendChild(h('p', { class: 'ajuda' }, 'Essas pessoas fizeram a conta, mas não escolheram time nem criaram jogador. Pra pedir um time, elas abrem o Painel do time, preenchem o cartão "Pedir um time" e mandam; aí o pedido aparece aqui pra você aprovar. Se mandaram enquanto o servidor estava fora do ar, o pedido não chegou e precisa ser mandado de novo.'));
+    }
     m.appendChild(bp);
     // jogador pra seguidor
     var nome = entrada('text', '', { maxlength: 30 }), insta = entrada('text', '', { maxlength: 31, placeholder: '@doseguidor' });

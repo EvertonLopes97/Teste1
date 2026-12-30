@@ -2086,6 +2086,15 @@
     }
   };
   window.LigaAbas = Abas;
+  // só pra conferir lances (?depurar=1): adianta o jogo até um tick sem desenhar no caminho
+  if (/[?&]depurar=1\b/.test(location.search)) {
+    window.__app = app;
+    window.__pular = function (tick) {
+      if (!app.partida) return -1;
+      while (tickAtual() < tick && !app.partida.estado().fim) { app.fA = app.fB; app.fB = app.partida.passo(); }
+      app.vistos = app.partida.eventos.length; app.fila = []; app.fA = app.fB; return tickAtual();
+    };
+  }
   function iniciar() {
     if (params.get('tv') === '1') document.body.classList.add('modo-tv'); // só o jogo, sem botões (link pra quem quer só assistir)
     Abas.iniciar();

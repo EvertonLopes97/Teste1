@@ -382,7 +382,11 @@ function LigaServidor(op) {
   }
   // o que cada pessoa vê da liga: pedidos de time só os dela (quem organiza vê todos)
   function ligaPara(quem) {
-    if (quem && quem.admin) return liga;
+    if (quem && quem.admin) { // quem organiza vê também quem entrou e ainda não pediu nada (só o nome e o dia)
+      let semNada = [];
+      try { semNada = contas.todas().filter(c => !c.admin && contaVazia(c.pessoa)).map(c => ({ pessoa: c.pessoa, desde: String(c.criada || '').slice(0, 10) })); } catch (e) { semNada = []; }
+      return Object.assign({}, liga, { contasSemPedido: semNada });
+    }
     return Object.assign({}, liga, { pedidosTime: (liga.pedidosTime || []).filter(x => quem && x.dono === quem.pessoa) });
   }
 

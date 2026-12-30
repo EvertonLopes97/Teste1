@@ -85,15 +85,20 @@ pm2 startOrReload servidor/liga.pm2.config.js --update-env || erro "O pm2 não c
 pm2 save >/dev/null 2>&1 || aviso "O pm2 não salvou a lista. Rode 'pm2 save' depois."
 ok "Liga ligada no pm2 com o nome liga-hublab."
 
+# a liga nova primeiro baixa tudo do Supabase (liga, contas, histórico e áudios) e só depois abre a porta:
+# com o histórico grande isso passa de 10 segundos, então espera até uns 3 minutos antes de dizer que não subiu
 INFO=""
-for i in 1 2 3 4 5 6 7 8 9 10; do
+echo "Esperando a liga voltar (ela baixa os dados do Supabase antes; pode levar uns minutos)..."
+for i in $(seq 1 90); do
   INFO="$(curl -s --max-time 3 "http://127.0.0.1:$PORTA/liga/info" || true)"
   case "$INFO" in *servidor*) break;; esac
-  sleep 1
+  if [ $((i % 10)) -eq 0 ]; then echo "  ainda carregando... ($((i * 2)) s)"; fi
+  sleep 2
 done
 case "$INFO" in
   *servidor*) ok "A liga responde por dentro: $INFO";;
-  *) pm2 logs liga-hublab --lines 30 --nostream; erro "A liga não respondeu na porta $PORTA. Mande esta tela pro Claude.";;
+  *) pm2 status liga-hublab || true; pm2 logs liga-hublab --lines 40 --nostream --err || true; pm2 logs liga-hublab --lines 20 --nostream --out || true
+     erro "A liga não respondeu na porta $PORTA depois de 3 minutos. Mande esta tela pro Claude.";;
 esac
 
 # 4. Caddy --------------------------------------------------------------------
