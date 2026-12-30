@@ -64,7 +64,7 @@
   function enviarAcao(fn, args) {
     filaServidor = filaServidor.then(function () {
       return pedir('POST', urlOficial('liga/acao'), { fn: fn, args: args }).then(function (r) {
-        if (!r.ok) aviso('O servidor não aceitou: ' + (r.erro || 'erro'), true);
+        if (!r.ok) aviso(r.erro === 'Essa ação não existe.' ? 'O servidor da liga ainda está na versão antiga e não conhece essa ação. Rode o ATUALIZAR e depois o ENVIAR-LIGA-PRO-SERVIDOR no PC. Nada foi cobrado.' : 'O servidor não aceitou: ' + (r.erro || 'erro'), true);
         return baixarDoServidor();
       }).catch(function () { aviso('Sem conexão com o servidor. A mudança pode não ter sido guardada.', true); });
     });
