@@ -89,6 +89,10 @@
   // o jogador: o primeiro time da lista, camisa 10
   const LT = window.LigaTimes, TM = LT && LT.TIMES && LT.TIMES[0];
   const time = Object.assign({ cores: { primaria: '#1d4ed8', secundaria: '#ffffff' }, uniforme: {}, sigla: 'HUB' }, TM ? { cores: TM.cores, uniforme: TM.uniforme || {}, sigla: TM.sigla } : {});
+  // pra gravar com as cores de um time: ?cor1=111111&cor2=f5f5f5&modelo=listras
+  const corP = (k) => /^[0-9a-fA-F]{6}$/.test(P.get(k) || '') ? '#' + P.get(k) : null;
+  if (corP('cor1')) time.cores = { primaria: corP('cor1'), secundaria: corP('cor2') || '#ffffff' };
+  if (P.get('modelo')) time.uniforme = Object.assign({}, time.uniforme, { modelo: P.get('modelo').replace(/[^a-z_-]/gi, ''), calcao: corP('calcao') || time.uniforme.calcao, meiao: corP('meiao') || time.uniforme.meiao });
   const jog = { id: 'vitrine-mov', nome: P.get('nome') || 'Detto', pos: 'MEI', numero: 10 };
   jog.visual = window.LigaVisual.normalizarVisual({}, jog.id, jog.pos); time.escalacao = [jog];
   const outro = { cores: { primaria: '#111827', secundaria: '#ffffff' }, uniforme: {}, escalacao: [{ id: 'x', nome: 'x', pos: 'ATA', numero: 1 }] };
