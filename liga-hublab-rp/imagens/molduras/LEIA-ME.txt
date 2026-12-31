@@ -1,0 +1,1 @@
+Molduras da plaquinha de nome (512x128, centro vazio).

@@ -1,0 +1,15 @@
+Boneco realista da Liga HubLab RP (modelos/atleta.js)
+
+Corpo, rosto (11 variações de formato, olhos e nariz), olhos, sobrancelhas, 12 cabelos, chuteira base e texturas de pele, olhos e cabelo:
+MakeHuman (makehumancommunity.org), base e "assets" do sistema MakeHuman, liberados como CC0 1.0
+(domínio público) pela MakeHuman Community. Créditos: Data Collection AB, Joel Palmius, Jonas Hauquier
+e a comunidade MakeHuman. Pacote usado: "ara3d-data" (npm), pasta assets, que redistribui esses dados
+com o LICENSE.txt da MakeHuman (CC0 1.0). Alguns cabelos vêm dos pacotes da comunidade MakeHuman, também CC0 1.0,
+de culturalibre e RehmanPolanski (makehumancommunity.org).
+
+Esqueleto e os 23 movimentos (a barba agora é pintada no rosto, sem malha): Quaternius (quaternius.com), "Universal Base Characters" e
+"Universal Animation Library" 1 e 2, CC0 1.0. Ver LICENCA-ATLETA-QUATERNIUS.txt.
+
+O corpo do MakeHuman foi ajustado (porte de jogador), encaixado nesse esqueleto e montado num GLB
+pela própria Liga HubLab RP. Nenhum código do MakeHuman (que é AGPL) foi usado, só os dados CC0.
+CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/
