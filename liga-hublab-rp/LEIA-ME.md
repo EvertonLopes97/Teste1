@@ -519,3 +519,17 @@ No servidor: `pm2 logs liga-hublab` mostra o que está acontecendo, `pm2 restart
 - Pro servidor usar tudo isso (regras 4, energia que volta sozinha, folga, centros e o rosto salvo), rode ATUALIZAR e depois ENVIAR-LIGA-PRO-SERVIDOR.
 - Artes minimalistas (30/12, segunda leva): o bloco do meio fica centrado em feed, story e quadrado; a convocação em lista voltou, com o jogador escolhido de fundo e a lista do lado; foto sem fundo entra inteira (não corta a testa) e o recorte ficou mais folgado; reforço, renovação e saída com foto mostram o jogador.
 - Uniforme enviado como imagem voltou ligado: a manga veste o desenho da manga da foto. Pra desligar: `?uniformeEnviado=0` no endereço.
+
+## Leva de 31/12 (madrugada): faltas, gol na rede, redes, placas, cara a cara
+
+- Regras 4 (só jogo novo; o servidor só usa depois do ENVIAR): na falta quem sofreu fica no chão uns 2,5 s e levanta; a bola fica parada no lugar e só sai quando quem bate está em cima dela.
+- Tiro de meta: o goleiro pega a bola do gandula, põe no chão, recua e bate (antes andava segurando a bola).
+- Cara a cara (ninguém perto e ninguém entre ele e o gol): vai no gol na maioria e o goleiro segura menos; ficou mais raro porque o zagueiro cola no atacante na área e o segundo homem fecha. Goleiro fecha o ângulo e sai no cara a cara. Normal chuta mais de fora.
+- 3D: a bola do gol segue até o fundo da rede, a rede estufa e balança. Rede quadrada, véu ou favo; branca, preta, cor do time ou listrada (Estádio > Placas e rede).
+- Placas atrás dos gols (LED da liga, nome da arena, escudo e nome do time ou texto) e a placa da frente da TV com o nome da arena.
+- Lado ou canto sem arquibancada: bandeirão do time no lugar do muro cinza.
+- Finta (rabona, chapéu...) aparece desde o começo; quando dá errado, o jogador perde o equilíbrio e a bola escapa. Vantagem: quem sofreu tropeça e segue.
+- Tira-teima do impedimento também no jogo ao vivo.
+- Gestão: lista de quem entrou e ainda não mandou pedido de time.
+- Instalador do servidor espera até 3 minutos a liga voltar.
+- ?depurar=1 no index.html deixa window.__app e window.__pular(tick) pra conferir lances.

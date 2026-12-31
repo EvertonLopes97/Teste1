@@ -545,6 +545,13 @@
     if (p.patroGol && typeof p.patroGol === 'object') { // placas ao lado do gol
       e.patroGol = { txt: String(p.patroGol.txt || '').replace(/[<>]/g, '').slice(0, 22), arte: p.patroGol.arte !== false };
     }
+    if (p.rede && typeof p.rede === 'object') { // rede do gol: tipo e cor
+      e.rede = { tipo: ['quadrada', 'veu', 'favo'].indexOf(p.rede.tipo) >= 0 ? p.rede.tipo : 'quadrada', cor: ['branca', 'preta', 'time', 'listrada'].indexOf(p.rede.cor) >= 0 ? p.rede.cor : 'branca' };
+    }
+    if (p.placas && typeof p.placas === 'object') { // placas atrás dos gols e a da frente da TV (nome da arena)
+      e.placas = { fundo: ['liga', 'arena', 'time', 'texto'].indexOf(p.placas.fundo) >= 0 ? p.placas.fundo : 'liga', frente: p.placas.frente === 'arena' ? 'arena' : 'liga',
+                   arena: String(p.placas.arena || '').replace(/[<>]/g, '').slice(0, 30) };
+    }
     if (p.extras && typeof p.extras === 'object') { // lado de fora: estacionamento, centro médico, CT
       e.extras = { estacionamento: clamp(p.extras.estacionamento | 0, 0, 2), medico: !!p.extras.medico, ct: !!p.extras.ct };
     }

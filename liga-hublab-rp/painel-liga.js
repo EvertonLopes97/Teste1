@@ -1741,16 +1741,18 @@
     var band = selecao([[0, 'Nenhuma'], [1, '1'], [2, '2'], [3, '3']], e.bandeiras || 0);
     var rasc = { pecas: EP ? EP.pecasDe(e) : {}, cantos: EP ? EP.cantosDe(e) : {}, teloes: EP && EP.teloesDe ? EP.teloesDe(e).slice() : ['norte'],
                  extras: EP && EP.extrasDe ? EP.extrasDe(e) : { estacionamento: 1, medico: false, ct: false },
-                 patroGol: { txt: (e.patroGol && e.patroGol.txt) || '', arte: !(e.patroGol && e.patroGol.arte === false) } };
+                 patroGol: { txt: (e.patroGol && e.patroGol.txt) || '', arte: !(e.patroGol && e.patroGol.arte === false) },
+                 rede: { tipo: (e.rede && e.rede.tipo) || 'quadrada', cor: (e.rede && e.rede.cor) || 'branca' },
+                 placas: { fundo: (e.placas && e.placas.fundo) || 'liga', frente: (e.placas && e.placas.frente) || 'liga', arena: (e.placas && e.placas.arena) || '' } };
     function salvarTudo() {
       acao(G.personalizarEstadio(liga, c.sigla, { nome: nome.value, corAssento: c1.value, corAssento2: c2.value, mosaico: mos.value, bandeiras: +band.value,
-        pecas: rasc.pecas, cantos: rasc.cantos, teloes: rasc.teloes, extras: rasc.extras, patroGol: rasc.patroGol }), 'Estádio salvo. Aparece no jogo 3D.');
+        pecas: rasc.pecas, cantos: rasc.cantos, teloes: rasc.teloes, extras: rasc.extras, patroGol: rasc.patroGol, rede: rasc.rede, placas: rasc.placas }), 'Estádio salvo. Aparece no jogo 3D.');
     }
     if (EP) {
       var parte = 'leste';
       var mapa = h('canvas', { width: 700, height: 540, class: 'mapa-estadio', role: 'img', 'aria-label': 'Desenho do estádio visto de cima' });
       var descMapa = h('p', { class: 'dica', 'aria-live': 'polite' });
-      function estRasc() { return Object.assign({}, e, { pecas: rasc.pecas, cantos: rasc.cantos, teloes: rasc.teloes, extras: rasc.extras, patroGol: rasc.patroGol, corAssento: c1.value, corAssento2: c2.value }); }
+      function estRasc() { return Object.assign({}, e, { pecas: rasc.pecas, cantos: rasc.cantos, teloes: rasc.teloes, extras: rasc.extras, patroGol: rasc.patroGol, rede: rasc.rede, placas: rasc.placas, corAssento: c1.value, corAssento2: c2.value }); }
       // ver de cima (2D) ou o estádio de verdade em 3D, o mesmo do jogo
       var modoVer = '2d', previa3d = null, cv3d = h('canvas', { class: 'mapa-estadio mapa-3d', tabindex: '0', role: 'img', 'aria-label': 'Estádio em 3D. Arraste pra girar, roda ou pinça pra aproximar, setas também giram.', hidden: true });
       var aviso3d = h('p', { class: 'dica', 'aria-live': 'polite' });
@@ -1823,6 +1825,24 @@
           area.appendChild(h('p', { class: 'dica' }, 'São os tapetes de patrocínio no gramado, dos dois lados de cada gol, que a TV mostra em pé. Sem texto, vai o patrocínio da camisa.'));
           area.appendChild(h('div', { class: 'campos' }, campo('Texto da placa', txt)));
           area.appendChild(h('label', { class: 'linha' }, usaArte, 'Usar a arte de patrocínio que o time subiu (em Clube), quando tiver'));
+          // placas de LED atrás dos gols e a do outro lado do campo (a que fica de frente pra câmera da TV)
+          var pFundo = selecao([['liga', 'Patrocínios da liga (LED correndo)'], ['arena', 'Nome da arena'], ['time', 'Escudo e nome do time'], ['texto', 'Texto da placa do gol (acima)']], rasc.placas.fundo);
+          var pFrente = selecao([['liga', 'Patrocínios da liga (LED correndo)'], ['arena', 'Nome da arena com o escudo']], rasc.placas.frente);
+          var pArena = entrada('text', rasc.placas.arena, { maxlength: 30, placeholder: e.nome || 'Ex.: Detto Arena' });
+          pFundo.addEventListener('change', function () { rasc.placas.fundo = pFundo.value; atualizar3d(); });
+          pFrente.addEventListener('change', function () { rasc.placas.frente = pFrente.value; atualizar3d(); });
+          pArena.addEventListener('input', function () { rasc.placas.arena = pArena.value; atualizar3d(); });
+          area.appendChild(h('h4', {}, 'Placas de LED'));
+          area.appendChild(h('div', { class: 'campos' }, campo('Atrás dos gols', pFundo), campo('Do outro lado (de frente pra TV)', pFrente), campo('Nome da arena nas placas', pArena)));
+          area.appendChild(h('p', { class: 'dica' }, 'Sem nome aqui, vai o nome do estádio.'));
+          // rede do gol
+          var rTipo = selecao([['quadrada', 'Quadrada (caixote)'], ['veu', 'Véu (funda embaixo)'], ['favo', 'Favo (hexágono)']], rasc.rede.tipo);
+          var rCor = selecao([['branca', 'Branca'], ['preta', 'Preta'], ['time', 'Cor do time'], ['listrada', 'Listrada nas cores do time']], rasc.rede.cor);
+          rTipo.addEventListener('change', function () { rasc.rede.tipo = rTipo.value; atualizar3d(); });
+          rCor.addEventListener('change', function () { rasc.rede.cor = rCor.value; atualizar3d(); });
+          area.appendChild(h('h4', {}, 'Rede do gol'));
+          area.appendChild(h('div', { class: 'campos' }, campo('Tipo da rede', rTipo), campo('Cor da rede', rCor)));
+          area.appendChild(h('p', { class: 'dica' }, 'No gol a bola bate no fundo da rede e ela balança.'));
           return;
         }
         if (parte !== 'cantos') {
@@ -1849,7 +1869,7 @@
           })));
         }
       }
-      var NOME_ABA = { cantos: 'Cantos', teloes: 'Telões', fora: 'Lado de fora', placas: 'Placas do gol' };
+      var NOME_ABA = { cantos: 'Cantos', teloes: 'Telões', fora: 'Lado de fora', placas: 'Placas e rede' };
       EP.LADOS.concat(['cantos', 'teloes', 'fora', 'placas']).forEach(function (l) {
         abas.appendChild(h('button', { type: 'button', 'data-parte': l, onclick: function () { parte = l; mostrar(); desenharMapa(); } }, NOME_ABA[l] || l.charAt(0).toUpperCase() + l.slice(1)));
       });

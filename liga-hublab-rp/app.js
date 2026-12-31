@@ -587,7 +587,9 @@
     if ((ev.tipo === 'espalmada' || ev.tipo === 'penalti') && app.v3d && app.v3d.reagir && !silencioso) app.v3d.reagir();
     if (ev.tipo === 'trave' && app.v3d && !silencioso) { if (app.v3d.bateuNaTrave) app.v3d.bateuNaTrave(); else if (app.v3d.reagir) app.v3d.reagir(); }
     if (ev.tipo === 'falta' && ev.outro && app.v3d && app.v3d.falta && !silencioso) app.v3d.falta(ev);
-    if (ev.tipo === 'impedimento' && !silencioso) { if (app.v3d && app.v3d.linhaImpedimento && ev.linhaX !== undefined) app.v3d.linhaImpedimento(ev.linhaX); if (app.modo === 'local') mostrarTiraTeima(ev); }
+    if (ev.tipo === 'vantagem' && ev.outro && app.v3d && app.v3d.vantagem && !silencioso) app.v3d.vantagem(ev);
+    if (ev.tipo === 'finta_errada' && app.v3d && app.v3d.fintaErrada && !silencioso) app.v3d.fintaErrada(ev);
+    if (ev.tipo === 'impedimento' && !silencioso) { if (app.v3d && app.v3d.linhaImpedimento && ev.linhaX !== undefined) app.v3d.linhaImpedimento(ev.linhaX); if (app.modo === 'local' || app.modo === 'aovivo') mostrarTiraTeima(ev); }
     if (ev.tipo === 'chute_fora' && !ev.desvio && app.v3d && app.v3d.bolaPraFora && !silencioso) app.v3d.bolaPraFora();
     if (ev.tipo === 'drible' && app.v3d && app.v3d.finta && !silencioso) app.v3d.finta(ev.idx, ev.alvo, ev.tipoDrible);
     if (app.v3d && app.v3d.lanceGF && !silencioso) app.v3d.lanceGF(ev); // movimentos do jogo base: defesa, espalmada, comemoração
@@ -1249,8 +1251,8 @@
   // O jogo não para: é só uma janelinha, com os quadros que já aconteceram (igual pra todo mundo).
   function mostrarTiraTeima(ev) {
     var box = $('tv-tirateima'), cv = $('cv-tirateima');
-    if (!box || !cv || !app.info || !app.partida || !app.partida.frames || ev.kPasse === undefined || ev.linhaX === undefined) return;
-    var fr = app.partida.frames, lista = [];
+    var fr = framesDisponiveis(), lista = [];
+    if (!box || !cv || !app.info || !fr || !fr.length || ev.kPasse === undefined || ev.linhaX === undefined) return;
     for (var i = 0; i < fr.length; i++) { var f = fr[i]; if (f[0] > ev.k) break; if (f[0] >= ev.kPasse - 12) lista.push(f); }
     if (lista.length < 2) return;
     var passe = lista[0]; lista.forEach(function (f) { if (f[0] <= ev.kPasse) passe = f; });

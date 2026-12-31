@@ -61,7 +61,7 @@
       var ms = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
       ms.forEach(function (m) { if (m.map) m.map.dispose(); m.dispose(); });
     });
-    this.grupo = null;
+    this.grupo = null; this._texBandeirao = null;
   };
 
   // ===================== montar tudo =====================
@@ -148,30 +148,118 @@
     }); });
   };
 
+  // tipos de rede do gol (escolhe no Estádio): quadrada (caixote), véu (funda embaixo, cai da trave) e favo (hexágono);
+  // cor branca, preta, nas cores do time ou listrada nas duas cores
+  var TIPOS_REDE = ['quadrada', 'veu', 'favo'], CORES_REDE = ['branca', 'preta', 'time', 'listrada'];
   Visao3D.prototype.gols = function (g) {
     var T = this.T, C = this.C, MW = C.w / 2, alt = C.alturaGol, larg = C.gol, fundo = Math.min(2, 1.2 + C.w / 105);
+    var est = this.est || {}, rd = est.rede || {}, tipo = TIPOS_REDE.indexOf(rd.tipo) >= 0 ? rd.tipo : 'quadrada', corR = CORES_REDE.indexOf(rd.cor) >= 0 ? rd.cor : 'branca';
+    var casa = (this.info && this.info.times[0]) || {}, cp = hexOk(casa.cores && casa.cores.primaria, '#ffffff'), cs = hexOk(casa.cores && casa.cores.secundaria, '#ffffff');
+    if (this.hc) corR = 'branca';
     var matTrave = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25, metalness: 0.1, emissive: this.noite ? 0x222222 : 0x000000 });
+    // textura da malha: 128 px = 40 cm de rede
     var nc = document.createElement('canvas'); nc.width = nc.height = 128; var n = nc.getContext('2d');
-    n.strokeStyle = 'rgba(255,255,255,0.85)'; n.lineWidth = 2;
-    for (var i = 0; i <= 128; i += 16) { n.beginPath(); n.moveTo(i, 0); n.lineTo(i, 128); n.stroke(); n.beginPath(); n.moveTo(0, i); n.lineTo(128, i); n.stroke(); }
-    var texRede = this.texturaCanvas(nc); texRede.wrapS = texRede.wrapT = T.RepeatWrapping; texRede.repeat.set(larg * 2.5, alt * 2.5);
+    var linha = corR === 'preta' ? 'rgba(20,20,20,0.92)' : corR === 'time' ? cp : 'rgba(255,255,255,0.88)';
+    n.lineWidth = 2.2; n.strokeStyle = linha;
+    if (tipo === 'favo') { // hexágonos
+      var r = 16, hh = r * Math.sqrt(3);
+      for (var yy = -hh; yy < 128 + hh; yy += hh) for (var xx = -r * 3, k = 0; xx < 128 + r * 3; xx += r * 1.5, k++) {
+        var cy = yy + (k % 2 ? hh / 2 : 0); n.beginPath();
+        for (var a = 0; a <= 6; a++) { var an = a * Math.PI / 3; n[a ? 'lineTo' : 'moveTo'](xx + Math.cos(an) * r, cy + Math.sin(an) * r); }
+        n.stroke();
+      }
+    } else if (tipo === 'veu') { // losango (a rede de véu é em diagonal)
+      for (var i2 = -128; i2 <= 256; i2 += 16) { n.beginPath(); n.moveTo(i2, 0); n.lineTo(i2 + 128, 128); n.stroke(); n.beginPath(); n.moveTo(i2, 128); n.lineTo(i2 + 128, 0); n.stroke(); }
+    } else {
+      for (var i = 0; i <= 128; i += 16) { n.beginPath(); n.moveTo(i, 0); n.lineTo(i, 128); n.stroke(); n.beginPath(); n.moveTo(0, i); n.lineTo(128, i); n.stroke(); }
+    }
+    if (corR === 'listrada') { // pinta por cima: metade das colunas em cada cor do time
+      n.globalCompositeOperation = 'source-atop';
+      n.fillStyle = cp; n.fillRect(0, 0, 64, 128); n.fillStyle = cs; n.fillRect(64, 0, 64, 128);
+      n.globalCompositeOperation = 'source-over';
+    }
+    var texRede = this.texturaCanvas(nc); texRede.wrapS = texRede.wrapT = T.RepeatWrapping;
     var matRede = new T.MeshStandardMaterial({ map: texRede, transparent: true, alphaTest: 0.2, side: T.DoubleSide, depthWrite: false, roughness: 1 });
-    var self = this;
+    // fundura da rede em cada altura: caixote é reta; o véu cai da trave e fica funda embaixo
+    var prof = tipo === 'veu' ? function (y) { return fundo * (0.45 + 0.85 * (1 - y / alt)); } : function () { return fundo; };
+    var self = this, K = 2.5; // repetições da textura por metro
+    // pano de rede: malha com vértices (pra balançar quando a bola bate), feita direto nas coordenadas do campo
+    function pano(nu, nv, pos) {
+      var geo = new T.PlaneGeometry(1, 1, nu, nv), P = geo.attributes.position, U = geo.attributes.uv;
+      for (var iv = 0; iv <= nv; iv++) for (var iu = 0; iu <= nu; iu++) {
+        var idx = iv * (nu + 1) + iu, q = pos(iu / nu, 1 - iv / nv);
+        P.setXYZ(idx, q[0], q[1], q[2]); U.setXY(idx, q[3] * K, q[4] * K);
+      }
+      P.needsUpdate = true; U.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere();
+      var m = new T.Mesh(geo, matRede); m.frustumCulled = false; g.add(m);
+      return { m: m, base: Float32Array.from(P.array) };
+    }
     this.postes = []; this.vibraTrave = null; this.voo = null; this.bolaFora = null; this.semBolaAte = 0; this.faixaImp = null;
+    this.redes = {}; this.redeProf = prof; this.bolaGol = null;
     [-1, 1].forEach(function (s) {
       [-1, 1].forEach(function (lado) {
         var poste = new T.Mesh(new T.CylinderGeometry(0.06, 0.06, alt, 12), matTrave);
         poste.position.set(s * MW, alt / 2, lado * larg / 2); poste.castShadow = true; g.add(poste);
         self.postes.push({ m: poste, trav: false, base: poste.position.clone() });
-        var lat = new T.Mesh(new T.PlaneGeometry(fundo, alt), matRede); lat.position.set(s * (MW + fundo / 2), alt / 2, lado * larg / 2); g.add(lat);
+        // lateral: do poste até o fundo, seguindo a fundura de cada altura
+        pano(8, 10, function (u, v) { var y = v * alt, d = u * prof(y); return [s * (MW + d), y, lado * larg / 2, d, y]; });
       });
       var trav = new T.Mesh(new T.CylinderGeometry(0.06, 0.06, larg + 0.12, 12), matTrave);
       trav.rotation.x = Math.PI / 2; trav.position.set(s * MW, alt, 0); trav.castShadow = true; g.add(trav);
       self.postes.push({ m: trav, trav: true, base: trav.position.clone() });
-      var tras = new T.Mesh(new T.PlaneGeometry(larg, alt), matRede); tras.rotation.y = Math.PI / 2; tras.position.set(s * (MW + fundo), alt / 2, 0); g.add(tras);
-      var teto = new T.Mesh(new T.PlaneGeometry(fundo, larg), matRede); teto.rotation.x = Math.PI / 2; teto.position.set(s * (MW + fundo / 2), alt, 0); g.add(teto);
+      // fundo (é ele que estufa com a bola) e teto
+      var tras = pano(28, 12, function (u, v) { var y = v * alt, z = (u - 0.5) * larg; return [s * (MW + prof(y)), y, z, z, y]; });
+      pano(6, 14, function (u, v) { var z = (v - 0.5) * larg, d = u * prof(alt); return [s * (MW + d), alt, z, d, z]; });
+      self.redes[s] = { tras: tras, golpe: null };
+      // véu: cano de trás no chão segurando a rede
+      if (tipo === 'veu') { var cano = new T.Mesh(new T.CylinderGeometry(0.03, 0.03, larg, 8), matTrave); cano.rotation.x = Math.PI / 2; cano.position.set(s * (MW + prof(0)), 0.03, 0); g.add(cano); }
     });
-    this.fundoGol = fundo;
+    this.fundoGol = Math.max(fundo, prof(0));
+  };
+  // a bola bateu na rede: o fundo estufa em volta do ponto e balança até parar
+  Visao3D.prototype.animarRede = function (dt) {
+    for (var s = -1; s <= 1; s += 2) {
+      var R = this.redes && this.redes[s]; if (!R || !R.golpe) continue;
+      var gp = R.golpe, P = R.tras.m.geometry.attributes.position, A = P.array, B = R.tras.base; gp.t += dt;
+      var amp = gp.forca * Math.exp(-gp.t * 2.6) * Math.cos(gp.t * 11);
+      for (var i = 0; i < A.length; i += 3) {
+        var dy = B[i + 1] - gp.y, dz = B[i + 2] - gp.z, w = Math.exp(-(dy * dy + dz * dz) / 0.9);
+        A[i] = B[i] + s * amp * w * (B[i + 1] > 0.02 ? 1 : 0.2);
+      }
+      P.needsUpdate = true;
+      if (gp.t > 2.2) { for (var j = 0; j < A.length; j++) A[j] = B[j]; P.needsUpdate = true; R.golpe = null; }
+    }
+  };
+  // a bola que entrou continua o caminho dentro do gol: bate no fundo (que estufa), cai e rola (só na tela;
+  // o simulador já marcou o gol). Enquanto a bola do jogo estiver dentro do gol, quem manda é este voo.
+  Visao3D.prototype.vooNoGol = function (fA, fB, alfa, dt, bx, by, bz) {
+    var C = this.C, MW = C.w / 2, larg = C.gol, alt = C.alturaGol, r = this.raioBola || 0.11, info = this.info;
+    var ixR = info && info.idxExtras && info.extras ? info.idxExtras + info.extras.indexOf('reinicio') : -1;
+    var dentro = Math.abs(fB[1]) > MW + 0.05 && Math.abs(fB[2]) < larg / 2 + 0.2 && fB[3] < alt;
+    if (!dentro) { this.bolaGol = null; return null; }
+    if (!this.bolaGol) {
+      if (!(ixR > 0 && fB[ixR] === 6) || !this.bolaPosAnt) return null; // só quando o jogo marcou o gol (saída de bola)
+      var s = fB[1] > 0 ? 1 : -1, v = this.velBolaAnt || [s * 15, 0, 0], p = this.bolaPosAnt;
+      var vx = Math.abs(v[0]) < 9 ? s * 12 : v[0];
+      this.bolaGol = { s: s, x: Math.min(Math.abs(p[0]), MW - 0.05) * s, y: Math.max(r, Math.min(alt - r, p[1])), z: Math.max(-larg / 2 + r, Math.min(larg / 2 - r, p[2])),
+                       vx: vx, vy: v[1], vz: v[2] * 0.6, bateu: false, t: 0 };
+    }
+    var b = this.bolaGol, st = Math.min(dt, 0.05), passos = Math.max(1, Math.ceil(dt / st));
+    for (var k = 0; k < passos; k++) {
+      var h = dt / passos; b.t += h;
+      b.vy -= 9.8 * h; b.x += b.vx * h; b.y += b.vy * h; b.z += b.vz * h;
+      var limX = MW + this.redeProf(Math.max(0, Math.min(alt, b.y))) - r;
+      if (Math.abs(b.x) > limX && b.vx * b.s > 0) {
+        b.x = b.s * limX;
+        if (!b.bateu) { b.bateu = true; var R = this.redes && this.redes[b.s]; if (R) R.golpe = { y: b.y, z: b.z, t: 0, forca: Math.min(0.55, 0.12 + Math.abs(b.vx) * 0.018) }; }
+        b.vx = -b.vx * 0.12; b.vy *= 0.35; b.vz *= 0.35;
+      }
+      if (Math.abs(b.x) < MW + r) { b.x = b.s * (MW + r); b.vx = Math.abs(b.vx) * b.s * 0.3; }
+      if (b.y > alt - r) { b.y = alt - r; b.vy = -Math.abs(b.vy) * 0.2; }
+      if (Math.abs(b.z) > larg / 2 - r) { b.z = Math.sign(b.z) * (larg / 2 - r); b.vz = -b.vz * 0.2; }
+      if (b.y < r) { b.y = r; if (b.vy < -1) b.vy = -b.vy * 0.4; else b.vy = 0; b.vx *= 0.9; b.vz *= 0.9; }
+    }
+    return [b.x, b.z, b.y - r];
   };
 
   // arte da liga pras placas de LED (duas placas de largura): faixas em diagonal, bola e o nome em letra estreita
@@ -252,11 +340,37 @@
     function mats(face) { var m = [matCaixa, matCaixa, matCaixa, matCaixa, matCaixa, matCaixa]; m[face] = matLed; return m; }
     this.texLed = tex;
     var self = this;
+    // escolhas do estádio (painel, Estádio > Placas): o que vai nas placas atrás dos gols e na placa da frente da TV
+    var est = this.est || {}, PL = est.placas || {}, casaT = info.times[0] || {};
+    var nomeArena = String(PL.arena || est.nome || ('Arena ' + (casaT.nome || ''))).toUpperCase().slice(0, 30);
+    var txtPatro = String((est.patroGol && est.patroGol.txt) || (casaT.uniforme && casaT.uniforme.patrocinio) || 'HUBLAB.AGENCY').toUpperCase().slice(0, 22);
+    // placa de texto fixa (sem correr): o nome repetido com o escudo do time, no fundo escuro com a cor do time
+    function placaFixa(txt, comEscudo, vezes) {
+      var cv = document.createElement('canvas'); cv.width = Math.min(8192, 1024 * vezes); cv.height = 64; var x = cv.getContext('2d'), w = cv.width / vezes;
+      var cp = hexOk(casaT.cores && casaT.cores.primaria, '#1d4ed8');
+      for (var k = 0; k < vezes; k++) {
+        var x0 = k * w;
+        if (hc) { x.fillStyle = '#000'; x.fillRect(x0, 0, w, 64); }
+        else { var gr = x.createLinearGradient(x0, 0, x0 + w, 0); gr.addColorStop(0, '#0b1020'); gr.addColorStop(0.5, cp); gr.addColorStop(1, '#0b1020'); x.fillStyle = gr; x.fillRect(x0, 0, w, 64); }
+        var V2 = raiz.LigaVisual, tem = comEscudo && V2 && V2.desenharEscudo, tw;
+        var t = 44; do { x.font = '900 ' + t + 'px ' + FONTE_LIGA; tw = x.measureText(txt).width; } while (tw > w - (tem ? 150 : 60) && --t > 14);
+        var xi = x0 + (w - tw - (tem ? 66 : 0)) / 2;
+        if (tem) { x.save(); x.translate(xi, 5); V2.desenharEscudo(x, 54, casaT.cores, casaT.sigla, (casaT.uniforme || {}).modelo); x.restore(); xi += 66; }
+        x.fillStyle = hc ? '#ffd60a' : '#ffffff'; x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillText(txt, xi, 35);
+        x.fillStyle = 'rgba(255,255,255,.14)'; x.fillRect(x0, 6, 2, 52);
+      }
+      var tx = self.texturaCanvas(cv);
+      return new T.MeshStandardMaterial({ map: tx, emissiveMap: tx, emissive: 0xffffff, emissiveIntensity: hc ? 1 : 0.85 });
+    }
+    function matsCom(face, mLed) { var m = [matCaixa, matCaixa, matCaixa, matCaixa, matCaixa, matCaixa]; m[face] = mLed; return m; }
+    var matFrente = PL.frente === 'arena' ? placaFixa(nomeArena, true, 6) : null;
+    var matFundo = PL.fundo === 'arena' ? placaFixa(nomeArena, true, 2) : PL.fundo === 'time' ? placaFixa(String(casaT.nome || casaT.sigla || '').toUpperCase().slice(0, 26), true, 2)
+                 : PL.fundo === 'texto' ? placaFixa(txtPatro, false, 2) : null;
     [-1, 1].forEach(function (s) {
-      // placas de LED um pouco mais altas (1,15 m) pra ler melhor na TV
-      var p = new T.Mesh(new T.BoxGeometry(C.w + 6, 1.15, 0.12), mats(s > 0 ? 5 : 4)); p.position.set(0, 0.575, s * (MH + 2.6)); g.add(p);
+      // placas de LED um pouco mais altas (1,15 m) pra ler melhor na TV. A do outro lado (de frente pra câmera) pode levar o nome da arena
+      var p = new T.Mesh(new T.BoxGeometry(C.w + 6, 1.15, 0.12), s < 0 && matFrente ? matsCom(4, matFrente) : mats(s > 0 ? 5 : 4)); p.position.set(0, 0.575, s * (MH + 2.6)); g.add(p);
       [-1, 1].forEach(function (u) {
-        var q = new T.Mesh(new T.BoxGeometry(0.12, 1.15, MH - C.gol / 2 - 1), mats(s > 0 ? 1 : 0));
+        var q = new T.Mesh(new T.BoxGeometry(0.12, 1.15, MH - C.gol / 2 - 1), matFundo ? matsCom(s > 0 ? 1 : 0, matFundo) : mats(s > 0 ? 1 : 0));
         q.position.set(s * (MW + self.fundoGol + 1.6), 0.575, u * (C.gol / 2 + 1 + (MH - C.gol / 2 - 1) / 2)); g.add(q);
       });
     });
@@ -385,7 +499,7 @@
         }
         // muro de trás e cobertura
         var fa = fundoEm(A, A.filas), fb = fundoEm(B, B.filas), ta = alturaEm(A, A.filas), tb = alturaEm(B, B.filas);
-        caixaEntre(matConcreto, F(A, fa + 0.3), F(B, fb + 0.3), 0, Math.max(ta, tb) + 1.5, 0.6);
+        if (A.filas || B.filas) caixaEntre(matConcreto, F(A, fa + 0.3), F(B, fb + 0.3), 0, Math.max(ta, tb) + 1.5, 0.6); // sem arquibancada: vai o bandeirão (o muro cinza parecia um vão branco)
         if (cob > 0) {
           var parte = Math.min(1, 0.45 + cob * 0.2), ra = F(A, fa * (1 - parte / 2) + 0.4), rb = F(B, fb * (1 - parte / 2) + 0.4);
           var yT = Math.max(ta, tb) + 4.5; caixaEntre(matTeto, ra, rb, yT, yT + 0.25, (fa + fb) / 2 * parte + 0.6);
@@ -401,6 +515,9 @@
         arco.scale.set(1, 0.42, 1); arco.position.set((a0[0] + a1[0]) / 2, topoPeca * 0.55, (a0[1] + a1[1]) / 2);
         arco.rotation.y = -Math.atan2(a1[1] - a0[1], a1[0] - a0[0]); arco.castShadow = true; grupoE.add(arco);
       }
+      // canto sem arquibancada (aberto, torre ou placar): antes ficava um vão claro entre as placas e a arquibancada.
+      // Agora vai um bandeirão do time de ponta a ponta, nas cores e com o escudo no meio.
+      if (!temFila) self.bandeiraoCanto(grupoE, pts, F, info, est);
       // canto com torre ou placar (sem arquibancada)
       if (pc.tipo === 'canto') {
         var m = pts[Math.floor(pts.length / 2)];
@@ -424,6 +541,29 @@
     if ((est.bandeiras === undefined ? 1 : est.bandeiras | 0) > 0) this.bandeiras(g, est, info);
   };
 
+  Visao3D.prototype.bandeiraoCanto = function (grupo, pts, F, info, est) {
+    var T = this.T, Tm = info.times[0] || {}, cores = Tm.cores || {}, c1 = hexOk(cores.primaria, '#1d4ed8'), c2 = hexOk(cores.secundaria, '#ffffff');
+    var lin = pts.map(function (pt) { return F(pt, 0.35); }), tot = 0, seg = [];
+    for (var i = 0; i < lin.length - 1; i++) { var l = Math.hypot(lin[i + 1][0] - lin[i][0], lin[i + 1][1] - lin[i][1]); seg.push(l); tot += l; }
+    if (tot < 2) return;
+    var H = Math.min(6, Math.max(3.5, tot * 0.32)), rep = Math.max(1, Math.round(tot / (H * 2))); // a bandeira se repete a cada uns 2 x a altura
+    if (!this._texBandeirao) {
+      var cv = document.createElement('canvas'); cv.width = 1024; cv.height = 512; var x = cv.getContext('2d');
+      var faixas = 8; for (var k = 0; k < faixas; k++) { x.fillStyle = k % 2 ? c2 : c1; x.fillRect(k * 1024 / faixas, 0, 1024 / faixas + 1, 512); }
+      x.fillStyle = 'rgba(0,0,0,0.18)'; x.fillRect(0, 0, 1024, 26); x.fillRect(0, 486, 1024, 26);
+      var V = raiz.LigaVisual; if (V && V.desenharEscudo) { x.save(); x.translate(512 - 170, 256 - 190); V.desenharEscudo(x, 340, cores, Tm.sigla, (Tm.uniforme || {}).modelo); x.restore(); }
+      this._texBandeirao = this.texturaCanvas(cv); this._texBandeirao.wrapS = T.RepeatWrapping;
+    }
+    var mat = new T.MeshStandardMaterial({ map: this._texBandeirao, roughness: 0.85, side: T.DoubleSide }), acum = 0;
+    for (var j = 0; j < seg.length; j++) {
+      var a = lin[j], b = lin[j + 1], L = seg[j]; if (L < 0.02) continue;
+      var geo = new T.PlaneGeometry(L + 0.05, H), uv = geo.attributes.uv;
+      for (var q = 0; q < uv.count; q++) uv.setX(q, (acum + uv.getX(q) * L) / tot * rep);
+      uv.needsUpdate = true; acum += L;
+      var m = new T.Mesh(geo, mat); m.position.set((a[0] + b[0]) / 2, H / 2, (a[1] + b[1]) / 2);
+      m.rotation.y = -Math.atan2(b[1] - a[1], b[0] - a[0]); m.receiveShadow = true; grupo.add(m);
+    }
+  };
   // torcida: cada torcedor tem corpo (camisa), cabeça (tom de pele), altura e postura próprios; uns em pé, outros
   // sentados, cadeira vazia aqui e ali; no gol a torcida de quem marcou levanta e ergue os braços; no quase-gol, todo mundo levanta
   Visao3D.prototype.torcida = function (g, assentos, info, est) {
@@ -508,6 +648,14 @@
       else this.tocarUmaVez(aut, 'reclamar');
     }
     this.faltaVista = this.tempo;
+  };
+  // vantagem: quem sofreu a falta tropeça e segue com a bola (não cai), quem fez reclama
+  Visao3D.prototype.vantagem = function (ev) {
+    if (!this.info || !ev || !this.jog.length) return;
+    var n = this.info.n, vt = ev.time, T = this.info.times[vt], s = -1;
+    if (T) T.escalacao.forEach(function (j, k) { if (s < 0 && j.nome === ev.outro) s = k; });
+    var vit = s >= 0 ? this.jog[vt * n + s] : null;
+    if (vit && (vit.atleta || vit.animado) && !vit.goleiro && !vit.especial) this.tocarUmaVez(vit, 'trombada', null, 0.3);
   };
   // chute pra fora: a bola do chute segue o voo até a torcida, e o gandula já joga outra (a do simulador)
   Visao3D.prototype.bolaPraFora = function () {
@@ -954,12 +1102,21 @@
   };
   // drible na tela: quem dribla ginga o corpo (corte, elástico, pedalada), pula por cima no chapéu, abaixa na caneta;
   // quem foi driblado se desequilibra. A bola já faz o caminho do drible (vem do simulador).
-  Visao3D.prototype.finta = function (idx, alvo, tipo) {
+  Visao3D.prototype.finta = function (idx, alvo, tipo, doQuadro) {
     var J = this.jog[idx]; if (!J || J.goleiro) return;
+    if (!doQuadro && J.fintaDoQuadro && this.tempo - J.fintaDoQuadro < 2) return; // já mostrou desde o começo (regras 4)
+    if (doQuadro) J.fintaDoQuadro = this.tempo;
     var DUR = { chapeu: 0.9, caneta: 0.65, elastico: 0.6, pedalada: 0.8, 'giro-cruyff': 0.8, roleta: 0.85, rabona: 0.75 };
     J.finta = { t: 0, dur: DUR[tipo] || 0.6, tipo: tipo || 'corte', lado: Math.random() < 0.5 ? -1 : 1 };
     var D = this.jog[alvo];
     if (D && D.animado && !D.especial && !D.goleiro && /chapeu|caneta|elastico|giro|roleta|pedalada/.test(tipo || '')) this.tocarUmaVez(D, 'trombada', null, 0.35);
+  };
+  // finta que deu errado: a bola escapa (vem do simulador) e quem tentou se desequilibra, olha pra bola e reclama
+  Visao3D.prototype.fintaErrada = function (ev) {
+    var J = ev && ev.idx >= 0 ? this.jog[ev.idx] : null; if (!J || J.goleiro || J.especial) return;
+    if (!J.fintaDoQuadro || this.tempo - J.fintaDoQuadro > 2) this.finta(ev.idx, -1, ev.tipoDrible, true);
+    if (J.finta) J.finta.dur = Math.min(J.finta.dur, J.finta.t + 0.25); // a ginga corta no meio: não completou o drible
+    if (J.atleta || J.animado) { this.tocarUmaVez(J, 'trombada', null, 0.45); var self = this; setTimeout(function () { if (!J.especial) self.tocarUmaVez(J, 'reclamar'); }, 900); }
   };
   Visao3D.prototype.animarFinta = function (J, dt, calmo) {
     var f = J.finta; if (!f) return;
@@ -1069,8 +1226,9 @@
     if (ev.tipo === 'defesa' || ev.tipo === 'espalmada') {
       var G = goleiroDe(ev.time === 0 ? 1 : 0); // o goleiro do outro time
       if (G && !G.mergulho) this.gfLance(G, ev.tipo === 'espalmada' || ev.rebote ? 'defesaEspalma' : 'defesaSegura', { altura: by, semente: ev.k + '|d' }, { peso: 0.9 });
-    } else if (ev.tipo === 'drible' && ev.idx >= 0) { // finta: o movimento engatilhado mais parecido (rabona, elástico, caneta, chapéu...)
+    } else if ((ev.tipo === 'drible' || ev.tipo === 'finta_inicio') && ev.idx >= 0) { // finta: o movimento engatilhado mais parecido (rabona, elástico, caneta, chapéu...)
       var Jd = this.jog[ev.idx], ex = raiz.LigaMovimentos.extra && raiz.LigaMovimentos.extra(ev.tipoDrible);
+      if (Jd && ev.tipo === 'drible' && Jd.fintaDoQuadro && this.tempo - Jd.fintaDoQuadro < 2) return; // já tocou no começo da finta
       if (Jd && Jd.atleta && !Jd.gf && ex && ex.usaHoje && this._gfLista.indexOf(ex.usaHoje) >= 0)
         this.tocarGF(Jd, ex.usaHoje, { peso: 0.6, espelho: Jd.coxa && Jd.ossos && Jd.coxa === Jd.ossos.thigh_l });
     } else if (ev.tipo === 'gol' && ev.idx >= 0) {
@@ -1508,7 +1666,7 @@
       else { br.ombro.rotation.x = Math.min(br.ombro.rotation.x, 0.1); }
       A.pano.rotation.z = calmo ? 0 : Math.sin(this.tempo * 9 + k) * (band ? 0.35 : 0.08);
     }
-    return { cartao: cartao, lateral: E(fB, 'lateral'), cabeceio: E(fB, 'cabeceio'), periodo: E(fB, 'periodo'), expulsos: E(fB, 'expulsos') };
+    return { cartao: cartao, reinicio: E(fB, 'reinicio'), lateral: E(fB, 'lateral'), cabeceio: E(fB, 'cabeceio'), periodo: E(fB, 'periodo'), expulsos: E(fB, 'expulsos') };
   };
   // aponta um osso do boneco (braço) pra uma direção do mundo, por cima da animação
   var _qa = null, _qb = null, _va = null, _vb = null, _vc = null;
@@ -1552,17 +1710,37 @@
     var donoB = fB[4], carregador = donoB <= -2 ? -donoB - 2 : -1;
     if (this.jog[0] && this.jog[0].animado && fB !== this._ultimoFB) { this._ultimoFB = fB; this.lances(fA, fB, MW); }
     var bx = lerp(fA[1], fB[1], alfa), by = lerp(fA[2], fB[2], alfa), bz = lerp(fA[3], fB[3], alfa);
+    var vgol = this.vooNoGol ? this.vooNoGol(fA, fB, alfa, dt, bx, by, bz) : null; // gol: a bola segue até a rede
+    if (vgol) { bx = vgol[0]; by = vgol[1]; bz = vgol[2]; }
+    if (this.animarRede) this.animarRede(dt);
     this.bolaPos = this.bolaPos || new T.Vector3(); this.bolaPos.set(bx, bz, by);
     var ext = this.desenharOficiais(fA, fB, alfa, dt, calmo, bx, by);
     this.extAtual = ext;
     if (this.quarto && this.desenharQuarto) { try { this.desenharQuarto(dt, calmo); } catch (e) { this.quarto = null; } }
     if (ext && this.jog[0] && this.jog[0].atleta) {
-      if (ext.cartao > 0 && !(this._cartaoAnt > 0) && !(this.tempo - (this.faltaVista || -99) < 5)) { // cartão sem a falta vista: o mais perto da bola cai e levanta
+      // cartão sem a falta vista: o mais perto da bola cai e levanta. Só com a bola parada: no cartão depois da vantagem
+      // o jogo segue, e antes quem estava com a bola caía no chão enquanto a bola continuava rolando
+      if (ext.cartao > 0 && !(this._cartaoAnt > 0) && !(this.tempo - (this.faltaVista || -99) < 5) && ext.reinicio > 0 && donoB < 0) {
         var melhor = -1, dm = 3.5;
         for (var q2 = 0; q2 < n * 2; q2++) { var kq = 5 + q2 * 2, dq = Math.sqrt(Math.pow(fB[kq] - bx, 2) + Math.pow(fB[kq + 1] - by, 2)); if (dq < dm && q2 !== carregador) { dm = dq; melhor = q2; } }
         if (melhor >= 0 && !this.jog[melhor].especial) this.tocarUmaVez(this.jog[melhor], 'derrubado', 'levantar', 0);
       }
       this._cartaoAnt = ext.cartao;
+    }
+    // regras 4: o quadro diz quem começou uma finta (campo depois dos extras): a finta aparece desde o começo, mesmo a que dá errado
+    var ixF = this.info && this.info.idxExtras && this.info.extras ? this.info.idxExtras + this.info.extras.length : -1;
+    var fiB = ixF > 0 && fB.length > ixF ? fB[ixF] : -1;
+    if (fiB !== this._fintaAnt) {
+      this._fintaAnt = fiB;
+      if (fiB >= 0 && this.jog[0] && (this.jog[0].atleta || this.jog[0].animado)) {
+        var iF = Math.floor(fiB / 32), tF = (raiz.LigaSim && raiz.LigaSim.TIPOS_FINTA || [])[fiB % 32] || 'corte', alvoF = -1, dF = 4;
+        var tmF = iF < n ? 0 : 1;
+        for (var qf = 0; qf < n * 2; qf++) { if ((qf < n ? 0 : 1) === tmF) continue; var dqf = Math.sqrt(Math.pow(fB[5 + qf * 2] - fB[5 + iF * 2], 2) + Math.pow(fB[6 + qf * 2] - fB[6 + iF * 2], 2)); if (dqf < dF) { dF = dqf; alvoF = qf; } }
+        if (tF !== 'corte' && tF !== 'arrancada') {
+          this.finta(iF, alvoF, tF, true);
+          if (this.lanceGF) this.lanceGF({ tipo: 'finta_inicio', idx: iF, tipoDrible: tF, k: fB[0] });
+        }
+      }
     }
     if (ext && ext.cabeceio !== this._cabAnt) { // quem cabeceou pula (o boneco novo toca o salto)
       this._cabAnt = ext.cabeceio;

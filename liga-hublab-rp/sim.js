@@ -612,19 +612,22 @@
       }
       if (cobertura[p.t] === p.i) {
         // contra-pressão (acabou de perder) ou marcação forte pelo meio: o segundo também aperta
-        if ((recente && dist(p.x, p.y, dono.x, dono.y) < 16 * escala) || (foco === 'meio' && centro && press !== 'baixa') || (foco === 'lados' && !centro && press !== 'baixa')) {
+        var chegando = dist(dono.x, dono.y, gx, 0) < (C.area + 9) * escala;
+        if (chegando || (recente && dist(p.x, p.y, dono.x, dono.y) < 16 * escala) || (foco === 'meio' && centro && press !== 'baixa') || (foco === 'lados' && !centro && press !== 'baixa')) {
           var a2 = antecipa(dono, dist(p.x, p.y, dono.x, dono.y)); return [a2[0] + (gx - a2[0]) * 0.08, a2[1] + sinal(-dono.y) * 1.2, 1, 1.05];
         }
         return [dono.x + (gx - dono.x) * 0.3, dono.y * 0.75, 1];
       }
       if (marca[p.i] >= 0) {
         var q = jog[marca[p.i]], perto = dist(q.x, q.y, bola.x, bola.y) < 24 * escala;
-        var tx = q.x + q.vx * 0.4, ty = q.y + q.vy * 0.4, vx = gx - tx, vy = -ty * 0.5, vd = hyp(vx, vy) || 1, folga = (perto ? 1.4 : 3.2) * escala;
+        // na nossa área ou chegando nela: cola no atacante (menos de 1 m, do lado do gol) pra atrapalhar o chute
+        var naArea = dist(q.x, q.y, gx, 0) < (C.area + 5) * escala;
+        var tx = q.x + q.vx * 0.4, ty = q.y + q.vy * 0.4, vx = gx - tx, vy = -ty * 0.5, vd = hyp(vx, vy) || 1, folga = (naArea ? 0.85 : perto ? 1.4 : 3.2) * escala;
         tx += vx / vd * folga; ty += vy / vd * folga;
         // não passa da nossa linha de defesa atrás de quem está em impedimento
         var minX = linhaDef[p.t] * W - MW - 1.5 * escala;
         if (tx * d < minX) tx = minX * d;
-        return [tx, ty, perto ? 1 : 0];
+        return [tx, ty, perto || naArea ? 1 : 0, naArea ? 1.08 : 1];
       }
       var b = posicaoBase(p); return [b[0], b[1], 0];
     }
@@ -640,6 +643,18 @@
         var md = dist(p.x, p.y, bola.x, bola.y), maisPertoDeTodos = true;
         for (var i = 0; i < jog.length; i++) if (jog[i] !== p && dist(jog[i].x, jog[i].y, bola.x, bola.y) < md) { maisPertoDeTodos = false; break; }
         if (maisPertoDeTodos) return [bola.x, bola.y, 1, 1.1];
+      }
+      // regras 4: o goleiro fecha o ângulo. Fica na linha entre a bola e o meio do gol e sai mais quanto mais perto
+      // a bola chega (no cara a cara sai bem pra diminuir o gol); bola longe, fica perto da linha como antes
+      if (R4) {
+        var dB = dist(bola.x, bola.y, gx, 0);
+        var donoAdv = st.dono >= 0 && jog[st.dono].t !== p.t;
+        if (donoAdv && dB < 32 * escala && dB > 0.5) {
+          var sozinho = pressaoSobre(jog[st.dono]) > 3;
+          var sai = 1.0 + clamp((24 * escala - dB) / (24 * escala), 0, 1) * (sozinho ? 3.4 : 1.7);
+          sai = Math.min(sai, dB - 1.2);
+          return [gx + (bola.x - gx) / dB * sai, clamp(bola.y / dB * sai, -GW / 2 - 0.6, GW / 2 + 0.6), 1, sozinho ? 1.15 : 1.05];
+        }
       }
       return [gx + d * 1.0, clamp(bola.y * 0.3, -GW / 2 + 0.3, GW / 2 - 0.3), 1, 1];
     }
@@ -835,6 +850,19 @@
       var gk = jog[idxGoleiro(1 - p.t)], ag = J(gk).atr;
       var res, y, cabeca = modo === 'cabeca', falta = modo === 'falta';
       var pNoAlvo = penalti ? 0.86 : clamp(0.06 + a.chute / 150 - dg / 80 - (pressao < 2 ? 0.08 : 0), 0.1, 0.8);
+      // regras 4: cara a cara (perto, ninguém em volta e ninguém entre ele e o gol além do goleiro): quase sempre vai no gol,
+      // e o goleiro segura bem menos. Antes ele chutava pra fora quase todo jogo, o que não acontece no profissional.
+      var caraACara = false;
+      if (R4 && !penalti && !cabeca && !falta && dg < 17 && pressao > 3.2) {
+        caraACara = true;
+        for (var qc = 0; qc < jog.length && caraACara; qc++) {
+          var dq = jog[qc]; if (dq.t === p.t || dq.s === 0 || dq.expulso) continue;
+          if ((dq.x - p.x) * d > 0 && distSeg(dq.x, dq.y, p.x, p.y, gx, 0) < 1.6) caraACara = false;
+        }
+        if (caraACara) { pNoAlvo = clamp(0.62 + a.chute / 320 - dg / 160, 0.6, 0.9); stats[p.t].caraACara = (stats[p.t].caraACara || 0) + 1; }
+      }
+      // regras 4: zagueiro em cima (menos de 1,2 m) atrapalha o chute
+      if (R4 && !penalti && !falta && !caraACara && pressao < 1.2) pNoAlvo = clamp(pNoAlvo - 0.06, 0.08, 0.8);
       if (cabeca) pNoAlvo = clamp(0.1 + a.chute / 190 - dg / 45 - (pressao < 1.2 ? 0.06 : 0), 0.12, 0.62);
       if (falta) {
         pNoAlvo = clamp(0.12 + a.chute / 175 - dg / 95, 0.15, 0.6);
@@ -855,6 +883,7 @@
                            : clamp(0.54 + ag.goleiro / 160 + dg / 100 - a.chute / 220, 0.3, 0.93);
         if (!penalti) pDef = 1 - (1 - pDef) * ritmoGol * (R4 ? 1.4 : R3 ? 1.12 : R2 ? 1.25 : 1); // regras 2: sem o gol contra falso do goleiro, o chute certo entra um pouco mais (placar continua de futebol)
         if (cabeca) pDef = clamp(pDef + 0.04, 0, 0.95);
+        if (caraACara) pDef = clamp(0.3 + ag.goleiro / 360 + dg / 150 - a.chute / 420, 0.26, 0.6); // no cara a cara o goleiro só fecha o ângulo
         res = rng() < pDef ? (rng() < 0.3 && !penalti ? 'espalmada' : 'defesa') : 'gol';
         y = (rng() * 2 - 1) * (GW / 2 - 0.35);
       } else {
@@ -945,7 +974,7 @@
         // arriscar de fora: da entrada da área (até uns 28 m), com linha de chute, ele bate; entra na área só às vezes
         if (fin === 'de_longe' && foraArea && dg < (27 + alcance) * escala && xgBruto > 0.018 && pressao > 1.3 && rng() < 0.42 * apetite * clamp(ritmoChute * 1.4, 0.35, 1)) { chutar(p, pressao, false); return; }
         // normal: de fora só quando sobra espaço e o chute tem linha (o meia que arrisca da entrada da área)
-        else if (fin === 'normal' && foraArea && dg < (23 + alcance) * escala && xgBruto > 0.028 && pressao > 2 && (a.chute > 62 || alcance > 0) && rng() < 0.12 * apetite * clamp(ritmoChute * 1.4, 0.35, 1)) { chutar(p, pressao, false); return; }
+        else if (fin === 'normal' && foraArea && dg < (23 + alcance) * escala && xgBruto > 0.028 && pressao > 2 && (a.chute > 62 || alcance > 0) && rng() < 0.17 * apetite * clamp(ritmoChute * 1.4, 0.35, 1)) { chutar(p, pressao, false); return; }
         // trabalhar: de fora da área só chuta com chance muito boa
         if (fin === 'trabalhada' && foraArea && xg < minimo * 1.5) minimo = 9;
       }
@@ -1236,8 +1265,10 @@
         var cobF = perigosa ? noCampo(c.t, times[c.t].funcoes.faltas) : -1;
         if (perigosa && cobF < 0) cobF = direta ? melhorDoTime(c.t, 'chute') : melhorDoTime(c.t, 'passe');
         var lesao = rng() < 0.04;
-        iniciarReinicio('falta', c.t, c.x, c.y, (perigosa ? 4.5 : 1.5) + (lesao ? 6 : 0), perigosa ? cobF : idxC);
+        iniciarReinicio('falta', c.t, c.x, c.y, (perigosa ? 4.5 : (R4 ? 3.0 : 1.5)) + (lesao ? 6 : 0), perigosa ? cobF : idxC);
         st.reinicio.perigosa = perigosa; st.reinicio.direta = direta;
+        // regras 4: quem sofreu a falta fica no chão uns 2 s e levanta; a bola fica parada no lugar da falta até quem bate chegar nela
+        if (R4) st.caidoFalta = { i: idxC, ate: st.tick + Math.round(2.6 / DT) };
         if (direta) montarBarreira(st.reinicio);
         if (lesao) machucou(idxC);
       }
@@ -1547,6 +1578,17 @@
         return;
       }
       var alvo = pontoCobranca(r, c), dd = dist(c.x, c.y, alvo[0], alvo[1]);
+      // regras 4, tiro de meta: o goleiro pega a bola do gandula, põe no chão na marca, recua uns passos e vem bater
+      // (antes ele andava até a marca com a bola na mão e ficava parado segurando, e a bola caía do nada no chute)
+      if (R4 && r.tipo === 'tiro_de_meta') {
+        var dTm = dirTime(c.t), atrasT = [r.x - dTm * 1.8, r.y], bateT = [r.x - dTm * 0.6, r.y];
+        r.noChao = true; r.tmT = (r.tmT || 0) + DT;
+        bola.x = r.x; bola.y = r.y; bola.z = 0; bola.vx = bola.vy = bola.vz = 0;
+        if (!r.tmCorre) { mover(c, atrasT[0], atrasT[1], 0, 1); if (dist(c.x, c.y, atrasT[0], atrasT[1]) < 0.5 || r.tmT > 6) r.tmCorre = true; }
+        else { mover(c, bateT[0], bateT[1], 1, 0.9); if (dist(c.x, c.y, bateT[0], bateT[1]) < 0.45 || r.tmT > 10) retomar(); }
+        c.fx = dTm; c.fy = 0;
+        return;
+      }
       // regras 2, escanteio: põe a bola no canto, recua dois passos por fora do campo e vem correndo pra cruzar
       if (R2 && r.tipo === 'escanteio' && r.pronto > 0) {
         var dEsc = dirTime(c.t), atras = [r.x + dEsc * 1.3, r.y + sinal(r.y) * 1.3];
@@ -1798,7 +1840,7 @@
 
     // ----- frame -----
     function gravarFrame() {
-      var donoF = st.dono >= 0 ? st.dono : (st.reinicio && st.reinicio.carrega ? -(st.reinicio.cob + 2) : -1);
+      var donoF = st.dono >= 0 ? st.dono : (st.reinicio && st.reinicio.carrega && !st.reinicio.noChao ? -(st.reinicio.cob + 2) : -1);
       var f = [st.tick, r2(bola.x), r2(bola.y), r2(bola.z), donoF];
       for (var i = 0; i < jog.length; i++) f.push(r2(jog[i].x), r2(jog[i].y));
       for (var t = 0; t < 2; t++) {
@@ -1814,6 +1856,7 @@
       var mask = 0; for (var e = 0; e < jog.length; e++) if (jog[e].expulso) mask += Math.pow(2, e);
       f.push(segJogo(), st.fim ? 2 : (st.segundoTempo ? 1 : 0), st.acrescimo, r2(arb.x), r2(arb.y), r2(ass[0].x), r2(ass[1].x),
              st.bandeira[0], st.bandeira[1], st.cartaoT > 0 ? st.cartaoMostrado : 0, codR, lat, mask, st.cabeceioT > 0 ? st.cabeceioIdx : -1);
+      if (R4) { var fi = -1; if (st.dono >= 0 && jog[st.dono].drib) { var tf = TIPOS_FINTA.indexOf(jog[st.dono].drib.tipo); fi = st.dono * 32 + (tf < 0 ? 31 : tf); } f.push(fi); }
       if (guardarFrames) frames.push(f);
       return f;
     }
@@ -1882,9 +1925,19 @@
       if (st.troca) tratarTroca();
       else if (st.fase === 'parado' && st.reinicio && st.reinicio.busca) tratarBusca();
       else if (st.fase === 'parado') {
-        for (var i = 0; i < jog.length; i++) { var a = alvoReinicio(jog[i]); mover(jog[i], a[0], a[1], a[2]); }
+        var cf = R4 && st.caidoFalta && st.tick < st.caidoFalta.ate ? st.caidoFalta.i : -1;
+        for (var i = 0; i < jog.length; i++) {
+          if (i === cf) { jog[i].vx = jog[i].vy = 0; continue; } // caído: não anda enquanto levanta
+          var a = alvoReinicio(jog[i]); mover(jog[i], a[0], a[1], a[2]);
+        }
         st.timer -= DT;
-        if (st.timer <= 0) retomar();
+        if (R4 && st.timer <= 0 && st.reinicio && st.reinicio.tipo !== 'saida') {
+          // regras 4: só cobra com quem bate em cima da bola (e de pé); no máximo uns 8 s a mais de espera
+          var rc = st.reinicio, cb = jog[rc.cob], ac = cb ? alvoReinicio(cb) : null;
+          rc.esperaExtra = (rc.esperaExtra || 0) + DT;
+          if (cb && rc.esperaExtra < 8 && (cf === rc.cob || dist(cb.x, cb.y, ac[0], ac[1]) > 0.7)) st.timer = 0.01;
+        }
+        if (st.timer <= 0) { st.caidoFalta = null; retomar(); }
       } else jogar();
       baixarTimers();
       subsDoComputador();
@@ -1965,6 +2018,10 @@
 
   function simularCompleta(op) { return criarPartida(op).rodarAteFim(); }
   // os números que vêm no fim de cada quadro, depois do gandula (versão 0.4.0)
+  // regras 4: depois dos EXTRAS, um campo a mais: quem está tentando finta agora (idx * 32 + tipo; -1 = ninguém).
+  // O 3D usa pra mostrar a finta desde o começo (e quando dá errado, a bola escapando). Quadro antigo não tem.
+  var TIPOS_FINTA = ['corte', 'arrancada', 'finta-chute', 'giro-cruyff', 'chapeu', 'pedalada', 'caneta', 'toque-duplo', 'ginga', 'rabona', 'roleta', 'corte-cruzado', 'pisada', 'elastico',
+                     'calcanhar', 'arrastada', 'lambreta', 'meia-lua', 'drible-da-vaca', 'chaleira'];
   var EXTRAS = ['segJogo', 'periodo', 'acrescimo', 'arbX', 'arbY', 'ass0X', 'ass1X', 'bandeira0', 'bandeira1', 'cartao', 'reinicio', 'lateral', 'expulsos', 'cabeceio'];
   function lerExtras(f, n) {
     var b = 5 + n * 4 + 3, o = {};
@@ -1978,6 +2035,6 @@
     VERSAO: VERSAO, REGRAS: 4, DT: DT, CHAVES_TATICA: CHAVES_TATICA, PADRAO_TATICA: PADRAO_TATICA, NOME_TATICA: NOME_TATICA, NOME_VALOR: NOME_VALOR, CAMPOS: CAMPOS, FORMACOES: FORMACOES, POSICOES: POSICOES, NOME_POSICAO: NOME_POSICAO,
     MENTALIDADES: MENTALIDADES, TATICAS: TATICAS, FORMACOES: FORMACOES, overall: overall, ovrNaPosicao: ovrNaPosicao, fatorPosicao: fatorPosicao, encaixe: encaixe, FATOR_POS: FATOR_POS, COMPAT: COMPAT, mulberry32: mulberry32, hashTexto: hashTexto, atributosPadrao: atributosPadrao,
     normalizarPos: normalizarPos, normalizarJogador: normalizarJogador, criarPartida: criarPartida, simularCompleta: simularCompleta,
-    EXTRAS: EXTRAS, lerExtras: lerExtras, textoRelogio: textoRelogio
+    EXTRAS: EXTRAS, TIPOS_FINTA: TIPOS_FINTA, lerExtras: lerExtras, textoRelogio: textoRelogio
   };
 });
